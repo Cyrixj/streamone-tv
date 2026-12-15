@@ -1,4 +1,4 @@
 [
   {"category_id": 12, "category_name": "News", "parent_id": 0},
-  {"id": "13", "name": null, "parent_id": "not-a-number"}
+  {"id": "13", "name": null, "parent_id": {}}
 ]
