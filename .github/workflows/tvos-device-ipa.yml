@@ -1,0 +1,271 @@
+name: tvOS Device IPA
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-device-ipa:
+    name: Build and validate unsigned tvOS device IPA
+    runs-on: macos-26-intel
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Check Xcode and tvOS device SDK
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          xcodebuild -version
+          sdk_output="$(xcodebuild -showsdks)"
+          printf '%s\n' "$sdk_output"
+          grep -Eq 'tvOS [0-9].*-sdk[[:space:]]*appletvos' <<< "$sdk_output" || {
+            echo '::error::The selected Xcode does not have the tvOS device SDK.'
+            exit 1
+          }
+
+          sdk_version="$(xcrun --sdk appletvos --show-sdk-version)"
+          echo "tvOS device SDK version: $sdk_version"
+          echo "sdk_version=$sdk_version" >> "$GITHUB_OUTPUT"
+
+      - name: Parse project and verify shared scheme
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          scheme_file='StreamOneTV.xcodeproj/xcshareddata/xcschemes/StreamOneTV.xcscheme'
+          test -f "$scheme_file"
+          xcodebuild -list -project StreamOneTV.xcodeproj -json | tee "$RUNNER_TEMP/xcode-project.json"
+
+          python3 - "$RUNNER_TEMP/xcode-project.json" "$scheme_file" <<'PY'
+          import json
+          import pathlib
+          import sys
+          import xml.etree.ElementTree as ET
+
+          project = json.loads(pathlib.Path(sys.argv[1]).read_text()).get("project", {})
+          scheme_path = pathlib.Path(sys.argv[2])
+          scheme = ET.parse(scheme_path).getroot()
+          targets = {
+              item.attrib.get("BlueprintName")
+              for item in scheme.findall(".//BuildableReference")
+          }
+
+          if scheme.tag != "Scheme" or scheme_path.stem != "StreamOneTV":
+              raise SystemExit("The shared StreamOneTV scheme file is malformed or misnamed.")
+          if "StreamOneTV" not in project.get("schemes", []):
+              raise SystemExit("xcodebuild did not discover the StreamOneTV scheme.")
+          if "StreamOneTV" not in project.get("targets", []):
+              raise SystemExit("xcodebuild did not discover the StreamOneTV app target.")
+          if "StreamOneTV" not in targets:
+              raise SystemExit("The shared scheme does not reference the StreamOneTV app target.")
+
+          print("Verified StreamOneTV.xcodeproj, app target, and shared scheme.")
+          PY
+
+      - name: Build for generic tvOS device
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          derived_data="$RUNNER_TEMP/StreamOneTVDeviceDerivedData"
+          xcodebuild \
+            -project StreamOneTV.xcodeproj \
+            -scheme StreamOneTV \
+            -configuration Release \
+            -sdk appletvos \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath "$derived_data" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild-tvos-device.log"
+
+          app_path="$derived_data/Build/Products/Release-appletvos/StreamOneTV.app"
+          if [[ ! -d "$app_path" ]]; then
+            echo '::error::Device build succeeded but the expected Release-appletvos/StreamOneTV.app was not produced.'
+            exit 1
+          fi
+
+          echo "app_path=$app_path" >> "$GITHUB_OUTPUT"
+          echo "Built device app: $app_path"
+
+      - name: Package IPA and validate device binary
+        id: package
+        shell: bash
+        env:
+          APP_PATH: ${{ steps.build.outputs.app_path }}
+          TVOS_SDK_VERSION: ${{ steps.check.outputs.sdk_version }}
+        run: |
+          set -euo pipefail
+
+          stage="$RUNNER_TEMP/StreamOneTV-ipa-stage"
+          ipa="$RUNNER_TEMP/StreamOneTV-tvOS-unsigned.ipa"
+          report="$RUNNER_TEMP/StreamOneTV-tvOS-device-build-report.txt"
+          rm -rf "$stage"
+          mkdir -p "$stage/Payload"
+          ditto "$APP_PATH" "$stage/Payload/StreamOneTV.app"
+          (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$ipa")
+          echo "report_path=$report" >> "$GITHUB_OUTPUT"
+
+          python3 - "$stage/Payload/StreamOneTV.app" "$ipa" "$report" "$TVOS_SDK_VERSION" <<'PY'
+          import pathlib
+          import plistlib
+          import re
+          import subprocess
+          import sys
+          import zipfile
+
+          app = pathlib.Path(sys.argv[1])
+          ipa = pathlib.Path(sys.argv[2])
+          report = pathlib.Path(sys.argv[3])
+          sdk_version = sys.argv[4]
+          lines = [
+              "StreamOneTV unsigned tvOS device IPA validation",
+              f"SDK: tvOS {sdk_version}",
+              "Build destination: generic/platform=tvOS",
+              "Code signing: disabled (CODE_SIGNING_ALLOWED=NO, CODE_SIGNING_REQUIRED=NO)",
+          ]
+
+          def run(*args):
+              result = subprocess.run(args, check=True, capture_output=True, text=True)
+              return result.stdout
+
+          try:
+              info_path = app / "Info.plist"
+              if not app.is_dir() or not info_path.is_file():
+                  raise ValueError("Built app or Info.plist is missing.")
+              with info_path.open("rb") as stream:
+                  info = plistlib.load(stream)
+              bundle_id = info.get("CFBundleIdentifier")
+              executable_name = info.get("CFBundleExecutable")
+              if bundle_id != "com.streamone.tv":
+                  raise ValueError(f"Unexpected bundle identifier: {bundle_id!r}")
+              if not executable_name:
+                  raise ValueError("CFBundleExecutable is missing from Info.plist.")
+              executable = app / executable_name
+              if not executable.is_file():
+                  raise ValueError(f"App executable is missing: {executable_name}")
+              assets = app / "Assets.car"
+              if not assets.is_file() or assets.stat().st_size == 0:
+                  raise ValueError("Compiled asset catalog Assets.car is missing or empty.")
+
+              forbidden_suffixes = {".mobileprovision", ".provisionprofile", ".p12", ".p8", ".pem", ".cer", ".key"}
+              forbidden = [
+                  str(path.relative_to(app)) for path in app.rglob("*")
+                  if path.is_file() and (path.name == "embedded.mobileprovision" or path.suffix.lower() in forbidden_suffixes)
+              ]
+              if forbidden:
+                  raise ValueError("Signing material found in app bundle: " + ", ".join(forbidden))
+
+              macho_files = []
+              for path in app.rglob("*"):
+                  if not path.is_file():
+                      continue
+                  kind = run("file", "-b", str(path))
+                  if "Mach-O" not in kind:
+                      continue
+                  architectures = run("xcrun", "lipo", "-archs", str(path)).strip().split()
+                  if architectures != ["arm64"]:
+                      raise ValueError(f"Unexpected architecture(s) in {path.relative_to(app)}: {architectures}")
+                  load_commands = run("xcrun", "otool", "-l", str(path))
+                  image_platforms = []
+                  for command in re.split(r"(?=Load command \d+)", load_commands):
+                      if "cmd LC_BUILD_VERSION" in command:
+                          match = re.search(r"^\s*platform\s+(\d+)\s*$", command, re.MULTILINE)
+                          if match:
+                              image_platforms.append(int(match.group(1)))
+                      elif "cmd LC_VERSION_MIN_TVOS" in command:
+                          raise ValueError(f"Legacy tvOS load command cannot distinguish device from simulator: {path.relative_to(app)}")
+                  if not image_platforms:
+                      raise ValueError(f"No tvOS platform load command found in {path.relative_to(app)}")
+                  if any(platform != 3 for platform in image_platforms):
+                      raise ValueError(f"Non-device or simulator platform found in {path.relative_to(app)}: {image_platforms}")
+                  relative = str(path.relative_to(app))
+                  macho_files.append(relative)
+
+              if str(executable.relative_to(app)) not in macho_files:
+                  raise ValueError("The app executable was not recognized as a Mach-O device binary.")
+
+              embedded_frameworks = sorted(str(path.relative_to(app)) for path in app.rglob("*.framework") if path.is_dir())
+              embedded_dylibs = sorted(str(path.relative_to(app)) for path in app.rglob("*.dylib") if path.is_file())
+
+              prefix = "Payload/StreamOneTV.app/"
+              required_entries = {prefix + "Info.plist", prefix + executable_name, prefix + "Assets.car"}
+              with zipfile.ZipFile(ipa) as archive:
+                  bad_member = archive.testzip()
+                  if bad_member:
+                      raise ValueError(f"IPA CRC validation failed for {bad_member}")
+                  names = set(archive.namelist())
+                  missing = sorted(required_entries - names)
+                  if missing:
+                      raise ValueError("Required package entries are missing: " + ", ".join(missing))
+                  expected_files = {
+                      prefix + path.relative_to(app).as_posix()
+                      for path in app.rglob("*") if path.is_file()
+                  }
+                  missing_payload = sorted(expected_files - names)
+                  if missing_payload:
+                      raise ValueError("App bundle files were omitted from the IPA: " + ", ".join(missing_payload))
+                  if any(name not in {"Payload", "Payload/", prefix[:-1]} and not name.startswith(prefix) for name in names):
+                      raise ValueError("IPA contains an unexpected item alongside Payload/StreamOneTV.app.")
+                  unsafe = [name for name in names if pathlib.PurePosixPath(name).suffix.lower() in forbidden_suffixes or name.endswith("/embedded.mobileprovision")]
+                  if unsafe:
+                      raise ValueError("Signing material found in IPA: " + ", ".join(sorted(unsafe)))
+
+                  ipa_info = plistlib.loads(archive.read(prefix + "Info.plist"))
+                  if ipa_info.get("CFBundleIdentifier") != "com.streamone.tv":
+                      raise ValueError("Packaged Info.plist bundle identifier does not match com.streamone.tv.")
+                  if archive.getinfo(prefix + "Assets.car").file_size == 0:
+                      raise ValueError("Packaged Assets.car is empty.")
+                  executable_mode = archive.getinfo(prefix + executable_name).external_attr >> 16
+                  if executable_mode & 0o111 == 0:
+                      raise ValueError("Packaged app executable does not have an executable file mode.")
+
+              lines.extend([
+                  "Validation: PASSED",
+                  f"Bundle identifier: {bundle_id}",
+                  f"Executable: {executable_name}",
+                  "Architecture: arm64",
+                  "Mach-O platform: tvOS device (LC_BUILD_VERSION platform 3); simulator platform binaries: 0",
+                  f"Mach-O images inspected: {len(macho_files)}",
+                  "Asset catalog: Assets.car present and non-empty",
+                  f"Embedded frameworks inspected: {len(embedded_frameworks)}",
+                  f"Embedded dylibs inspected: {len(embedded_dylibs)}",
+                  f"IPA package layout: Payload/StreamOneTV.app (CRC passed; {ipa.stat().st_size} bytes)",
+                  "Provisioning profiles, certificates, and private-key files: none found",
+                  "FlareStore import/signing: not tested",
+              ])
+          except Exception as error:
+              lines.extend(["Validation: FAILED", f"Failure: {type(error).__name__}: {error}"])
+              report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              raise
+          else:
+              report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("\n".join(lines))
+          PY
+
+          echo "ipa_path=$ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned tvOS device IPA
+        if: ${{ success() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-tvOS-unsigned-IPA
+          path: ${{ steps.package.outputs.ipa_path }}
+          if-no-files-found: error
+
+      - name: Upload device build report
+        if: ${{ always() && steps.package.outputs.report_path != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-tvOS-device-build-report
+          path: ${{ steps.package.outputs.report_path }}
+          if-no-files-found: ignore
