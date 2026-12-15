@@ -88,7 +88,6 @@ jobs:
             -scheme StreamOneTV | tee "$RUNNER_TEMP/tvos-destinations.txt"
 
           python3 - "$RUNNER_TEMP/tvos-destinations.txt" "$GITHUB_OUTPUT" <<'PY'
-          import os
           import pathlib
           import re
           import sys
@@ -97,6 +96,7 @@ jobs:
           output_path = pathlib.Path(sys.argv[2])
           in_available_section = False
           candidates = []
+          has_simulator_placeholder = False
 
           for line in output:
               if "Available destinations for" in line:
@@ -106,6 +106,7 @@ jobs:
                   in_available_section = False
               if in_available_section and "platform:tvOS Simulator" in line:
                   if "placeholder" in line.lower():
+                      has_simulator_placeholder = True
                       continue
                   match = re.search(r"\bid:\s*([^,}]+)", line)
                   os_match = re.search(r"\bOS:\s*([0-9.]+)", line)
@@ -113,25 +114,30 @@ jobs:
                       version = tuple(int(part) for part in os_match.group(1).split("."))
                       candidates.append((version, match.group(1).strip(), line.strip()))
 
-          if not candidates:
-              raise SystemExit("xcodebuild found no available tvOS Simulator destination with an ID.")
+          if candidates:
+              _, simulator_id, description = max(candidates)
+              destination = f"platform=tvOS Simulator,id={simulator_id}"
+              print(f"Selected available tvOS Simulator destination: {description}")
+          elif has_simulator_placeholder:
+              destination = "generic/platform=tvOS Simulator"
+              print("No concrete simulator instance was listed; using the generic tvOS Simulator destination.")
+          else:
+              raise SystemExit("xcodebuild found no available tvOS Simulator destination.")
 
-          _, simulator_id, description = max(candidates)
           with output_path.open("a") as output_file:
-              output_file.write(f"simulator_id={simulator_id}\n")
-          print(f"Selected available tvOS Simulator destination: {description}")
+              output_file.write(f"simulator_destination={destination}\n")
           PY
 
       - name: Build StreamOneTV for tvOS Simulator
         id: build
         shell: bash
         env:
-          SIMULATOR_ID: ${{ steps.destinations.outputs.simulator_id }}
+          SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
         run: |
           set -euo pipefail
 
           derived_data="$RUNNER_TEMP/StreamOneTVDerivedData"
-          destination="platform=tvOS Simulator,id=$SIMULATOR_ID"
+          destination="$SIMULATOR_DESTINATION"
 
           xcodebuild \
             -project StreamOneTV.xcodeproj \
