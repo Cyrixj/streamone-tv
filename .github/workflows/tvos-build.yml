@@ -26,12 +26,12 @@ jobs:
           sdk_output="$(xcodebuild -showsdks)"
           printf '%s\n' "$sdk_output"
 
-          if ! grep -Eq '^ *tvOS [0-9].* -sdk appletvos' <<< "$sdk_output"; then
+          if ! grep -Eq 'tvOS [0-9].*-sdk[[:space:]]*appletvos' <<< "$sdk_output"; then
             echo '::error::No tvOS device SDK is available in the selected Xcode installation.'
             exit 1
           fi
 
-          if ! grep -Eq '^ *tvOS Simulator [0-9].* -sdk appletvsimulator' <<< "$sdk_output"; then
+          if ! grep -Eq 'Simulator - tvOS [0-9].*-sdk[[:space:]]*appletvsimulator' <<< "$sdk_output"; then
             echo '::error::No tvOS Simulator SDK is available in the selected Xcode installation.'
             exit 1
           fi
