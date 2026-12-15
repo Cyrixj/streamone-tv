@@ -1,0 +1,157 @@
+name: tvOS Simulator Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build StreamOneTV for tvOS Simulator
+    runs-on: macos-26
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Report Xcode version and verify tvOS SDKs
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          xcodebuild -version
+          sdk_output="$(xcodebuild -showsdks)"
+          printf '%s\n' "$sdk_output"
+
+          if ! grep -Eq '^ *tvOS [0-9].* -sdk appletvos' <<< "$sdk_output"; then
+            echo '::error::No tvOS device SDK is available in the selected Xcode installation.'
+            exit 1
+          fi
+
+          if ! grep -Eq '^ *tvOS Simulator [0-9].* -sdk appletvsimulator' <<< "$sdk_output"; then
+            echo '::error::No tvOS Simulator SDK is available in the selected Xcode installation.'
+            exit 1
+          fi
+
+      - name: Parse project and verify the shared scheme
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          scheme_file='StreamOneTV.xcodeproj/xcshareddata/xcschemes/StreamOneTV.xcscheme'
+          test -f "$scheme_file"
+          xcodebuild -list -project StreamOneTV.xcodeproj -json | tee "$RUNNER_TEMP/xcode-project.json"
+
+          python3 - "$RUNNER_TEMP/xcode-project.json" "$scheme_file" <<'PY'
+          import json
+          import pathlib
+          import sys
+          import xml.etree.ElementTree as ET
+
+          project_info_path = pathlib.Path(sys.argv[1])
+          scheme_path = pathlib.Path(sys.argv[2])
+          project_info = json.loads(project_info_path.read_text())
+          project = project_info.get("project", {})
+
+          if scheme_path.stem != "StreamOneTV":
+              raise SystemExit(f"Unexpected shared scheme filename: {scheme_path.name}")
+
+          scheme_root = ET.parse(scheme_path).getroot()
+          if scheme_root.tag != "Scheme":
+              raise SystemExit(f"Unexpected scheme XML root: {scheme_root.tag}")
+
+          targets = {
+              reference.attrib.get("BlueprintName")
+              for reference in scheme_root.findall(".//BuildableReference")
+          }
+          if "StreamOneTV" not in targets:
+              raise SystemExit("The shared StreamOneTV scheme does not reference the StreamOneTV target.")
+
+          schemes = project.get("schemes", [])
+          if "StreamOneTV" not in schemes:
+              raise SystemExit(f"xcodebuild did not discover the StreamOneTV scheme: {schemes}")
+
+          print("Verified StreamOneTV.xcodeproj and the shared StreamOneTV scheme.")
+          PY
+
+      - name: Discover tvOS Simulator destinations
+        id: destinations
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          xcodebuild -showdestinations \
+            -project StreamOneTV.xcodeproj \
+            -scheme StreamOneTV | tee "$RUNNER_TEMP/tvos-destinations.txt"
+
+          python3 - "$RUNNER_TEMP/tvos-destinations.txt" "$GITHUB_OUTPUT" <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          output = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          output_path = pathlib.Path(sys.argv[2])
+          in_available_section = False
+          candidates = []
+
+          for line in output:
+              if "Available destinations for" in line:
+                  in_available_section = True
+                  continue
+              if "Unavailable destinations for" in line:
+                  in_available_section = False
+              if in_available_section and "platform:tvOS Simulator" in line:
+                  match = re.search(r"\bid:\s*([^,}]+)", line)
+                  if match:
+                      candidates.append((match.group(1).strip(), line.strip()))
+
+          if not candidates:
+              raise SystemExit("xcodebuild found no available tvOS Simulator destination with an ID.")
+
+          simulator_id, description = candidates[0]
+          with output_path.open("a") as output_file:
+              output_file.write(f"simulator_id={simulator_id}\n")
+          print(f"Selected available tvOS Simulator destination: {description}")
+          PY
+
+      - name: Build StreamOneTV for tvOS Simulator
+        id: build
+        shell: bash
+        env:
+          SIMULATOR_ID: ${{ steps.destinations.outputs.simulator_id }}
+        run: |
+          set -euo pipefail
+
+          derived_data="$RUNNER_TEMP/StreamOneTVDerivedData"
+          destination="platform=tvOS Simulator,id=$SIMULATOR_ID"
+
+          xcodebuild \
+            -project StreamOneTV.xcodeproj \
+            -scheme StreamOneTV \
+            -configuration Debug \
+            -sdk appletvsimulator \
+            -destination "$destination" \
+            -derivedDataPath "$derived_data" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild-build.log"
+
+          app_path="$(find "$derived_data/Build/Products" -type d -name 'StreamOneTV.app' -print -quit)"
+          if [[ -z "$app_path" ]]; then
+            echo '::error::xcodebuild succeeded but StreamOneTV.app was not found in the build products.'
+            exit 1
+          fi
+
+          echo "app_path=$app_path" >> "$GITHUB_OUTPUT"
+          echo "Built app: $app_path"
+
+      - name: Upload StreamOneTV.app artifact
+        if: ${{ success() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-tvOS-simulator
+          path: ${{ steps.build.outputs.app_path }}
+          if-no-files-found: error
