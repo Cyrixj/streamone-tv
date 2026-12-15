@@ -154,6 +154,13 @@ jobs:
             exit 1
           fi
 
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Info.plist")
+          allows_http=$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app_path/Info.plist")
+          if [[ "$bundle_id" != 'com.streamone.tv' || "$allows_http" != 'true' ]]; then
+            echo '::error::Built Info.plist is missing the expected bundle identifier or provider HTTP ATS setting.'
+            exit 1
+          fi
+
           echo "app_path=$app_path" >> "$GITHUB_OUTPUT"
           echo "Built app: $app_path"
 

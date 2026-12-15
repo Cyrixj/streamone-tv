@@ -1,0 +1,4 @@
+[
+  {"stream_id": 42, "name": "Example News", "stream_icon": "https://provider.example/logo.png", "category_id": 12, "num": 1},
+  {"id": "43", "name": null, "stream_icon": "invalid://logo", "category_id": null}
+]

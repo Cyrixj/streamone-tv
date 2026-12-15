@@ -6,8 +6,13 @@
 # Xcode build products and local workspace state
 build/
 DerivedData/
+*.xcresult
+*.xcarchive
+*.app/
+*.framework/
 *.xcuserstate
 xcuserdata/
+*.xcuserdatad/
 *.xccheckout
 *.moved-aside
 *.hmap
@@ -25,6 +30,8 @@ xcuserdata/
 *.swp
 *.swo
 *.log
+*.core
+.cache/
 
 # Local environment and credentials
 .env
@@ -40,6 +47,10 @@ credentials/
 # Apple signing material and other private keys
 *.mobileprovision
 *.provisionprofile
+*.p8
+*.pk8
+*.p7b
+*.csr
 *.p12
 *.pfx
 *.pem

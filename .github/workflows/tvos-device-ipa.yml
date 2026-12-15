@@ -151,6 +151,9 @@ jobs:
               executable_name = info.get("CFBundleExecutable")
               if bundle_id != "com.streamone.tv":
                   raise ValueError(f"Unexpected bundle identifier: {bundle_id!r}")
+              transport_security = info.get("NSAppTransportSecurity", {})
+              if transport_security.get("NSAllowsArbitraryLoads") is not True:
+                  raise ValueError("App Transport Security does not allow the HTTP provider URLs supported by the login UI.")
               if not executable_name:
                   raise ValueError("CFBundleExecutable is missing from Info.plist.")
               executable = app / executable_name
@@ -254,6 +257,7 @@ jobs:
               lines.extend([
                   "Validation: PASSED",
                   f"Bundle identifier: {bundle_id}",
+                  "HTTP provider URLs: ATS permits the connection; app requires an explicit unencrypted-HTTP confirmation",
                   f"Executable: {executable_name}",
                   "Architecture: arm64",
                   "Mach-O platform: tvOS device (LC_BUILD_VERSION platform 3); simulator platform binaries: 0",

@@ -28,6 +28,20 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E10000000000000000000004"
+               BuildableName = "StreamOneTVTests.xctest"
+               BlueprintName = "StreamOneTVTests"
+               ReferencedContainer = "container:StreamOneTV.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "E10000000000000000000003"
                BuildableName = "StreamOneTVUITests.xctest"
                BlueprintName = "StreamOneTVUITests"
@@ -51,6 +65,17 @@
                BlueprintIdentifier = "E10000000000000000000003"
                BuildableName = "StreamOneTVUITests.xctest"
                BlueprintName = "StreamOneTVUITests"
+               ReferencedContainer = "container:StreamOneTV.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E10000000000000000000004"
+               BuildableName = "StreamOneTVTests.xctest"
+               BlueprintName = "StreamOneTVTests"
                ReferencedContainer = "container:StreamOneTV.xcodeproj">
             </BuildableReference>
          </TestableReference>

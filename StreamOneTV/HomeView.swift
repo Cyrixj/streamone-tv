@@ -1,63 +1,50 @@
 import SwiftUI
 
-private enum HomeSection: String, CaseIterable, Identifiable, Hashable {
-    case liveTV = "Live TV"
-    case movies = "Movies"
-    case series = "Series"
-
-    var id: String { rawValue }
-
-    var symbol: String {
-        switch self {
-        case .liveTV: return "dot.radiowaves.left.and.right"
-        case .movies: return "film"
-        case .series: return "tv"
-        }
-    }
-}
-
 struct HomeView: View {
-    @FocusState private var focusedSection: HomeSection?
-    @State private var selectedSection: HomeSection?
+    @StateObject private var session = AppSessionViewModel()
 
     var body: some View {
-        VStack(spacing: 54) {
-            VStack(spacing: 12) {
-                Text("StreamOne TV")
-                    .font(.largeTitle.weight(.bold))
-
-                Text(selectedSection.map { "\($0.rawValue) selected" } ?? "Choose a section")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 32) {
-                ForEach(HomeSection.allCases) { section in
-                    Button {
-                        selectedSection = section
-                    } label: {
-                        VStack(spacing: 20) {
-                            Image(systemName: section.symbol)
-                                .font(.system(size: 48, weight: .medium))
-                                .frame(height: 60)
-
-                            Text(section.rawValue)
-                                .font(.title2.weight(.semibold))
-                        }
-                        .frame(width: 280, height: 220)
-                    }
-                    .buttonStyle(.card)
-                    .focused($focusedSection, equals: section)
-                    .accessibilityLabel(section.rawValue)
-                    .accessibilityHint("Select \(section.rawValue)")
-                }
+        Group {
+            if let service = session.service, let account = session.account {
+                LiveTVView(service: service, account: account, onDisconnect: session.disconnect)
+            } else {
+                LoginView(
+                    viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in
+                        session.beginSession(service: service, account: account)
+                    },
+                    notice: session.loginNotice
+                )
             }
         }
-        .padding(80)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.gradient)
-        .onAppear {
-            focusedSection = .liveTV
-        }
+        .onAppear(perform: configureUITestSession)
+    }
+
+    private func configureUITestSession() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("--ui-testing-authenticated"), session.service == nil else { return }
+        session.beginSession(
+            service: UITestXtreamService(),
+            account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
+        )
+        #endif
     }
 }
+
+#if DEBUG
+private struct UITestXtreamService: XtreamServicing {
+    func authenticate() async throws -> XtreamAccount {
+        XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
+    }
+
+    func fetchLiveCategories() async throws -> [LiveCategory] {
+        [LiveCategory(id: "test-news", name: "News"), LiveCategory(id: "test-sports", name: "Sports")]
+    }
+
+    func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
+        [
+            LiveChannel(id: "test-1", name: "Test Channel One", categoryID: "test-news"),
+            LiveChannel(id: "test-2", name: "Test Channel Two", categoryID: "test-sports")
+        ]
+    }
+}
+#endif

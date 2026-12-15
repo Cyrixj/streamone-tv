@@ -11,6 +11,24 @@
 		A10000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* Assets.xcassets */; };
 		A10000000000000000000004 /* StreamOneTVUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* StreamOneTVUITests.swift */; };
 		A10000000000000000000005 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* XCTest.framework */; };
+		A10000000000000000000006 /* ProviderCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* ProviderCredentials.swift */; };
+		A10000000000000000000007 /* XtreamAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000009 /* XtreamAccount.swift */; };
+		A10000000000000000000008 /* LiveCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A /* LiveCategory.swift */; };
+		A10000000000000000000009 /* LiveChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000B /* LiveChannel.swift */; };
+		A1000000000000000000000A /* KeychainCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000C /* KeychainCredentialStore.swift */; };
+		A1000000000000000000000B /* XtreamAPIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000D /* XtreamAPIError.swift */; };
+		A1000000000000000000000C /* XtreamAPIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* XtreamAPIService.swift */; };
+		A1000000000000000000000D /* XtreamServerURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* XtreamServerURL.swift */; };
+		A1000000000000000000000E /* AppSessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* AppSessionViewModel.swift */; };
+		A1000000000000000000000F /* LoginViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* LoginViewModel.swift */; };
+		A10000000000000000000010 /* LiveTVViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* LiveTVViewModel.swift */; };
+		A10000000000000000000011 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* LoginView.swift */; };
+		A10000000000000000000012 /* LiveTVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* LiveTVView.swift */; };
+		A10000000000000000000013 /* XtreamParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* XtreamParsingTests.swift */; };
+		A10000000000000000000014 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* XCTest.framework */; };
+		A10000000000000000000015 /* auth-active.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* auth-active.json */; };
+		A10000000000000000000016 /* live-categories.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* live-categories.json */; };
+		A10000000000000000000017 /* live-channels.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* live-channels.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +39,24 @@
 		B10000000000000000000005 /* StreamOneTVUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTVUITests.swift; sourceTree = "<group>"; };
 		B10000000000000000000006 /* StreamOneTVUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StreamOneTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000007 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
+		B10000000000000000000008 /* ProviderCredentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderCredentials.swift; sourceTree = "<group>"; };
+		B10000000000000000000009 /* XtreamAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamAccount.swift; sourceTree = "<group>"; };
+		B1000000000000000000000A /* LiveCategory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCategory.swift; sourceTree = "<group>"; };
+		B1000000000000000000000B /* LiveChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveChannel.swift; sourceTree = "<group>"; };
+		B1000000000000000000000C /* KeychainCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainCredentialStore.swift; sourceTree = "<group>"; };
+		B1000000000000000000000D /* XtreamAPIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamAPIError.swift; sourceTree = "<group>"; };
+		B1000000000000000000000E /* XtreamAPIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamAPIService.swift; sourceTree = "<group>"; };
+		B1000000000000000000000F /* XtreamServerURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamServerURL.swift; sourceTree = "<group>"; };
+		B10000000000000000000010 /* AppSessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSessionViewModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* LoginViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginViewModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 /* LiveTVViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVViewModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* LiveTVView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVView.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* XtreamParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamParsingTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 /* StreamOneTVTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StreamOneTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000016 /* auth-active.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = auth-active.json; sourceTree = "<group>"; };
+		B10000000000000000000017 /* live-categories.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = live-categories.json; sourceTree = "<group>"; };
+		B10000000000000000000018 /* live-channels.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = live-channels.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -28,6 +64,9 @@
 		C10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000005 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004 /* StreamOneTVUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013 /* XtreamParsingTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* auth-active.json in Resources */, A10000000000000000000016 /* live-categories.json in Resources */, A10000000000000000000017 /* live-channels.json in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -36,6 +75,7 @@
 			children = (
 				D10000000000000000000002 /* StreamOneTV */,
 				D10000000000000000000004 /* StreamOneTVUITests */,
+				D10000000000000000000009 /* StreamOneTVTests */,
 				D10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -46,6 +86,10 @@
 				B10000000000000000000001 /* StreamOneTVApp.swift */,
 				B10000000000000000000002 /* HomeView.swift */,
 				B10000000000000000000004 /* Assets.xcassets */,
+				D10000000000000000000005 /* Models */,
+				D10000000000000000000006 /* Services */,
+				D10000000000000000000007 /* ViewModels */,
+				D10000000000000000000008 /* Views */,
 			);
 			path = StreamOneTV;
 			sourceTree = "<group>";
@@ -55,6 +99,7 @@
 			children = (
 				B10000000000000000000003 /* StreamOneTV.app */,
 				B10000000000000000000006 /* StreamOneTVUITests.xctest */,
+				B10000000000000000000019 /* StreamOneTVTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -67,6 +112,12 @@
 			path = StreamOneTVUITests;
 			sourceTree = "<group>";
 		};
+		D10000000000000000000005 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000008 /* ProviderCredentials.swift */, B10000000000000000000009 /* XtreamAccount.swift */, B1000000000000000000000A /* LiveCategory.swift */, B1000000000000000000000B /* LiveChannel.swift */,); path = Models; sourceTree = "<group>"; };
+		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */,); path = Services; sourceTree = "<group>"; };
+		D10000000000000000000007 /* ViewModels */ = {isa = PBXGroup; children = (B10000000000000000000010 /* AppSessionViewModel.swift */, B10000000000000000000011 /* LoginViewModel.swift */, B10000000000000000000012 /* LiveTVViewModel.swift */,); path = ViewModels; sourceTree = "<group>"; };
+		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */,); path = Views; sourceTree = "<group>"; };
+		D10000000000000000000009 /* StreamOneTVTests */ = {isa = PBXGroup; children = (B10000000000000000000015 /* XtreamParsingTests.swift */, D1000000000000000000000A /* Fixtures */,); path = StreamOneTVTests; sourceTree = "<group>"; };
+		D1000000000000000000000A /* Fixtures */ = {isa = PBXGroup; children = (B10000000000000000000016 /* auth-active.json */, B10000000000000000000017 /* live-categories.json */, B10000000000000000000018 /* live-channels.json */,); path = Fixtures; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -102,6 +153,17 @@
 			productReference = B10000000000000000000006 /* StreamOneTVUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		E10000000000000000000004 /* StreamOneTVTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10000000000000000000003 /* Build configuration list for PBXNativeTarget "StreamOneTVTests" */;
+			buildPhases = (C10000000000000000000009 /* Frameworks */, C10000000000000000000007 /* Sources */, C10000000000000000000008 /* Resources */,);
+			buildRules = ();
+			dependencies = (130000000000000000000002 /* PBXTargetDependency */,);
+			name = StreamOneTVTests;
+			productName = StreamOneTVTests;
+			productReference = B10000000000000000000019 /* StreamOneTVTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -113,6 +175,7 @@
 				TargetAttributes = {
 					E10000000000000000000001 = {CreatedOnToolsVersion = 16.0; };
 					E10000000000000000000003 = {CreatedOnToolsVersion = 16.0; TestTargetID = E10000000000000000000001; };
+					E10000000000000000000004 = {CreatedOnToolsVersion = 16.0; TestTargetID = E10000000000000000000001; };
 				};
 			};
 			buildConfigurationList = F10000000000000000000001 /* Build configuration list for PBXProject "StreamOneTV" */;
@@ -124,7 +187,7 @@
 			productRefGroup = D10000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (E10000000000000000000001 /* StreamOneTV */, E10000000000000000000003 /* StreamOneTVUITests */);
+			targets = (E10000000000000000000001 /* StreamOneTV */, E10000000000000000000003 /* StreamOneTVUITests */, E10000000000000000000004 /* StreamOneTVTests */);
 		};
 /* End PBXProject section */
 
@@ -139,6 +202,19 @@
 			files = (
 				A10000000000000000000001 /* StreamOneTVApp.swift in Sources */,
 				A10000000000000000000002 /* HomeView.swift in Sources */,
+				A10000000000000000000006 /* ProviderCredentials.swift in Sources */,
+				A10000000000000000000007 /* XtreamAccount.swift in Sources */,
+				A10000000000000000000008 /* LiveCategory.swift in Sources */,
+				A10000000000000000000009 /* LiveChannel.swift in Sources */,
+				A1000000000000000000000A /* KeychainCredentialStore.swift in Sources */,
+				A1000000000000000000000B /* XtreamAPIError.swift in Sources */,
+				A1000000000000000000000C /* XtreamAPIService.swift in Sources */,
+				A1000000000000000000000D /* XtreamServerURL.swift in Sources */,
+				A1000000000000000000000E /* AppSessionViewModel.swift in Sources */,
+				A1000000000000000000000F /* LoginViewModel.swift in Sources */,
+				A10000000000000000000010 /* LiveTVViewModel.swift in Sources */,
+				A10000000000000000000011 /* LoginView.swift in Sources */,
+				A10000000000000000000012 /* LiveTVView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,8 +245,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ENABLE_TESTABILITY = YES;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = StreamOneTV/Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "StreamOne TV";
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
@@ -189,6 +267,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = StreamOneTV/Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "StreamOne TV";
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
@@ -231,6 +310,8 @@
 			};
 			name = Release;
 		};
+		160000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = appletvos; SUPPORTED_PLATFORMS = "appletvos appletvsimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 3; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StreamOneTV.app/StreamOneTV"; TEST_TARGET_NAME = StreamOneTV; TVOS_DEPLOYMENT_TARGET = 16.0; }; name = Debug; };
+		160000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = { BUNDLE_LOADER = "$(TEST_HOST)"; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv.tests; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = appletvos; SUPPORTED_PLATFORMS = "appletvos appletvsimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 3; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StreamOneTV.app/StreamOneTV"; TEST_TARGET_NAME = StreamOneTV; TVOS_DEPLOYMENT_TARGET = 16.0; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -261,6 +342,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		F10000000000000000000003 /* Build configuration list for PBXNativeTarget "StreamOneTVTests" */ = {isa = XCConfigurationList; buildConfigurations = (160000000000000000000001 /* Debug */, 160000000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		130000000000000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = E10000000000000000000001 /* StreamOneTV */;
@@ -273,6 +355,8 @@
 			remoteGlobalIDString = E10000000000000000000001;
 			remoteInfo = StreamOneTV;
 		};
+		130000000000000000000002 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = E10000000000000000000001 /* StreamOneTV */; targetProxy = 140000000000000000000002 /* PBXContainerItemProxy */; };
+		140000000000000000000002 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = E10000000000000000000002 /* Project object */; proxyType = 1; remoteGlobalIDString = E10000000000000000000001; remoteInfo = StreamOneTV; };
 /* End XCConfigurationList section */
 	};
 	rootObject = E10000000000000000000002 /* Project object */;
