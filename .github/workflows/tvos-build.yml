@@ -118,14 +118,13 @@ jobs:
               _, simulator_id, description = max(candidates)
               destination = f"platform=tvOS Simulator,id={simulator_id}"
               print(f"Selected available tvOS Simulator destination: {description}")
-          elif has_simulator_placeholder:
-              destination = "generic/platform=tvOS Simulator"
-              print("No concrete simulator instance was listed; using the generic tvOS Simulator destination.")
           else:
-              raise SystemExit("xcodebuild found no available tvOS Simulator destination.")
+              detail = " (only a generic placeholder was listed)" if has_simulator_placeholder else ""
+              raise SystemExit(f"xcodebuild found no concrete available tvOS Simulator destination{detail}.")
 
           with output_path.open("a") as output_file:
               output_file.write(f"simulator_destination={destination}\n")
+              output_file.write(f"simulator_udid={simulator_id}\n")
           PY
 
       - name: Build StreamOneTV for tvOS Simulator
@@ -158,8 +157,73 @@ jobs:
           echo "app_path=$app_path" >> "$GITHUB_OUTPUT"
           echo "Built app: $app_path"
 
+      - name: Boot, install, and launch StreamOneTV
+        id: smoke
+        shell: bash
+        env:
+          APP_PATH: ${{ steps.build.outputs.app_path }}
+          SIMULATOR_UDID: ${{ steps.destinations.outputs.simulator_udid }}
+        run: |
+          set -euo pipefail
+
+          bundle_id='com.streamone.tv'
+          screenshot="$RUNNER_TEMP/StreamOneTV-simulator.png"
+          echo "screenshot_path=$screenshot" >> "$GITHUB_OUTPUT"
+
+          if ! xcrun simctl list devices booted | grep -Fq "$SIMULATOR_UDID"; then
+            xcrun simctl boot "$SIMULATOR_UDID"
+          fi
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+          xcrun simctl install "$SIMULATOR_UDID" "$APP_PATH"
+
+          launch_output="$(xcrun simctl launch "$SIMULATOR_UDID" "$bundle_id")"
+          printf 'simctl launch result: %s\n' "$launch_output"
+
+          # Allow SpringBoard and SwiftUI time to render, then confirm launchd still
+          # lists the app process rather than treating a successful launch command
+          # alone as proof that the app stayed open.
+          sleep 10
+          process_list="$(xcrun simctl spawn "$SIMULATOR_UDID" launchctl list)"
+          if ! grep -Fq "$bundle_id" <<< "$process_list"; then
+            xcrun simctl io "$SIMULATOR_UDID" screenshot "$screenshot" || true
+            printf '%s\n' "$process_list"
+            echo '::error::StreamOneTV was no longer present in the simulator process list after launch.'
+            exit 1
+          fi
+
+          xcrun simctl io "$SIMULATOR_UDID" screenshot "$screenshot"
+          echo "StreamOneTV remained running after launch; screenshot saved to $screenshot"
+
+      - name: Verify home screen buttons with XCTest
+        shell: bash
+        env:
+          SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
+        run: |
+          set -euo pipefail
+
+          derived_data="$RUNNER_TEMP/StreamOneTVDerivedData"
+          xcodebuild \
+            -project StreamOneTV.xcodeproj \
+            -scheme StreamOneTV \
+            -configuration Debug \
+            -sdk appletvsimulator \
+            -destination "$SIMULATOR_DESTINATION" \
+            -derivedDataPath "$derived_data" \
+            -resultBundlePath "$RUNNER_TEMP/StreamOneTVUITests.xcresult" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            test | tee "$RUNNER_TEMP/xcodebuild-ui-tests.log"
+
+      - name: Upload simulator screenshot
+        if: ${{ always() && steps.smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-simulator-screenshot
+          path: ${{ steps.smoke.outputs.screenshot_path }}
+          if-no-files-found: ignore
+
       - name: Upload StreamOneTV.app artifact
-        if: ${{ success() && steps.build.outcome == 'success' }}
+        if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: StreamOneTV-tvOS-simulator
