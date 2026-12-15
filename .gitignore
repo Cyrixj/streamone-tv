@@ -1,0 +1,51 @@
+# macOS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode build products and local workspace state
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Swift Package Manager build state
+.build/
+.swiftpm/xcode/package.xcworkspace/xcuserdata/
+
+# Temporary and log files
+*.tmp
+*.temp
+*.swp
+*.swo
+*.log
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+Secrets/
+secrets/
+Credentials/
+credentials/
+*.secret
+*.credentials
+
+# Apple signing material and other private keys
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+*.der
+*.jks
+*.keystore
