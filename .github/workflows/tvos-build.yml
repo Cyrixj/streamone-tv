@@ -105,14 +105,18 @@ jobs:
               if "Unavailable destinations for" in line:
                   in_available_section = False
               if in_available_section and "platform:tvOS Simulator" in line:
+                  if "placeholder" in line.lower():
+                      continue
                   match = re.search(r"\bid:\s*([^,}]+)", line)
-                  if match:
-                      candidates.append((match.group(1).strip(), line.strip()))
+                  os_match = re.search(r"\bOS:\s*([0-9.]+)", line)
+                  if match and os_match:
+                      version = tuple(int(part) for part in os_match.group(1).split("."))
+                      candidates.append((version, match.group(1).strip(), line.strip()))
 
           if not candidates:
               raise SystemExit("xcodebuild found no available tvOS Simulator destination with an ID.")
 
-          simulator_id, description = candidates[0]
+          _, simulator_id, description = max(candidates)
           with output_path.open("a") as output_file:
               output_file.write(f"simulator_id={simulator_id}\n")
           print(f"Selected available tvOS Simulator destination: {description}")
