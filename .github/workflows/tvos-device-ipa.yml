@@ -115,7 +115,8 @@ jobs:
           (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$ipa")
           echo "report_path=$report" >> "$GITHUB_OUTPUT"
 
-          python3 - "$stage/Payload/StreamOneTV.app" "$ipa" "$report" "$TVOS_SDK_VERSION" <<'PY'
+          python3 - "$stage/Payload/StreamOneTV.app" "$ipa" "$report" "$TVOS_SDK_VERSION" StreamOneTV/Assets.xcassets "$RUNNER_TEMP/xcodebuild-tvos-device.log" <<'PY'
+          import json
           import pathlib
           import plistlib
           import re
@@ -127,6 +128,8 @@ jobs:
           ipa = pathlib.Path(sys.argv[2])
           report = pathlib.Path(sys.argv[3])
           sdk_version = sys.argv[4]
+          asset_catalog = pathlib.Path(sys.argv[5])
+          build_log = pathlib.Path(sys.argv[6])
           lines = [
               "StreamOneTV unsigned tvOS device IPA validation",
               f"SDK: tvOS {sdk_version}",
@@ -153,9 +156,26 @@ jobs:
               executable = app / executable_name
               if not executable.is_file():
                   raise ValueError(f"App executable is missing: {executable_name}")
+              if not asset_catalog.is_dir():
+                  raise ValueError("The project's asset catalog is missing.")
+              asset_payload = [
+                  path for path in asset_catalog.rglob("*")
+                  if path.is_file() and path.name != "Contents.json" and path.suffix.lower() != ".json"
+              ]
+              for manifest in asset_catalog.rglob("Contents.json"):
+                  if manifest.parent.suffix.lower() == ".colorset":
+                      contents = json.loads(manifest.read_text(encoding="utf-8"))
+                      if contents.get("colors"):
+                          asset_payload.append(manifest)
+              asset_payload = sorted(set(asset_payload))
               assets = app / "Assets.car"
-              if not assets.is_file() or assets.stat().st_size == 0:
-                  raise ValueError("Compiled asset catalog Assets.car is missing or empty.")
+              if assets.is_file() and assets.stat().st_size == 0:
+                  raise ValueError("Compiled Assets.car is empty.")
+              if not assets.is_file() and asset_payload:
+                  raise ValueError("The project contains asset payload but the device app has no Assets.car.")
+              build_output = build_log.read_text(encoding="utf-8", errors="replace")
+              if "CompileAssetCatalogVariant" not in build_output or "LinkAssetCatalog" not in build_output:
+                  raise ValueError("The tvOS asset catalog compilation and link steps were not both present in the build log.")
 
               forbidden_suffixes = {".mobileprovision", ".provisionprofile", ".p12", ".p8", ".pem", ".cer", ".key"}
               forbidden = [
@@ -198,7 +218,9 @@ jobs:
               embedded_dylibs = sorted(str(path.relative_to(app)) for path in app.rglob("*.dylib") if path.is_file())
 
               prefix = "Payload/StreamOneTV.app/"
-              required_entries = {prefix + "Info.plist", prefix + executable_name, prefix + "Assets.car"}
+              required_entries = {prefix + "Info.plist", prefix + executable_name}
+              if assets.is_file():
+                  required_entries.add(prefix + "Assets.car")
               with zipfile.ZipFile(ipa) as archive:
                   bad_member = archive.testzip()
                   if bad_member:
@@ -223,7 +245,7 @@ jobs:
                   ipa_info = plistlib.loads(archive.read(prefix + "Info.plist"))
                   if ipa_info.get("CFBundleIdentifier") != "com.streamone.tv":
                       raise ValueError("Packaged Info.plist bundle identifier does not match com.streamone.tv.")
-                  if archive.getinfo(prefix + "Assets.car").file_size == 0:
+                  if assets.is_file() and archive.getinfo(prefix + "Assets.car").file_size == 0:
                       raise ValueError("Packaged Assets.car is empty.")
                   executable_mode = archive.getinfo(prefix + executable_name).external_attr >> 16
                   if executable_mode & 0o111 == 0:
@@ -236,7 +258,8 @@ jobs:
                   "Architecture: arm64",
                   "Mach-O platform: tvOS device (LC_BUILD_VERSION platform 3); simulator platform binaries: 0",
                   f"Mach-O images inspected: {len(macho_files)}",
-                  "Asset catalog: Assets.car present and non-empty",
+                  f"Asset catalog: compile/link succeeded; {len(asset_payload)} file-backed asset payload file(s)",
+                  "Compiled assets: Assets.car present and non-empty" if assets.is_file() else "Compiled assets: no Assets.car emitted because the source catalog has no file-backed asset payload",
                   f"Embedded frameworks inspected: {len(embedded_frameworks)}",
                   f"Embedded dylibs inspected: {len(embedded_dylibs)}",
                   f"IPA package layout: Payload/StreamOneTV.app (CRC passed; {ipa.stat().st_size} bytes)",
