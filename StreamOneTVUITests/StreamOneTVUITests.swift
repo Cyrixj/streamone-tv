@@ -166,7 +166,14 @@ final class StreamOneTVUITests: XCTestCase {
         focusSearchField(field, in: app)
         XCTAssertTrue(field.hasFocus)
         XCUIRemote.shared.press(.select)
-        XCUIRemote.shared.press(.menu)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        let done = app.buttons["done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        focus(done, with: .down)
+        XCUIRemote.shared.press(.select)
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: keyboard)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed)
         XCTAssertTrue(resultButton("Fixture Film", in: app).waitForExistence(timeout: 20))
         let movies = app.buttons["globalSearchFilter-Movies"]
         XCTAssertTrue(movies.exists)
