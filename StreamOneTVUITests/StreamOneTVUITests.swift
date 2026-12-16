@@ -265,6 +265,13 @@ final class StreamOneTVUITests: XCTestCase {
         else { focus(option, with: .down) }
         capture(settings, name: theme + "-ThemeSelection")
         settings.terminate()
+
+        let login = XCUIApplication()
+        login.launchArguments += ["-StreamOneTV.appearance", theme.lowercased()]
+        login.launch()
+        XCTAssertTrue(login.textFields["serverURLField"].waitForExistence(timeout: 15))
+        capture(login, name: theme + "-Login")
+        login.terminate()
       }
     }
 

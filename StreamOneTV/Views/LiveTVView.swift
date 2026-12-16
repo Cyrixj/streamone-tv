@@ -22,7 +22,7 @@ struct LiveTVView: View {
         VStack(alignment: .leading, spacing: 22) {
             header
             HStack(alignment: .top, spacing: 32) {
-                categories.frame(width: 310).focusSection()
+                categories.frame(width: 370).focusSection()
                 Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1)
                 channels.frame(maxWidth: .infinity).focusSection()
             }
@@ -83,8 +83,7 @@ struct LiveTVView: View {
             Spacer()
             TextField("Search channels", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
-                .padding(.horizontal, 16).frame(width: 330, height: 50)
-                .background(palette.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 15))
+                .frame(width: 330, height: 50)
                 .accessibilityIdentifier("channelSearchField")
         }
     }
@@ -122,7 +121,8 @@ struct LiveTVView: View {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.callout).frame(width: 22)
                     .foregroundStyle(selected ? palette.accent : StreamDesign.muted)
-                Text(title).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).lineLimit(id.hasPrefix("__") ? 1 : 2)
+                    .minimumScaleFactor(0.85).multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
             }.font(.callout.weight(selected ? .semibold : .medium)).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         }

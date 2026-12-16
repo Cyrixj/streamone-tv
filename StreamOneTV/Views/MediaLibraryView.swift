@@ -103,9 +103,8 @@ struct MediaLibraryView: View {
             StreamSectionHeading(title: viewModel.kind.title)
             Spacer()
             TextField("Search \(viewModel.kind.title.lowercased())", text: $viewModel.searchText)
-                .textFieldStyle(.plain).padding(.horizontal, 16)
+                .textFieldStyle(.plain)
                 .frame(width: 350, height: 50)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("\(viewModel.kind.rawValue)SearchField")
         }
     }

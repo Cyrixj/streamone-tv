@@ -10,7 +10,7 @@ import shutil
 def export(source, destination):
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(parents=True, exist_ok=True)
-    names = "Home|LiveTV|FullscreenPlayback|PlaybackControls|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|SearchResults|Search|Settings|ThemeSelection"
+    names = "Home|LiveTV|FullscreenPlayback|PlaybackControls|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|SearchResults|Search|Settings|ThemeSelection|Login"
     pattern = re.compile(r"StreamOneTV-((?:(?:Cinematic|Adaptive)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
     root = source.resolve()
     count = 0

@@ -92,7 +92,7 @@ struct StreamSettingsView: View {
                 ForEach(values.indices, id: \.self) { index in
                     let (value, label) = values[index]
                     Button { selection.wrappedValue = value } label: {
-                        Text(label).foregroundStyle(selection.wrappedValue == value ? palette.accent : Color.white)
+                        Text(label)
                     }
                     .buttonStyle(StreamNavigationStyle(selected: selection.wrappedValue == value))
                     .accessibilityIdentifier("settings-option-\(value)")
