@@ -88,8 +88,17 @@ def generate(directory):
     run("-i", str(movie), "-c", "copy", str(directory / "fixture.mkv"))
     run("-i", str(movie), "-map", "0:a:0", "-c", "copy", str(directory / "fixture-audio.m4a"))
     # Preserve the MP4 track and audio while replacing the H.264 sample data.
-    run("-i", str(movie), "-t", "20", "-c", "copy", "-bsf:v", "noise=amount=-1",
-        "-movflags", "+faststart", str(directory / "fixture-damaged.mp4"))
+    damaged = directory / "fixture-damaged.mp4"
+    run("-i", str(movie), "-t", "20", "-c", "copy", "-bsf:v", "noise=amount=1",
+        "-movflags", "+faststart", str(damaged))
+    media = subprocess.check_output([
+        ffprobe, "-v", "quiet", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames",
+        "-of", "json", str(damaged),
+    ])
+    frames = {track["codec_type"]: int(track.get("nb_read_frames", 0))
+              for track in json.loads(media)["streams"]}
+    if frames.get("video") != 0 or frames.get("audio", 0) <= 0:
+        raise SystemExit("Damaged fixture must declare video with zero decoded frames and decodable audio")
 
     def generate_video(name, dimensions, codec, ten_bit=False, transfer=None):
         parameters = ["-threads", "2", "-g", "24"]
