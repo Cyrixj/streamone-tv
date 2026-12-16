@@ -3,6 +3,7 @@ import CryptoKit
 
 protocol XtreamServicing {
     var accountScope: String { get }
+    func isSensitivePlaylistLabel(_ value: String) -> Bool
     func authenticate() async throws -> XtreamAccount
     func fetchLiveCategories() async throws -> [LiveCategory]
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel]
@@ -61,6 +62,9 @@ private actor XtreamCatalogueCache {
 
 extension XtreamServicing {
     var accountScope: String { "default" }
+    func isSensitivePlaylistLabel(_ value: String) -> Bool {
+        value.contains("://") || value.range(of: #"(?i)(username|password|token)="#, options: .regularExpression) != nil
+    }
     func liveStreamURL(for channel: LiveChannel) throws -> URL? { channel.streamURL }
     func fetchVODCategories() async throws -> [LiveCategory] { [] }
     func fetchVODMovies(categoryID: String?) async throws -> [VODMovie] { [] }
@@ -105,6 +109,18 @@ struct XtreamAPIService: XtreamServicing {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    func isSensitivePlaylistLabel(_ value: String) -> Bool {
+        let secrets = [credentials.username, credentials.password].filter { !$0.isEmpty }
+        return value.contains("://") ||
+            value.range(of: #"(?i)(username|password|token)="#, options: .regularExpression) != nil ||
+            secrets.contains { secret in
+                value.range(of: secret, options: .caseInsensitive) != nil ||
+                    secret.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).map {
+                        value.range(of: $0, options: .caseInsensitive) != nil
+                    } == true
+            }
+    }
+
     init(serverURL: String, credentials: ProviderCredentials, session: URLSession? = nil) throws {
         self.server = try XtreamServerURL(serverURL)
         self.credentials = credentials
@@ -143,11 +159,8 @@ struct XtreamAPIService: XtreamServicing {
     }
 
     func fetchLiveStreams(categoryID: String? = nil) async throws -> [LiveChannel] {
-        let cacheKey = "liveStreams:\(categoryID.map { "category:\($0)" } ?? "all")"
-        if case .liveStreams(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_live_streams", categoryID: categoryID)
         let channels = try await decodeList(LiveChannel.self, from: data, wrapperKeys: ["streams", "channels", "data"])
-        await catalogueCache.store(.liveStreams(channels), for: cacheKey)
         return channels
     }
 
@@ -160,11 +173,8 @@ struct XtreamAPIService: XtreamServicing {
     }
 
     func fetchVODMovies(categoryID: String? = nil) async throws -> [VODMovie] {
-        let cacheKey = "vodMovies:\(categoryID.map { "category:\($0)" } ?? "all")"
-        if case .vodMovies(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_vod_streams", categoryID: categoryID)
         let movies = try await decodeList(VODMovie.self, from: data, wrapperKeys: ["streams", "movies", "data"])
-        await catalogueCache.store(.vodMovies(movies), for: cacheKey)
         return movies
     }
 
@@ -186,11 +196,8 @@ struct XtreamAPIService: XtreamServicing {
     }
 
     func fetchSeries(categoryID: String? = nil) async throws -> [TVSeries] {
-        let cacheKey = "series:\(categoryID.map { "category:\($0)" } ?? "all")"
-        if case .series(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_series", categoryID: categoryID)
         let series = try await decodeList(TVSeries.self, from: data, wrapperKeys: ["series", "streams", "data"])
-        await catalogueCache.store(.series(series), for: cacheKey)
         return series
     }
 

@@ -2,9 +2,9 @@ import Foundation
 
 struct VODMovie: Decodable, Identifiable, Hashable, Sendable {
     let id: String
-    let name: String
+    var name: String
     let posterURL: URL?
-    let categoryID: String?
+    var categoryID: String?
     let containerExtension: String
     let streamURL: URL?
     let plot: String?

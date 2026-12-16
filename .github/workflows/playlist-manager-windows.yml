@@ -1,0 +1,45 @@
+name: Playlist Manager Windows
+
+on:
+  push:
+    branches:
+      - feature/playlist-manager
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build companion without external packages
+        shell: pwsh
+        run: |
+          dotnet restore PlaylistManager/PlaylistManager.csproj --configfile PlaylistManager/NuGet.Config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build PlaylistManager/PlaylistManager.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test TLS, pairing, persistence and Edge interface
+        shell: pwsh
+        env:
+          REQUIRE_BROWSER: '1'
+        run: node PlaylistManager/tests/integration.cjs
+      - name: Publish self-contained Windows launcher
+        shell: pwsh
+        run: |
+          dotnet publish PlaylistManager/PlaylistManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --source https://api.nuget.org/v3/index.json -o ci-artifacts/playlist-manager-win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path ci-artifacts/playlist-manager-win-x64/StreamOneTV-PlaylistManager.exe)) { throw 'Missing executable' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamOneTV-PlaylistManager-Windows-x64
+          path: ci-artifacts/playlist-manager-win-x64/
+          if-no-files-found: error

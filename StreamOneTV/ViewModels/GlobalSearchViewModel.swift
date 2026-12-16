@@ -88,6 +88,7 @@ final class GlobalSearchViewModel: ObservableObject {
     private var filterTask: Task<Void, Never>?
     private var detailsTask: Task<Void, Never>?
     private var hasLoaded = false
+    private var playlistReloadPending = false
 
     init(service: any XtreamServicing) {
         self.service = service
@@ -105,7 +106,13 @@ final class GlobalSearchViewModel: ObservableObject {
         guard !isLoading, !hasLoaded else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if playlistReloadPending {
+                playlistReloadPending = false
+                Task { await reloadPlaylist() }
+            }
+        }
 
         let live = (try? await service.fetchLiveStreams(categoryID: nil)) ?? []
         let movies = (try? await service.fetchVODMovies(categoryID: nil)) ?? []
@@ -151,6 +158,12 @@ final class GlobalSearchViewModel: ObservableObject {
         updateResults()
         hasLoaded = true
         if resultByID.isEmpty { errorMessage = "No searchable titles were returned by the provider." }
+    }
+
+    func reloadPlaylist() async {
+        guard !isLoading else { playlistReloadPending = true; return }
+        hasLoaded = false
+        await load()
     }
 
     func selectCategory(_ category: GlobalSearchCategory?) {

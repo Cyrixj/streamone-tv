@@ -14,6 +14,8 @@ Native SwiftUI tvOS app for Apple TV 4K and later. It connects to an authorized 
 
 The app uses native tvOS views and Siri Remote focus navigation. AVPlayer is the default playback engine, with TVVLCKit available as a fallback or manual selection.
 
+The optional [Playlist Manager](PLAYLIST_MANAGER_GUIDE.md) synchronizes local library customizations from a Windows PC. The app keeps the last synchronized rules when the PC is offline.
+
 ## Provider login and network security
 
 Enter your provider server address, username, and password on Apple TV. HTTPS is used if the address has no scheme. Credentials are stored in Apple Keychain only when “Remember login securely on this Apple TV” is enabled. Disconnect removes the saved login.

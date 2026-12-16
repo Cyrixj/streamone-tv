@@ -2,9 +2,9 @@ import Foundation
 
 struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
     let id: String
-    let name: String
+    var name: String
     let logoURL: URL?
-    let categoryID: String?
+    var categoryID: String?
     let streamURL: URL?
     let channelNumber: String?
 

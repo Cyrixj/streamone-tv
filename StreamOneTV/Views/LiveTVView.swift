@@ -3,9 +3,11 @@ import SwiftUI
 struct LiveTVView: View {
     @ObservedObject var viewModel: LiveTVViewModel
     let account: XtreamAccount
+    @ObservedObject var playlistManager: PlaylistManager
     let onDisconnect: () -> Void
 
     @State private var showingDisconnectConfirmation = false
+    @State private var showingPlaylistSettings = false
     @State private var showingClearFavoritesConfirmation = false
     @State private var showingClearLocalDataConfirmation = false
     @State private var showingPlaybackError = false
@@ -14,9 +16,10 @@ struct LiveTVView: View {
     @State private var previewTask: Task<Void, Never>?
     @FocusState private var focusedCategory: String?
 
-    init(viewModel: LiveTVViewModel, account: XtreamAccount, onDisconnect: @escaping () -> Void) {
+    init(viewModel: LiveTVViewModel, account: XtreamAccount, playlistManager: PlaylistManager, onDisconnect: @escaping () -> Void) {
         self.viewModel = viewModel
         self.account = account
+        self.playlistManager = playlistManager
         self.onDisconnect = onDisconnect
     }
 
@@ -45,7 +48,14 @@ struct LiveTVView: View {
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.refreshRecentlyWatched()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { notification in
+            guard notification.object as? String == viewModel.accountScope else { return }
+            Task { await viewModel.reloadPlaylist() }
+        }
         .task { await viewModel.load() }
+        .sheet(isPresented: $showingPlaylistSettings) {
+            PlaylistSettingsView(manager: playlistManager)
+        }
         .confirmationDialog("Disconnect provider?", isPresented: $showingDisconnectConfirmation, titleVisibility: .visible) {
             Button("Disconnect and Remove Saved Login", role: .destructive, action: onDisconnect)
             Button("Clear Saved Favourites", role: .destructive) { showingClearFavoritesConfirmation = true }
@@ -105,6 +115,7 @@ struct LiveTVView: View {
                 .frame(width: 330, height: 50)
                 .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("channelSearchField")
+            Button("Playlist Manager") { showingPlaylistSettings = true }
             Button("Clear Saved Data") { showingClearLocalDataConfirmation = true }
                 .accessibilityIdentifier("clearAccountDataButton")
             Button("Disconnect") { showingDisconnectConfirmation = true }

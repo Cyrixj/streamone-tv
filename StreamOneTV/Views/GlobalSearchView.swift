@@ -3,6 +3,7 @@ import SwiftUI
 struct GlobalSearchView: View {
     @StateObject private var viewModel: GlobalSearchViewModel
     @State private var playbackRequest: SearchPlaybackRequest?
+    @State private var pendingPlaylistReload = false
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var showingCategoryPicker = false
@@ -36,6 +37,11 @@ struct GlobalSearchView: View {
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.refreshPlaybackHistory()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { notification in
+            guard notification.object as? String == viewModel.accountScope else { return }
+            if playbackRequest != nil { pendingPlaylistReload = true }
+            else { Task { await viewModel.reloadPlaylist() } }
+        }
         .onChange(of: viewModel.searchText) { query in
             if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Task { await viewModel.load() }
@@ -52,7 +58,9 @@ struct GlobalSearchView: View {
                 Button("\(category.kind.rawValue) · \(category.name)") { viewModel.selectCategory(category) }
             }
         }
-        .fullScreenCover(item: $playbackRequest) { request in
+        .fullScreenCover(item: $playbackRequest, onDismiss: {
+            if pendingPlaylistReload { pendingPlaylistReload = false; Task { await viewModel.reloadPlaylist() } }
+        }) { request in
             PlaybackScreen(
                 title: request.title,
                 source: request.source,

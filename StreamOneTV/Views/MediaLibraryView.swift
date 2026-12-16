@@ -5,6 +5,7 @@ struct MediaLibraryView: View {
     @State private var path: [MediaLibraryItem] = []
     @State private var lastOpenedID: String?
     @State private var playbackRequest: MediaPlaybackRequest?
+    @State private var pendingPlaylistReload = false
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var showingClearFavorites = false
@@ -55,6 +56,11 @@ struct MediaLibraryView: View {
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.refreshPlaybackHistory()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { notification in
+            guard notification.object as? String == viewModel.accountScope else { return }
+            if playbackRequest != nil { pendingPlaylistReload = true }
+            else { Task { await reloadPlaylist() } }
+        }
         .task { await viewModel.load() }
         .alert("Playback unavailable", isPresented: $showingPlaybackError) {
             Button("OK", role: .cancel) { }
@@ -67,7 +73,10 @@ struct MediaLibraryView: View {
         } message: {
             Text("Only favourites saved for this provider account and library will be removed.")
         }
-        .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.refreshPlaybackHistory() }) { request in
+        .fullScreenCover(item: $playbackRequest, onDismiss: {
+            viewModel.refreshPlaybackHistory()
+            if pendingPlaylistReload { pendingPlaylistReload = false; Task { await reloadPlaylist() } }
+        }) { request in
             PlaybackScreen(
                 title: request.title, source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: request.accountScope),
@@ -80,6 +89,11 @@ struct MediaLibraryView: View {
                 }
             ) { playbackRequest = nil }
         }
+    }
+
+    private func reloadPlaylist() async {
+        await viewModel.reloadPlaylist()
+        if let item = path.last, !viewModel.containsItem(item.id) { path = [] }
     }
 
     private var header: some View {

@@ -6,6 +6,7 @@ final class AppSessionViewModel: ObservableObject {
     @Published private(set) var service: (any XtreamServicing)?
     @Published private(set) var account: XtreamAccount?
     @Published private(set) var liveViewModel: LiveTVViewModel?
+    @Published private(set) var playlistManager: PlaylistManager?
     @Published private(set) var loginNotice: String?
 
     let credentialStore: CredentialStoring
@@ -15,13 +16,18 @@ final class AppSessionViewModel: ObservableObject {
     }
 
     func beginSession(service: any XtreamServicing, account: XtreamAccount) {
-        self.service = service
+        let manager = PlaylistManager(service: service)
+        let filtered = PlaylistAwareService(base: service, manager: manager)
+        playlistManager = manager
+        self.service = filtered
         self.account = account
-        liveViewModel = LiveTVViewModel(service: service)
+        liveViewModel = LiveTVViewModel(service: filtered)
         loginNotice = nil
     }
 
     func disconnect() {
+        playlistManager?.stop()
+        playlistManager = nil
         service = nil
         account = nil
         liveViewModel = nil

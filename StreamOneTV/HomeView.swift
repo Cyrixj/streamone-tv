@@ -2,13 +2,15 @@ import SwiftUI
 
 struct HomeView: View {
     @StateObject private var session = AppSessionViewModel()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedSection = HomeSection.live
 
     var body: some View {
         Group {
-            if let service = session.service, let account = session.account, let liveViewModel = session.liveViewModel {
+            if let service = session.service, let account = session.account, let liveViewModel = session.liveViewModel,
+               let playlistManager = session.playlistManager {
                 TabView(selection: $selectedSection) {
-                    LiveTVView(viewModel: liveViewModel, account: account, onDisconnect: session.disconnect)
+                    LiveTVView(viewModel: liveViewModel, account: account, playlistManager: playlistManager, onDisconnect: session.disconnect)
                         .tabItem { Label("Live TV", systemImage: "tv") }
                         .tag(HomeSection.live)
                     MediaLibraryView(kind: .movies, service: service)
@@ -34,6 +36,12 @@ struct HomeView: View {
             }
         }
         .onAppear(perform: configureUITestSession)
+        .onChange(of: scenePhase) { phase in
+            session.playlistManager?.setActive(phase == .active)
+        }
+        .onReceive(session.$playlistManager) { manager in
+            manager?.setActive(scenePhase == .active)
+        }
     }
 
     private func configureUITestSession() {

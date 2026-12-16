@@ -2,9 +2,9 @@ import Foundation
 
 struct TVSeries: Decodable, Identifiable, Hashable, Sendable {
     let id: String
-    let name: String
+    var name: String
     let posterURL: URL?
-    let categoryID: String?
+    var categoryID: String?
     let plot: String?
 
     private enum CodingKeys: String, CodingKey {

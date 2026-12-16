@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamOne TV Playlist Manager</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<header><div><strong>StreamOne TV</strong><span> Playlist Manager</span></div><button id="save">Save &amp; Sync</button></header>
+<div class="shell"><aside>
+<label for="profile">Apple TV library</label><select id="profile"></select>
+<nav id="nav" aria-label="Sections">
+<button data-section="live">Live TV</button><button data-section="movies">Movies</button><button data-section="series">Series</button>
+<button data-section="groups">Custom groups</button><button data-section="favorites">Favourites</button>
+<button data-section="settings">Settings</button><button data-section="sync">Synchronization</button></nav>
+<div class="muted" id="connection">Waiting for Apple TV</div></aside>
+<main><div id="notice" role="status" aria-live="polite"></div><div id="content"></div></main></div>
+</body></html>

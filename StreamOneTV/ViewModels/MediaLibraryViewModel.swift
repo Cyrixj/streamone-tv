@@ -57,6 +57,7 @@ final class MediaLibraryViewModel: ObservableObject {
     private var searchTask: Task<Void, Never>?
     private var detailsTask: Task<Void, Never>?
     private var hasLoaded = false
+    private var playlistReloadPending = false
 
     init(kind: MediaLibraryKind, service: any XtreamServicing) {
         self.kind = kind
@@ -70,18 +71,31 @@ final class MediaLibraryViewModel: ObservableObject {
     }
 
     var continueWatching: [PlaybackProgressRecord] {
-        recentPlayback.filter { $0.duration > 0 && $0.remainingTime > 20 }
+        recentPlayback.filter { $0.duration > 0 && $0.remainingTime > 20 && isActiveHistory($0) }
     }
 
     var recentlyWatched: [PlaybackProgressRecord] {
-        recentPlayback.filter { $0.duration > 0 && $0.remainingTime <= 20 }
+        recentPlayback.filter { $0.duration > 0 && $0.remainingTime <= 20 && isActiveHistory($0) }
+    }
+
+    private func isActiveHistory(_ record: PlaybackProgressRecord) -> Bool {
+        guard hasLoaded else { return false }
+        if kind == .series { return record.parentID.map { itemByID[$0] != nil } ?? false }
+        guard record.mediaID.hasPrefix("movies:") else { return false }
+        return itemByID[String(record.mediaID.dropFirst("movies:".count))] != nil
     }
 
     func load() async {
         guard !isLoading, !hasLoaded else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if playlistReloadPending {
+                playlistReloadPending = false
+                Task { await reloadPlaylist() }
+            }
+        }
         do {
             let loadedItems: [MediaLibraryItem]
             switch kind {
@@ -131,6 +145,15 @@ final class MediaLibraryViewModel: ObservableObject {
             errorMessage = XtreamAPIError.connectionFailed.localizedDescription
         }
     }
+
+    func reloadPlaylist() async {
+        guard !isLoading else { playlistReloadPending = true; return }
+        hasLoaded = false
+        favoriteIDs = favoritesStore.load()
+        await load()
+    }
+
+    func containsItem(_ id: String) -> Bool { itemByID[id] != nil }
 
     func selectAll() {
         selectedCategoryID = nil

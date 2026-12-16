@@ -1,5 +1,13 @@
 # StreamOne TV Development Status
 
+## Playlist Manager development
+
+- Baseline `bd9c407` is preserved by `checkpoint/playlist-manager-bd9c407`.
+- Development is on `feature/playlist-manager`. The stabilization IPA remains untouched.
+- Implemented a Windows loopback browser companion, pinned TLS pairing, versioned synchronization, account-scoped rules and active-library filtering.
+- Windows build and generated-data browser tests are being validated. tvOS compilation, simulator tests and device IPA validation require the GitHub macOS workflows.
+- See [Playlist Manager report](PLAYLIST_MANAGER_REPORT.md) for architecture and limitations.
+
 ## Baseline and recovery
 
 - Starting branch: `main`

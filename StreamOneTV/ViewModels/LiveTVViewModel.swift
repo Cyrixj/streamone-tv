@@ -31,6 +31,8 @@ final class LiveTVViewModel: ObservableObject {
     private var programmeCacheOrder: [String] = []
     private var hasLoaded = false
     private var playbackActive = false
+    private var playlistReloadPending = false
+    private var preferredChannelID: String?
 
     init(service: any XtreamServicing) {
         self.service = service
@@ -46,7 +48,13 @@ final class LiveTVViewModel: ObservableObject {
         guard !isLoading, !hasLoaded else { return }
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if playlistReloadPending, !playbackActive {
+                playlistReloadPending = false
+                Task { await reloadPlaylist() }
+            }
+        }
         do {
             categories = try await service.fetchLiveCategories()
             if let selectedCategoryID, !categories.contains(where: { $0.id == selectedCategoryID }) {
@@ -58,7 +66,15 @@ final class LiveTVViewModel: ObservableObject {
             channelIndex = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
             guard !Task.isCancelled else { return }
             hasLoaded = true
-            updateVisibleChannels(selectFirst: true)
+            updateVisibleChannels(selectFirst: preferredChannelID == nil)
+            if let id = preferredChannelID {
+                preferredChannelID = nil
+                if let position = channelIndex.position(forID: id), page.positions.contains(position) {
+                    page.reveal(position: position)
+                    visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+                    selectChannel(channelIndex.channel(at: position))
+                } else { selectChannel(visibleChannels.first) }
+            }
         } catch is CancellationError {
             return
         } catch let error as XtreamAPIError {
@@ -66,6 +82,18 @@ final class LiveTVViewModel: ObservableObject {
         } catch {
             errorMessage = XtreamAPIError.connectionFailed.localizedDescription
         }
+    }
+
+    func reloadPlaylist() async {
+        guard !isLoading, !playbackActive else { playlistReloadPending = true; return }
+        preferredChannelID = selectedChannel?.id
+        selectedChannel = nil
+        programmeTask?.cancel()
+        programmeCache.removeAll()
+        programmeCacheOrder.removeAll()
+        favoriteIDs = favoritesStore.load()
+        hasLoaded = false
+        await load()
     }
 
     func selectAll() {
@@ -157,6 +185,12 @@ final class LiveTVViewModel: ObservableObject {
 
     func endPlayback() {
         playbackActive = false
+        if playlistReloadPending {
+            playlistReloadPending = false
+            Task { await reloadPlaylist() }
+            refreshRecentlyWatched()
+            return
+        }
         if let channel = selectedChannel {
             selectedChannel = nil
             selectChannel(channel)
