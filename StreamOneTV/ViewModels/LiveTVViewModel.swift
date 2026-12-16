@@ -33,6 +33,7 @@ final class LiveTVViewModel: ObservableObject {
     private var playbackActive = false
     private var playlistReloadPending = false
     private var preferredChannelID: String?
+    private var requestedCategoryID: String?
 
     init(service: any XtreamServicing) {
         self.service = service
@@ -70,6 +71,14 @@ final class LiveTVViewModel: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             hasLoaded = true
+            if let id = requestedCategoryID {
+                requestedCategoryID = nil
+                if categories.contains(where: { $0.id == id }) {
+                    selectedCategoryID = id
+                    showingFavorites = false
+                    showingRecentlyWatched = false
+                }
+            }
             updateVisibleChannels(selectFirst: preferredChannelID == nil)
             if let id = preferredChannelID {
                 preferredChannelID = nil
@@ -142,10 +151,26 @@ final class LiveTVViewModel: ObservableObject {
     }
 
     func revealChannel(id: String) {
-        if !page.positions.contains(where: { channelIndex.channel(at: $0)?.id == id }) {
+        guard hasLoaded else {
+            preferredChannelID = id
+            selectedCategoryID = nil
+            showingFavorites = false
+            showingRecentlyWatched = false
+            return
+        }
+        guard let position = channelIndex.position(forID: id) else { return }
+        let hadSearch = !searchText.isEmpty
+        if hadSearch { searchText = "" }
+        if hadSearch || !page.positions.contains(position) {
             selectAll()
         }
         selectPlayingChannel(id: id)
+    }
+
+    func revealCategory(id: String) {
+        guard hasLoaded else { requestedCategoryID = id; return }
+        if !searchText.isEmpty { searchText = "" }
+        if let category = categories.first(where: { $0.id == id }) { selectCategory(category) }
     }
 
     func selectChannel(_ channel: LiveChannel?) {

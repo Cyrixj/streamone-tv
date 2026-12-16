@@ -1,6 +1,7 @@
 import AVKit
 import MediaPlayer
 import SwiftUI
+import UIKit
 
 enum RemoteChannelNavigation {
     static func nextIndex(from index: Int, step: Int, count: Int,
@@ -125,11 +126,13 @@ struct PlaybackScreen: View {
         .onAppear {
             PlaylistPlaybackGate.active = true
             installRemoteCommands()
+            updateNowPlaying()
             controlFocused = true
             scheduleHide()
         }
         .onDisappear {
             removeRemoteCommands()
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             hideTask?.cancel()
             switchTask?.cancel()
             bannerTask?.cancel()
@@ -150,7 +153,7 @@ struct PlaybackScreen: View {
             }
         }
         .onPlayPauseCommand {
-            handleRemoteToggle()
+            handleRemotePlayback()
         }
         .onExitCommand {
             if overlay != nil { dismissOverlay() }
@@ -185,6 +188,7 @@ struct PlaybackScreen: View {
             }
         }
         .onChange(of: engine.state) { state in
+            updateNowPlaying()
             guard case .finished = state, !isLive,
                   let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
                     count: queueCount, available: { queueItemAtIndex($0) != nil }) else { return }
@@ -331,12 +335,20 @@ struct PlaybackScreen: View {
         else { controlFocused = false; remoteFocused = true }
     }
 
-    private func handleRemoteToggle() {
+    private func handleRemotePlayback(_ playing: Bool? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastToggle > 0.25 else { return }
         lastToggle = now
-        engine.togglePlayback()
+        if let playing { engine.setPlaying(playing) } else { engine.togglePlayback() }
         if overlay == nil { setControls(true) }
+    }
+
+    private func updateNowPlaying() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: currentTitle,
+            MPNowPlayingInfoPropertyIsLiveStream: NSNumber(value: isLive),
+            MPNowPlayingInfoPropertyPlaybackRate: engine.state == .playing ? 1.0 : 0.0
+        ]
     }
 
     private func installRemoteCommands() {
@@ -349,8 +361,7 @@ struct PlaybackScreen: View {
             command.isEnabled = true
             let target = command.addTarget { _ in
                 Task { @MainActor in
-                    if let playing { engine.setPlaying(playing) }
-                    else { handleRemoteToggle() }
+                    handleRemotePlayback(playing)
                 }
                 return .success
             }
@@ -428,6 +439,7 @@ struct PlaybackScreen: View {
         currentTitle = item.title
         currentArtwork = item.artwork
         engine.load(item)
+        updateNowPlaying()
         onQueueItemChanged(item)
         if isLive {
             channelBanner = true

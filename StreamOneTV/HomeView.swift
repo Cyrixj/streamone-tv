@@ -87,6 +87,11 @@ struct HomeView: View {
         }
         .onChange(of: session.service != nil) { connected in
             if connected && !startupSelected { selectStartup() }
+            if !connected {
+                startupSelected = false
+                initialMediaID = nil
+                initialResumeID = nil
+            }
         }
         .onChange(of: selectedSection) { section in
             UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
@@ -140,12 +145,8 @@ struct HomeView: View {
                 if kind == .live {
                     selectedSection = .live
                     if let id {
-                        Task {
-                            await live.load()
-                            if id.hasPrefix("custom-"), let category = live.categories.first(where: { $0.id == id }) {
-                                live.selectCategory(category)
-                            } else { live.revealChannel(id: id) }
-                        }
+                        if id.hasPrefix("custom-") { live.revealCategory(id: id) }
+                        else { live.revealChannel(id: id) }
                     }
                 } else {
                     initialMediaID = id

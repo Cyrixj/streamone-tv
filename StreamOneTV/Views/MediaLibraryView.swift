@@ -278,6 +278,11 @@ private struct MediaDetailView: View {
            let episode = episodes.first(where: { "series:" + $0.id == record.mediaID }) { return episode }
         return episodes.first { !viewModel.watchedEpisodeIDs.contains($0.id) }
     }
+    private func episodeProgress(_ episode: SeriesEpisode) -> Double? {
+        guard let record = viewModel.recentPlayback.first(where: { $0.mediaID == "series:" + episode.id }),
+              record.duration > 0, record.remainingTime > 20 else { return nil }
+        return min(1, max(0, record.position / record.duration))
+    }
     private var metadata: String {
         let movie = viewModel.selectedMovieDetails
         let series = viewModel.seriesDetails
@@ -348,6 +353,9 @@ private struct MediaDetailView: View {
                                         VStack(alignment: .leading, spacing: 5) {
                                             Text("E\(episode.episodeNumber ?? episode.id)  \(episode.title)").font(.headline)
                                             if let plot = episode.plot { Text(plot).font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(2) }
+                                            if let progress = episodeProgress(episode) {
+                                                ProgressView(value: progress).tint(StreamDesign.accent).frame(maxWidth: 280)
+                                            }
                                         }
                                         Spacer()
                                         if viewModel.watchedEpisodeIDs.contains(episode.id) { Image(systemName: "checkmark.circle.fill") }
