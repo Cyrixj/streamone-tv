@@ -21,16 +21,16 @@ struct StreamSettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 StreamSectionHeading(title: "Settings", subtitle: "Manage your viewing experience")
                 section("Appearance") {
-                    Picker("Startup screen", selection: $startup) {
-                        ForEach(StartupSection.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
+                    optionRow("Startup screen", selection: $startup,
+                              values: StartupSection.allCases.map { ($0.rawValue, $0.title) })
                     Toggle("Compact channel rows", isOn: $compact)
+                        .toggleStyle(StreamSettingsToggleStyle())
                     Toggle("Channel grid layout", isOn: $grid)
+                        .toggleStyle(StreamSettingsToggleStyle())
                 }
                 section("Playback") {
-                    Picker("Playback engine", selection: $playback) {
-                        ForEach(PlaybackEngineMode.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                    }
+                    optionRow("Playback engine", selection: $playback,
+                              values: PlaybackEngineMode.allCases.map { ($0.rawValue, $0.rawValue) })
                     Text("Automatic uses AVPlayer with VLC fallback.")
                         .font(.caption).foregroundStyle(StreamDesign.muted)
                 }
@@ -79,6 +79,35 @@ struct StreamSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
         .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: StreamDesign.radius))
+    }
+
+    private func optionRow(_ title: String, selection: Binding<String>, values: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.caption).foregroundStyle(StreamDesign.muted)
+            HStack(spacing: 10) {
+                ForEach(values.indices, id: \.self) { index in
+                    let (value, label) = values[index]
+                    Button { selection.wrappedValue = value } label: {
+                        Text(label).foregroundStyle(selection.wrappedValue == value ? StreamDesign.accent : Color.white)
+                    }.buttonStyle(StreamFocusStyle(compact: true))
+                }
+            }
+        }
+    }
+}
+
+private struct StreamSettingsToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Text(configuration.isOn ? "On" : "Off")
+                    .foregroundStyle(configuration.isOn ? StreamDesign.accent : StreamDesign.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(StreamFocusStyle(compact: true))
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }
 

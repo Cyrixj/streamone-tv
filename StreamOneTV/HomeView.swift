@@ -207,9 +207,13 @@ struct HomeView: View {
 #if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
     var accountScope: String {
-        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" { return "ui-showcase-fixture" }
-        return ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1"
-            ? "ui-playlist-sync-fixture" : "ui-playback-fixture"
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" {
+            return "ui-showcase-fixture-" + (ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SCOPE"] ?? "default")
+        }
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1" {
+            return "ui-playlist-sync-fixture"
+        }
+        return "ui-playback-fixture-" + (ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SCOPE"] ?? "default")
     }
     func authenticate() async throws -> XtreamAccount {
         XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)

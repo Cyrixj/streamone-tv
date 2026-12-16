@@ -153,7 +153,7 @@ final class PlaybackStateTests: XCTestCase {
             progressID: nil, parentID: nil, title: "Generated fixture", kind: "movies", resumeEnabled: false
         )
         defer { coordinator.stop() }
-        coordinator.selectMode(.vlc)
+        coordinator.selectMode(.vlc, persist: false)
         guard let vlc = coordinator.vlc else { return XCTFail("VLC was not selected.") }
         vlc.videoView.frame = window.bounds
         window.addSubview(vlc.videoView)
@@ -165,7 +165,7 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertGreaterThan(vlc.playbackSeconds, 0.6, "VLC playback did not advance.")
         XCTAssertTrue(vlc.hasVideoOutput, "VLC did not create a video output.")
         print("PLAYBACK_PROBE VLC MKV timeAdvanced=\(vlc.playbackSeconds > 0.6) videoOutput=\(vlc.hasVideoOutput)")
-        coordinator.selectMode(.avPlayer)
+        coordinator.selectMode(.avPlayer, persist: false)
         XCTAssertNil(coordinator.vlc)
         XCTAssertNotNil(coordinator.av)
     }
@@ -174,7 +174,8 @@ final class PlaybackStateTests: XCTestCase {
     func testAutomaticEngineSwitchesAfterAVPlayerFailure() async {
         let coordinator = PlaybackCoordinator(
             source: PlaybackSource(url: fixtureURL("missing")), progressStore: nil,
-            progressID: nil, parentID: nil, title: "Missing fixture", kind: "live", resumeEnabled: false
+            progressID: nil, parentID: nil, title: "Missing fixture", kind: "live", resumeEnabled: false,
+            initialMode: .automatic
         )
         defer { coordinator.stop() }
         let deadline = Date().addingTimeInterval(40)

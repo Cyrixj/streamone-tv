@@ -70,11 +70,19 @@ private struct PlaylistMetadataSanitizer: @unchecked Sendable {
 
 private struct PlaylistKeychain {
     let scope: String
+    private var isInMemoryFixture: Bool {
+        #if STREAMONE_UI_TESTING
+        return scope == "ui-playlist-sync-fixture"
+        #else
+        return false
+        #endif
+    }
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.streamone.tv.playlist-pairing",
          kSecAttrAccount as String: scope]
     }
     func load() -> PlaylistPairing? {
+        if isInMemoryFixture { return nil }
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -83,6 +91,8 @@ private struct PlaylistKeychain {
         return try? JSONDecoder().decode(PlaylistPairing.self, from: data)
     }
     func save(_ pairing: PlaylistPairing) throws {
+        // Unsigned simulator UI tests cannot rely on Keychain entitlements.
+        if isInMemoryFixture { return }
         let data = try JSONEncoder().encode(pairing)
         let attrs: [String: Any] = [kSecValueData as String: data,
                                    kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
@@ -93,7 +103,7 @@ private struct PlaylistKeychain {
         attrs.forEach { q[$0.key] = $0.value }
         guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw CredentialStoreError.unavailable }
     }
-    func delete() { SecItemDelete(query as CFDictionary) }
+    func delete() { if !isInMemoryFixture { SecItemDelete(query as CFDictionary) } }
 }
 
 extension Notification.Name {

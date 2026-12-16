@@ -24,10 +24,6 @@ struct MediaLibraryView: View {
         NavigationStack(path: $path) {
             VStack(spacing: 18) {
                 header
-                if viewModel.searchText.isEmpty && viewModel.selectedCategoryID == nil && !viewModel.showingFavorites {
-                    recentShelf
-                    historyShelf
-                }
                 HStack(alignment: .top, spacing: 24) {
                     categoryNavigation.frame(width: 260).focusSection()
                     mediaContent.focusSection()
@@ -122,11 +118,10 @@ struct MediaLibraryView: View {
                     LazyHStack(spacing: 12) {
                         ForEach(items) { item in
                             Button { open(item) } label: {
-                                ChannelLogoImage(url: item.posterURL, fill: true)
-                                    .frame(width: 102, height: 146)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .accessibilityLabel(item.title)
-                            }.buttonStyle(StreamFocusStyle(compact: true))
+                                smallPoster(title: item.title, artwork: item.posterURL)
+                            }
+                            .buttonStyle(StreamFocusStyle(compact: true))
+                            .accessibilityIdentifier("\(viewModel.kind.rawValue)-recent-\(item.id)")
                         }
                     }.padding(6)
                 }
@@ -141,12 +136,33 @@ struct MediaLibraryView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 12) {
                         ForEach(Array(viewModel.continueWatching.prefix(12))) { record in
-                            Button(record.title) { Task { await resume(record) } }
-                                .buttonStyle(StreamFocusStyle(compact: true)).lineLimit(1)
+                            Button { Task { await resume(record) } } label: {
+                                let id = record.parentID ?? String(record.mediaID.dropFirst("movies:".count))
+                                smallPoster(title: record.title, artwork: viewModel.item(forID: id)?.posterURL,
+                                            progress: record.position / record.duration)
+                            }.buttonStyle(StreamFocusStyle(compact: true))
                         }
                     }.padding(6)
                 }
             }
+        }
+    }
+
+    private func smallPoster(title: String, artwork: URL?, progress: Double? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ChannelLogoImage(url: artwork, fill: true)
+                .frame(width: 120, height: 174).background(StreamDesign.raised)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(alignment: .bottomLeading) {
+                    if let progress {
+                        GeometryReader { geometry in
+                            Capsule().fill(StreamDesign.accent)
+                                .frame(width: geometry.size.width * min(1, max(0, progress)), height: 4)
+                        }.frame(width: 120, height: 4)
+                    }
+                }
+            Text(title).font(.caption.weight(.semibold)).lineLimit(2)
+                .frame(width: 120, alignment: .leading)
         }
     }
 
@@ -192,14 +208,21 @@ struct MediaLibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 16)], spacing: 18) {
-                    ForEach(viewModel.visibleItems) { item in
-                        MediaCardView(item: item, isFavorite: viewModel.isFavorite(item),
-                                      focus: $focusedItemID) { open(item) }
-                            .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    if viewModel.searchText.isEmpty && viewModel.selectedCategoryID == nil && !viewModel.showingFavorites {
+                        recentShelf
+                        historyShelf
+                        Text("Browse \(viewModel.kind.title)").font(.headline)
                     }
-                    if viewModel.page.number + 1 < viewModel.page.pageCount {
-                        ProgressView().onAppear { viewModel.loadMore() }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 16)], spacing: 18) {
+                        ForEach(viewModel.visibleItems) { item in
+                            MediaCardView(item: item, isFavorite: viewModel.isFavorite(item),
+                                          focus: $focusedItemID) { open(item) }
+                                .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
+                        }
+                        if viewModel.page.number + 1 < viewModel.page.pageCount {
+                            ProgressView().onAppear { viewModel.loadMore() }
+                        }
                     }
                 }.padding(8)
             }

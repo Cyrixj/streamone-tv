@@ -110,9 +110,11 @@ struct GlobalSearchView: View {
     private var filters: some View {
         HStack(spacing: 12) {
             ForEach(GlobalSearchFilter.allCases, id: \.self) { filter in
-                Button(filter.rawValue) { viewModel.selectedFilter = filter }
-                    .buttonStyle(.bordered)
-                    .tint(viewModel.selectedFilter == filter ? StreamDesign.accent : Color.gray.opacity(0.5))
+                Button { viewModel.selectedFilter = filter } label: {
+                    Text(filter.rawValue)
+                        .foregroundStyle(viewModel.selectedFilter == filter ? StreamDesign.accent : Color.white)
+                }
+                    .buttonStyle(StreamFocusStyle(compact: true))
                     .accessibilityIdentifier("globalSearchFilter-\(filter.rawValue)")
             }
             Spacer()
@@ -121,6 +123,7 @@ struct GlobalSearchView: View {
             } label: {
                 Label(selectedCategoryTitle, systemImage: "line.3.horizontal.decrease.circle")
             }
+            .buttonStyle(StreamFocusStyle(compact: true))
             .accessibilityIdentifier("globalSearchCategoryFilter")
         }
     }

@@ -97,8 +97,7 @@ final class StreamOneTVUITests: XCTestCase {
         let app = launch(section: "live")
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
-        focus(channel, with: .right)
-        XCUIRemote.shared.press(.select)
+        openFirstLiveChannel(app)
         let surface = app.buttons["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 15))
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
@@ -128,11 +127,11 @@ final class StreamOneTVUITests: XCTestCase {
         app.launchArguments += ["-StreamOneTV.playbackMode", "VLC"]
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "live"
+        app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
         app.launch()
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
-        focus(channel, with: .right)
-        XCUIRemote.shared.press(.select)
+        openFirstLiveChannel(app)
         let surface = app.buttons["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "VLC playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 25), .completed, app.debugDescription)
@@ -148,11 +147,13 @@ final class StreamOneTVUITests: XCTestCase {
         let channel = live.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
         capture(live, name: "LiveTV")
-        focus(channel, with: .right)
-        XCUIRemote.shared.press(.select)
+        openFirstLiveChannel(live)
         let surface = live.buttons["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                               object: live.buttons["hidePlaybackControlsButton"])
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
         capture(live, name: "FullscreenPlayback")
         live.terminate()
 
@@ -161,10 +162,16 @@ final class StreamOneTVUITests: XCTestCase {
             ("series", "Series", "series-item-series-1", "SeriesDetails")
         ] {
             let app = showcase(section: section)
-            let item = app.buttons[itemID]
+            let recentID = section == "movies" ? "movies-recent-movie-1" : "series-recent-series-1"
+            let item = app.buttons[recentID]
             XCTAssertTrue(item.waitForExistence(timeout: 15))
             capture(app, name: title)
-            focus(item, with: .right)
+            let category = app.buttons[section == "movies" ? "movies-category-test-films" : "series-category-test-shows"]
+            focus(category, with: .down)
+            XCUIRemote.shared.press(.select)
+            let gridItem = app.buttons[itemID]
+            XCTAssertTrue(gridItem.waitForExistence(timeout: 10))
+            focus(gridItem, with: .right)
             XCUIRemote.shared.press(.select)
             XCTAssertTrue(app.staticTexts["mediaDetailTitle"].waitForExistence(timeout: 10))
             capture(app, name: detailName)
@@ -187,6 +194,7 @@ final class StreamOneTVUITests: XCTestCase {
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_SHOWCASE"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = section
+        app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
         app.launch()
         return app
     }
@@ -209,6 +217,7 @@ final class StreamOneTVUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = section
+        app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
         app.launch()
         return app
     }
@@ -219,5 +228,14 @@ final class StreamOneTVUITests: XCTestCase {
             XCUIRemote.shared.press(direction)
         }
         XCTAssertTrue(element.hasFocus, "Siri Remote focus did not reach \(element.identifier).")
+    }
+
+    private func openFirstLiveChannel(_ app: XCUIApplication) {
+        let all = app.buttons["category-__all__"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        focus(all, with: .down)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.select)
     }
 }

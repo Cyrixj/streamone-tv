@@ -94,7 +94,7 @@ struct PlaybackScreen: View {
             } label: {
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PlaybackSurfaceButtonStyle())
             .disabled(controlsVisible || overlay != nil)
             .focused($remoteFocused)
             .accessibilityLabel("Playback surface")
@@ -456,6 +456,12 @@ struct PlaybackScreen: View {
         switchTask?.cancel()
         engine.stop()
         close()
+    }
+}
+
+private struct PlaybackSurfaceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 

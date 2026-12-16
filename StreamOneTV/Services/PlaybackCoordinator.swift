@@ -26,7 +26,8 @@ final class PlaybackCoordinator: ObservableObject {
     private var resumeEnabled: Bool
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
-         parentID: String?, title: String, kind: String, resumeEnabled: Bool) {
+         parentID: String?, title: String, kind: String, resumeEnabled: Bool,
+         initialMode: PlaybackEngineMode? = nil) {
         self.source = source
         self.progressStore = progressStore
         self.progressID = progressID
@@ -34,7 +35,7 @@ final class PlaybackCoordinator: ObservableObject {
         self.title = title
         self.kind = kind
         self.resumeEnabled = resumeEnabled
-        mode = PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
+        mode = initialMode ?? PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
         if mode == .vlc { startVLC() } else { startAV() }
     }
 
@@ -73,10 +74,10 @@ final class PlaybackCoordinator: ObservableObject {
                                preferredTimescale: 600))
     }
 
-    func selectMode(_ newMode: PlaybackEngineMode) {
+    func selectMode(_ newMode: PlaybackEngineMode, persist: Bool = true) {
         let oldMode = mode
         mode = newMode
-        UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey)
+        if persist { UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey) }
         if newMode == .vlc {
             if vlc == nil { startVLC() }
         } else if av == nil || vlc != nil || oldMode != newMode {
