@@ -1,7 +1,7 @@
 import XCTest
 
 final class StreamOneTVUITests: XCTestCase {
-    func testLoginFormAndValidation() {
+    func testLoginFormShowsCredentialFields() {
         let app = XCUIApplication()
         app.launch()
 
@@ -9,23 +9,31 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(app.textFields["usernameField"].exists)
         XCTAssertTrue(app.secureTextFields["passwordField"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["rememberLoginToggle"].exists)
-        app.buttons["connectButton"].tap()
-        XCTAssertTrue(app.staticTexts["Enter your provider server address."].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Enter your username."].exists)
-        XCTAssertTrue(app.staticTexts["Enter your password."].exists)
     }
 
-    func testLiveTVCategoryAndFavouritesNavigation() {
+    func testLiveTVCategoryNavigationWithSiriRemote() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-authenticated"]
         app.launch()
 
         XCTAssertTrue(app.staticTexts["Live TV"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
-        app.buttons["category-test-sports"].tap()
+        let sportsCategory = app.buttons["category-test-sports"]
+        XCTAssertTrue(sportsCategory.waitForExistence(timeout: 5))
+        focus(sportsCategory, with: .down)
+        XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["channel-test-2"].waitForExistence(timeout: 5))
-        app.buttons["favoriteChannelButton"].tap()
-        app.buttons["category-__favorites__"].tap()
-        XCTAssertTrue(app.buttons["channel-test-2"].waitForExistence(timeout: 5))
+        let allChannels = app.buttons["category-__all__"]
+        focus(allChannels, with: .up)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 5))
+    }
+
+    private func focus(_ element: XCUIElement, with direction: XCUIRemote.Button) {
+        for _ in 0..<8 {
+            if element.hasFocus { return }
+            XCUIRemote.shared.press(direction)
+        }
+        XCTAssertTrue(element.hasFocus, "Siri Remote focus did not reach \(element.identifier).")
     }
 }

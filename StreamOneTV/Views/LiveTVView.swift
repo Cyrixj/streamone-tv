@@ -31,6 +31,7 @@ struct LiveTVView: View {
         .padding(.vertical, 34)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.gradient)
+        .onAppear { focusedCategory = "__all__" }
         .task { await viewModel.load() }
         .confirmationDialog("Disconnect provider?", isPresented: $showingDisconnectConfirmation, titleVisibility: .visible) {
             Button("Disconnect and Remove Saved Login", role: .destructive, action: onDisconnect)

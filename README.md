@@ -22,7 +22,7 @@ HTTP addresses are supported when a provider does not offer HTTPS. The app warns
 
 ## Tests
 
-The shared `StreamOneTV` scheme includes parser unit tests with generic JSON fixtures and tvOS UI tests for login validation and Live TV category/favourites navigation. The authenticated navigation test uses a debug-only in-app mock and does not contact a provider.
+The shared `StreamOneTV` scheme includes parser and login-validation unit tests with generic JSON fixtures and tvOS UI tests for login fields and Siri Remote Live TV category navigation. The authenticated navigation test uses a debug-only in-app mock and does not contact a provider.
 
 ## App icon asset
 

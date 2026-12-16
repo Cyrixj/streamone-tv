@@ -62,8 +62,28 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertThrowsError(try XtreamServerURL("https://provider.example?token=secret"))
     }
 
+    func testLoginValidationReportsMissingFieldsWithoutNetworkAccess() async {
+        let viewModel = await MainActor.run {
+            LoginViewModel(credentialStore: EmptyCredentialStore()) { _, _ in
+                XCTFail("Authentication must not run when required fields are empty.")
+            }
+        }
+
+        await viewModel.connect()
+        let errors = await viewModel.fieldErrors
+        XCTAssertEqual(errors["server"], "Enter your provider server address.")
+        XCTAssertEqual(errors["username"], "Enter your username.")
+        XCTAssertEqual(errors["password"], "Enter your password.")
+    }
+
     private func fixture(_ name: String) throws -> Data {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
         return try Data(contentsOf: url)
     }
+}
+
+private struct EmptyCredentialStore: CredentialStoring {
+    func load() throws -> ProviderCredentials? { nil }
+    func save(_ credentials: ProviderCredentials) throws { }
+    func delete() throws { }
 }
