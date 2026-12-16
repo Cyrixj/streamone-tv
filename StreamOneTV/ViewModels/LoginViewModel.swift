@@ -18,6 +18,11 @@ final class LoginViewModel: ObservableObject {
         (try? XtreamServerURL(serverAddress))?.usesInsecureHTTP ?? false
     }
 
+    var requiresHTTPConfirmation: Bool {
+        guard let server = try? XtreamServerURL(serverAddress) else { return false }
+        return !ConnectionPreferences.acknowledged(server)
+    }
+
     init(
         credentialStore: CredentialStoring,
         onAuthenticated: @escaping (any XtreamServicing, XtreamAccount) -> Void
@@ -50,10 +55,11 @@ final class LoginViewModel: ObservableObject {
             fieldErrors["server"] = XtreamAPIError.invalidServerAddress.localizedDescription
             return
         }
-        guard !server.usesInsecureHTTP || confirmedInsecureHTTP else {
+        guard ConnectionPreferences.acknowledged(server) || confirmedInsecureHTTP else {
             errorMessage = XtreamAPIError.insecureHTTPConfirmationRequired.localizedDescription
             return
         }
+        if confirmedInsecureHTTP { ConnectionPreferences.acknowledge(server) }
 
         isConnecting = true
         defer { isConnecting = false }
@@ -65,9 +71,6 @@ final class LoginViewModel: ObservableObject {
         )
 
         do {
-            if !rememberLogin {
-                try credentialStore.delete()
-            }
             let service = try XtreamAPIService(serverURL: server.baseURL.absoluteString, credentials: credentials)
             let account = try await service.authenticate()
             if rememberLogin {
@@ -77,6 +80,8 @@ final class LoginViewModel: ObservableObject {
                     errorMessage = "Connected credentials could not be saved to Keychain. Turn off Remember Login and connect again."
                     return
                 }
+            } else {
+                try credentialStore.delete()
             }
             onAuthenticated(service.configured(for: account), account)
         } catch let error as XtreamAPIError {

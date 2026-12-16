@@ -14,13 +14,15 @@ struct VODMovie: Decodable, Identifiable, Hashable, Sendable {
     let runtime: String?
     let releaseDate: String?
     let rating: String?
+    let addedAt: Date?
+    let backdropURL: URL?
 
     private enum CodingKeys: String, CodingKey {
         case id, streamID = "stream_id", movieID = "movie_id", name, title
-        case streamIcon = "stream_icon", cover, movieImage = "movie_image"
+        case streamIcon = "stream_icon", cover, movieImage = "movie_image", backdropPath = "backdrop_path"
         case categoryID = "category_id", containerExtension = "container_extension", fileExtension = "extension"
         case streamURL = "stream_url", directSource = "direct_source", url
-        case plot, description, director, cast, genre, duration, durationSecs = "duration_secs"
+        case plot, description, director, cast, genre, duration, durationSecs = "duration_secs", added
         case releaseDate = "releasedate", alternateReleaseDate = "release_date", year, rating
     }
 
@@ -57,6 +59,9 @@ struct VODMovie: Decodable, Identifiable, Hashable, Sendable {
             ?? flexibleString(container, forKey: .alternateReleaseDate)
             ?? flexibleString(container, forKey: .year)
         rating = flexibleString(container, forKey: .rating)
+        addedAt = providerAddedDate(flexibleString(container, forKey: .added))
+        let backdrops = try? container.decode([String].self, forKey: .backdropPath)
+        backdropURL = validMediaURL(backdrops?.first ?? flexibleString(container, forKey: .backdropPath))
     }
 
     var runtimeDisplay: String? {

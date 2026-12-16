@@ -35,6 +35,7 @@ final class MediaLibraryViewModel: ObservableObject {
     @Published private(set) var favoriteIDs: Set<String>
     @Published private(set) var recentPlayback: [PlaybackProgressRecord] = []
     @Published private(set) var watchedEpisodeIDs: Set<String> = []
+    @Published private(set) var recentlyAddedIDs: [String] = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingDetails = false
     @Published private(set) var detailsError: String?
@@ -102,27 +103,29 @@ final class MediaLibraryViewModel: ObservableObject {
             case .movies:
                 categories = try await service.fetchVODCategories()
                 let movies = try await service.fetchVODMovies(categoryID: nil)
-                let (movieIndex, mediaItems) = await Task.detached(priority: .userInitiated) {
+                let (movieIndex, mediaItems, recentIDs) = await Task.detached(priority: .userInitiated) {
                     let index = Dictionary(movies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let items = movies.map {
                         MediaLibraryItem(id: $0.id, title: $0.name, posterURL: $0.posterURL, categoryID: $0.categoryID, synopsis: $0.plot, releaseDate: $0.releaseDate, rating: $0.rating, genre: $0.genre, runtime: $0.runtimeDisplay, director: $0.director, cast: $0.cast)
                     }
-                    return (index, items)
+                    return (index, items, recentMediaIDs(movies, id: { $0.id }, date: { $0.addedAt }))
                 }.value
                 movieByID = movieIndex
                 loadedItems = mediaItems
+                recentlyAddedIDs = recentIDs
             case .series:
                 categories = try await service.fetchSeriesCategories()
                 let series = try await service.fetchSeries(categoryID: nil)
-                let (seriesIndex, mediaItems) = await Task.detached(priority: .userInitiated) {
+                let (seriesIndex, mediaItems, recentIDs) = await Task.detached(priority: .userInitiated) {
                     let index = Dictionary(series.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let items = series.map {
                         MediaLibraryItem(id: $0.id, title: $0.name, posterURL: $0.posterURL, categoryID: $0.categoryID, synopsis: $0.plot, releaseDate: nil, rating: nil, genre: nil, runtime: nil, director: nil, cast: nil)
                     }
-                    return (index, items)
+                    return (index, items, recentMediaIDs(series, id: { $0.id }, date: { $0.addedAt }))
                 }.value
                 seriesByID = seriesIndex
                 loadedItems = mediaItems
+                recentlyAddedIDs = recentIDs
             }
             if let selectedCategoryID, !categories.contains(where: { $0.id == selectedCategoryID }) {
                 self.selectedCategoryID = nil
@@ -225,6 +228,13 @@ final class MediaLibraryViewModel: ObservableObject {
         guard page.move(to: number) else { return }
         publishPage()
     }
+
+    func loadMore() {
+        guard page.move(to: page.number + 1) else { return }
+        visibleItems.append(contentsOf: page.currentPositions.compactMap { index.channel(at: $0).flatMap { itemByID[$0.id] } })
+    }
+
+    func item(forID id: String) -> MediaLibraryItem? { itemByID[id] }
 
     func toggleFavorite(_ item: MediaLibraryItem) {
         if favoriteIDs.contains(item.id) { favoriteIDs.remove(item.id) }
@@ -365,4 +375,17 @@ final class MediaLibraryViewModel: ObservableObject {
     private func publishPage() {
         visibleItems = page.currentPositions.compactMap { index.channel(at: $0).flatMap { itemByID[$0.id] } }
     }
+}
+
+private func recentMediaIDs<T>(_ items: [T], id: (T) -> String, date: (T) -> Date?) -> [String] {
+    var recent: [(String, Date)] = []
+    for item in items {
+        guard let added = date(item) else { continue }
+        recent.append((id(item), added))
+        if recent.count >= 48 {
+            recent.sort { $0.1 > $1.1 }
+            recent.removeLast(recent.count - 24)
+        }
+    }
+    return recent.sorted { $0.1 > $1.1 }.prefix(24).map { $0.0 }
 }

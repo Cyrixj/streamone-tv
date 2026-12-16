@@ -6,6 +6,7 @@ import UIKit
 struct ChannelLogoImage: View {
     let url: URL?
     var localData: Data? = nil
+    var fill = false
     @State private var image: UIImage?
     private struct ArtworkKey: Hashable {
         let url: URL?
@@ -15,7 +16,7 @@ struct ChannelLogoImage: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             } else {
                 Image(systemName: "tv").resizable().scaledToFit()
                     .padding(12).foregroundStyle(.secondary)
@@ -40,6 +41,7 @@ enum ArtworkDiagnostics {
     static func snapshot() async -> (hits: Int, misses: Int, pending: Int) {
         await ArtworkPipeline.shared.statistics()
     }
+    static func clear() async { await ArtworkPipeline.shared.clear() }
 }
 
 private actor ArtworkPermits {
@@ -134,6 +136,18 @@ private actor ArtworkPipeline {
     }
 
     func statistics() -> (hits: Int, misses: Int, pending: Int) { (hits, misses, requests.count) }
+
+    func clear() {
+        for request in requests.values { request.task.cancel() }
+        requests.removeAll()
+        cache.removeAllObjects()
+        hits = 0
+        misses = 0
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "png" && file.deletingPathExtension().lastPathComponent.count == 64 {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
 
     private func release(url: URL, requestID: UUID, subscriber: UUID) {
         guard var request = requests[url], request.id == requestID else { return }

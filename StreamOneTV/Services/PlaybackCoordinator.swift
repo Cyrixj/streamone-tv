@@ -1,4 +1,5 @@
 import Combine
+import AVFoundation
 import Foundation
 import TVVLCKit
 import UIKit
@@ -33,7 +34,8 @@ final class PlaybackCoordinator: ObservableObject {
         self.title = title
         self.kind = kind
         self.resumeEnabled = resumeEnabled
-        startAV()
+        mode = PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
+        if mode == .vlc { startVLC() } else { startAV() }
     }
 
     var state: PlaybackState { vlc?.state ?? av?.state ?? .idle }
@@ -42,10 +44,39 @@ final class PlaybackCoordinator: ObservableObject {
     var subtitleTracks: [String] { vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
     var engineName: String { vlc == nil ? "AVPlayer" : "VLC" }
     var formats: [PlaybackFormat] { source.formats }
+    var canSeek: Bool {
+        if let vlc { return vlc.isSeekable }
+        return !(av?.player.currentItem?.seekableTimeRanges.isEmpty ?? true)
+    }
+
+    func togglePlayback() {
+        if let vlc { vlc.togglePause() }
+        else if let av {
+            if av.state == .paused { av.play() } else { av.pause() }
+        }
+    }
+
+    func setPlaying(_ playing: Bool) {
+        if playing, state == .paused { togglePlayback() }
+        else if !playing, state != .paused { togglePlayback() }
+    }
+
+    func seek(seconds: Int32) {
+        guard canSeek else { return }
+        if let vlc { vlc.jump(seconds: seconds); return }
+        guard let player = av?.player else { return }
+        let current = player.currentTime().seconds
+        guard current.isFinite else { return }
+        let duration = player.currentItem?.duration.seconds ?? 0
+        let target = max(0, current + Double(seconds))
+        player.seek(to: CMTime(seconds: duration.isFinite && duration > 0 ? min(target, duration) : target,
+                               preferredTimescale: 600))
+    }
 
     func selectMode(_ newMode: PlaybackEngineMode) {
         let oldMode = mode
         mode = newMode
+        UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey)
         if newMode == .vlc {
             if vlc == nil { startVLC() }
         } else if av == nil || vlc != nil || oldMode != newMode {

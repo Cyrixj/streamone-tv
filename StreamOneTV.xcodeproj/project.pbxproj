@@ -56,6 +56,11 @@
 		A10000000000000000000031 /* PlaylistSyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PlaylistSyncClient.swift */; };
 		A10000000000000000000032 /* PlaylistManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* PlaylistManager.swift */; };
 		A10000000000000000000033 /* PlaylistSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000033 /* PlaylistSettingsView.swift */; };
+		A10000000000000000000035 /* StreamDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000035 /* StreamDesign.swift */; };
+		A10000000000000000000036 /* ConnectionPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000036 /* ConnectionPreferences.swift */; };
+		A10000000000000000000037 /* PremiumHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000037 /* PremiumHomeView.swift */; };
+		A10000000000000000000038 /* StreamSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000038 /* StreamSettingsView.swift */; };
+		A10000000000000000000039 /* PremiumUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000039 /* PremiumUITests.swift */; };
 		A10000000000000000000034 /* PlaylistRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000034 /* PlaylistRulesTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -111,6 +116,11 @@
 		B10000000000000000000031 /* PlaylistSyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/PlaylistSyncClient.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000032 /* PlaylistManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/PlaylistManager.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000033 /* PlaylistSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/PlaylistSettingsView.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000035 /* StreamDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/StreamDesign.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000036 /* ConnectionPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/ConnectionPreferences.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000037 /* PremiumHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/PremiumHomeView.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000038 /* StreamSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/StreamSettingsView.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000039 /* PremiumUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTVTests/PremiumUITests.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000034 /* PlaylistRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTVTests/PlaylistRulesTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -123,7 +133,7 @@
 		C10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000005 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004 /* StreamOneTVUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		C10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013 /* XtreamParsingTests.swift in Sources */, A1000000000000000000001C /* LiveLibraryPerformanceTests.swift in Sources */, A1000000000000000000001F /* PlaybackStateTests.swift in Sources */, A10000000000000000000034 /* PlaylistRulesTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013 /* XtreamParsingTests.swift in Sources */, A1000000000000000000001C /* LiveLibraryPerformanceTests.swift in Sources */, A1000000000000000000001F /* PlaybackStateTests.swift in Sources */, A10000000000000000000034 /* PlaylistRulesTests.swift in Sources */, A10000000000000000000039 /* PremiumUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* auth-active.json in Resources */, A10000000000000000000016 /* live-categories.json in Resources */, A10000000000000000000017 /* live-channels.json in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
@@ -143,6 +153,11 @@
 				B10000000000000000000031 /* PlaylistSyncClient.swift */,
 				B10000000000000000000032 /* PlaylistManager.swift */,
 				B10000000000000000000033 /* PlaylistSettingsView.swift */,
+				B10000000000000000000035 /* StreamDesign.swift */,
+				B10000000000000000000036 /* ConnectionPreferences.swift */,
+				B10000000000000000000037 /* PremiumHomeView.swift */,
+				B10000000000000000000038 /* StreamSettingsView.swift */,
+				B10000000000000000000039 /* PremiumUITests.swift */,
 				B10000000000000000000034 /* PlaylistRulesTests.swift */,
 				D10000000000000000000003 /* Products */,
 			);
@@ -305,6 +320,10 @@
 				A10000000000000000000031 /* PlaylistSyncClient.swift in Sources */,
 				A10000000000000000000032 /* PlaylistManager.swift in Sources */,
 				A10000000000000000000033 /* PlaylistSettingsView.swift in Sources */,
+				A10000000000000000000035 /* StreamDesign.swift in Sources */,
+				A10000000000000000000036 /* ConnectionPreferences.swift in Sources */,
+				A10000000000000000000037 /* PremiumHomeView.swift in Sources */,
+				A10000000000000000000038 /* StreamSettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

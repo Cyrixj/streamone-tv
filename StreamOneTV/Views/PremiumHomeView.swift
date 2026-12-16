@@ -1,0 +1,243 @@
+import SwiftUI
+
+struct HomeShelfItem: Identifiable, Sendable {
+    let id: String
+    let kind: PlaylistKind
+    let targetID: String
+    let title: String
+    let artwork: URL?
+    var progress: Double? = nil
+}
+
+private struct HomeLibrarySlice: Sendable {
+    var saved: [String: HomeShelfItem] = [:]
+    var added: [HomeShelfItem] = []
+
+    mutating func consider(id: String, title: String, artwork: URL?, date: Date?,
+                           kind: PlaylistKind, wanted: Set<String>, dated: inout [(Date, HomeShelfItem)]) {
+        guard wanted.contains(id) || date != nil else { return }
+        let item = HomeShelfItem(id: kind.key(id), kind: kind, targetID: id, title: title, artwork: artwork)
+        if wanted.contains(id) { saved[id] = item }
+        if let date {
+            dated.append((date, item))
+            if dated.count >= 48 {
+                dated.sort { $0.0 > $1.0 }
+                dated.removeLast(dated.count - 24)
+            }
+        }
+    }
+}
+
+@MainActor
+final class HomeShelfModel: ObservableObject {
+    @Published private(set) var continuing: [HomeShelfItem] = []
+    @Published private(set) var recentChannels: [HomeShelfItem] = []
+    @Published private(set) var favoriteChannels: [HomeShelfItem] = []
+    @Published private(set) var favoriteMovies: [HomeShelfItem] = []
+    @Published private(set) var favoriteSeries: [HomeShelfItem] = []
+    @Published private(set) var addedMovies: [HomeShelfItem] = []
+    @Published private(set) var addedSeries: [HomeShelfItem] = []
+    private let service: any XtreamServicing
+    private let scope: String
+    private var slices: [PlaylistKind: HomeLibrarySlice] = [:]
+
+    init(service: any XtreamServicing) {
+        self.service = service
+        scope = service.accountScope
+    }
+
+    func load(_ kind: PlaylistKind) async {
+        let favorites = FavoritesStore(accountScope: scope, namespace: kind.rawValue).load()
+        let records = PlaybackProgressStore(accountScope: scope).records().filter { $0.kind == kind.rawValue }
+        let wanted = favorites.union(records.compactMap { record in
+            if kind == .series { return record.parentID }
+            let prefix = kind.rawValue + ":"
+            return record.mediaID.hasPrefix(prefix) ? String(record.mediaID.dropFirst(prefix.count)) : nil
+        })
+        if kind == .live && wanted.isEmpty { return }
+        do {
+            let slice: HomeLibrarySlice
+            switch kind {
+            case .live:
+                let rows = try await service.fetchLiveStreams(categoryID: nil)
+                slice = await Task.detached(priority: .utility) {
+                    var result = HomeLibrarySlice()
+                    for row in rows where wanted.contains(row.id) {
+                        result.saved[row.id] = HomeShelfItem(id: kind.key(row.id), kind: kind,
+                            targetID: row.id, title: row.name, artwork: row.logoURL)
+                    }
+                    return result
+                }.value
+            case .movies:
+                let rows = try await service.fetchVODMovies(categoryID: nil)
+                slice = await Task.detached(priority: .utility) {
+                    var result = HomeLibrarySlice()
+                    var dated: [(Date, HomeShelfItem)] = []
+                    for row in rows {
+                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt,
+                                        kind: kind, wanted: wanted, dated: &dated)
+                    }
+                    result.added = dated.sorted { $0.0 > $1.0 }.prefix(24).map { $0.1 }
+                    return result
+                }.value
+            case .series:
+                let rows = try await service.fetchSeries(categoryID: nil)
+                slice = await Task.detached(priority: .utility) {
+                    var result = HomeLibrarySlice()
+                    var dated: [(Date, HomeShelfItem)] = []
+                    for row in rows {
+                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt,
+                                        kind: kind, wanted: wanted, dated: &dated)
+                    }
+                    result.added = dated.sorted { $0.0 > $1.0 }.prefix(24).map { $0.1 }
+                    return result
+                }.value
+            }
+            guard !Task.isCancelled else { return }
+            slices[kind] = slice
+            let savedFavorites = favorites.sorted().compactMap { slice.saved[$0] }.prefix(24).map { $0 }
+            switch kind {
+            case .live:
+                favoriteChannels = savedFavorites
+                recentChannels = records.prefix(24).compactMap { record in
+                    guard record.mediaID.hasPrefix("live:") else { return nil }
+                    return slice.saved[String(record.mediaID.dropFirst(5))]
+                }
+            case .movies:
+                favoriteMovies = savedFavorites
+                addedMovies = slice.added
+            case .series:
+                favoriteSeries = savedFavorites
+                addedSeries = slice.added
+            }
+            continuing = PlaybackProgressStore(accountScope: scope).records().compactMap { record in
+                guard record.duration > 0, record.remainingTime > 20,
+                      let kind = PlaylistKind(rawValue: record.kind), kind != .live else { return nil }
+                let prefix = kind.rawValue + ":"
+                let target = kind == .series ? record.parentID :
+                    (record.mediaID.hasPrefix(prefix) ? String(record.mediaID.dropFirst(prefix.count)) : nil)
+                guard let target, let item = slices[kind]?.saved[target] else { return nil }
+                return HomeShelfItem(id: record.mediaID, kind: kind, targetID: target, title: record.title,
+                                     artwork: item.artwork, progress: record.position / record.duration)
+            }.prefix(24).map { $0 }
+        } catch {
+            // An unavailable shelf must never block navigation to the other sections.
+        }
+    }
+}
+
+struct PremiumHomeView: View {
+    @StateObject private var model: HomeShelfModel
+    @ObservedObject var playlist: PlaylistManager
+    let open: (PlaylistKind, String?, String?) -> Void
+    let openLive: () -> Void
+
+    init(service: any XtreamServicing, playlist: PlaylistManager,
+         open: @escaping (PlaylistKind, String?, String?) -> Void, openLive: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: HomeShelfModel(service: service))
+        self.playlist = playlist
+        self.open = open
+        self.openLive = openLive
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 34) {
+                hero
+                shelf("Continue Watching", items: model.continuing)
+                shelf("Recently Watched Channels", items: model.recentChannels)
+                shelf("Favourite Channels", items: model.favoriteChannels)
+                shelf("Recently Added Movies", items: model.addedMovies)
+                shelf("Recently Added Series", items: model.addedSeries)
+                shelf("Favourite Movies", items: model.favoriteMovies)
+                shelf("Favourite Series", items: model.favoriteSeries)
+                if !playlist.rules.groups.isEmpty {
+                    StreamSectionHeading(title: "Custom Groups")
+                    ScrollView(.horizontal) {
+                        LazyHStack(spacing: 14) {
+                            ForEach(playlist.rules.groups.sorted { $0.order < $1.order }) { group in
+                                Button(group.name) { open(.live, "custom-" + group.id, nil) }
+                                    .buttonStyle(StreamFocusStyle())
+                            }
+                        }
+                        .padding(8)
+                    }
+                }
+            }
+            .padding(.horizontal, 58)
+            .padding(.vertical, 24)
+        }
+        .task { await model.load(.live) }
+        .task { await model.load(.movies) }
+        .task { await model.load(.series) }
+    }
+
+    private var hero: some View {
+        let feature = model.continuing.first ?? model.addedMovies.first ?? model.addedSeries.first
+        return ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 28).fill(StreamDesign.surface)
+            if let feature, let artwork = feature.artwork {
+                HStack {
+                    Spacer()
+                    ChannelLogoImage(url: artwork, fill: true)
+                        .frame(width: 530, height: 230).clipped()
+                        .overlay {
+                            LinearGradient(colors: [StreamDesign.surface, .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("STREAMONE TV").font(.caption.weight(.bold)).tracking(3)
+                    .foregroundStyle(StreamDesign.accent)
+                Text(feature?.title ?? "Your viewing space").font(.largeTitle.weight(.bold)).lineLimit(1)
+                Text(feature == nil ? "Live television, movies and series in one place." :
+                     (feature?.progress == nil ? "Recently Added" : "Continue Watching"))
+                    .font(.callout).foregroundStyle(StreamDesign.muted)
+                HStack(spacing: 14) {
+                    if let feature {
+                        Button {
+                            open(feature.kind, feature.targetID, feature.progress == nil ? nil : feature.id)
+                        } label: {
+                            Label(feature.progress == nil ? "View Details" : "Resume", systemImage: "play.fill")
+                        }.buttonStyle(StreamFocusStyle())
+                    }
+                    Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
+                        .buttonStyle(StreamFocusStyle())
+                }
+            }
+            .padding(28)
+        }
+        .frame(height: 230)
+    }
+
+    @ViewBuilder
+    private func shelf(_ title: String, items: [HomeShelfItem]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                StreamSectionHeading(title: title)
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 18) {
+                        ForEach(items) { item in
+                            Button { open(item.kind, item.targetID, item.progress == nil ? nil : item.id) } label: {
+                                if item.kind == .live {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        ChannelLogoImage(url: item.artwork)
+                                            .frame(width: 150, height: 76)
+                                        Text(item.title).font(.callout.weight(.semibold)).lineLimit(2)
+                                            .frame(width: 150, alignment: .leading)
+                                    }
+                                } else {
+                                    StreamPoster(title: item.title, artwork: item.artwork, progress: item.progress)
+                                }
+                            }
+                            .buttonStyle(StreamFocusStyle(compact: true))
+                        }
+                    }
+                    .padding(8)
+                }
+            }
+        }
+    }
+}

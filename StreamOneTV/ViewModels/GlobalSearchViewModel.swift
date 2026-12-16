@@ -175,6 +175,11 @@ final class GlobalSearchViewModel: ObservableObject {
         publishPage()
     }
 
+    func loadMore() {
+        guard page.move(to: page.number + 1) else { return }
+        visibleResults.append(contentsOf: page.currentPositions.compactMap { index.channel(at: $0).flatMap { resultByID[$0.id] } })
+    }
+
     func useRecentSearch(_ query: String) {
         searchText = query
     }
@@ -249,6 +254,21 @@ final class GlobalSearchViewModel: ObservableObject {
     func playbackQueueIndex(for episode: SeriesEpisode) -> Int {
         selectedSeriesEpisodes.firstIndex(where: { $0.id == episode.id }) ?? 0
     }
+
+    func liveQueueIDs() -> [String] {
+        page.positions.compactMap { position in
+            guard let id = index.channel(at: position)?.id, resultByID[id]?.kind == .liveTV else { return nil }
+            return id
+        }
+    }
+
+    func liveQueueItem(id: String) -> PlaybackQueueItem? {
+        guard let channel = liveByID[id], let source = try? service.livePlaybackSource(for: channel) else { return nil }
+        return PlaybackQueueItem(id: id, title: channel.name, source: source, progressID: "live:" + channel.id,
+                                 parentID: nil, kind: "live", resumeEnabled: false, artwork: channel.logoURL)
+    }
+
+    func selectLiveResult(id: String) { select(resultByID[id]) }
 
     func playbackQueueItem(at index: Int, for result: GlobalSearchResult) -> PlaybackQueueItem? {
         guard result.kind == .series, selectedResult?.id == result.id, selectedSeriesEpisodes.indices.contains(index) else { return nil }

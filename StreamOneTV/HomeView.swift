@@ -1,41 +1,96 @@
 import SwiftUI
 
+enum HomeSection: String, CaseIterable, Identifiable {
+    case home, live, movies, series, guide, search, settings
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .live: return "Live TV"
+        case .movies: return "Movies"
+        case .series: return "Series"
+        case .guide: return "TV Guide"
+        case .search: return "Search"
+        case .settings: return "Settings"
+        }
+    }
+
+    static func startup(defaults: UserDefaults = .standard) -> HomeSection {
+        let choice = StartupSection(rawValue: defaults.string(forKey: ConnectionPreferences.startupKey) ?? "") ?? .home
+        switch choice {
+        case .home: return .home
+        case .live: return .live
+        case .last:
+            return HomeSection(rawValue: defaults.string(forKey: ConnectionPreferences.lastSectionKey) ?? "") ?? .home
+        }
+    }
+}
+
 struct HomeView: View {
     @StateObject private var session = AppSessionViewModel()
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedSection = HomeSection.live
+    @State private var selectedSection: HomeSection = .home
+    @State private var initialMediaID: String?
+    @State private var initialResumeID: String?
+    @State private var startupSelected = false
 
     var body: some View {
-        Group {
-            if let service = session.service, let account = session.account, let liveViewModel = session.liveViewModel,
-               let playlistManager = session.playlistManager {
-                TabView(selection: $selectedSection) {
-                    LiveTVView(viewModel: liveViewModel, account: account, playlistManager: playlistManager, onDisconnect: session.disconnect)
-                        .tabItem { Label("Live TV", systemImage: "tv") }
-                        .tag(HomeSection.live)
-                    MediaLibraryView(kind: .movies, service: service)
-                        .tabItem { Label("Movies", systemImage: "film") }
-                        .tag(HomeSection.movies)
-                    MediaLibraryView(kind: .series, service: service)
-                        .tabItem { Label("Series", systemImage: "rectangle.stack") }
-                        .tag(HomeSection.series)
-                    EPGGuideView(viewModel: liveViewModel)
-                        .tabItem { Label("Guide", systemImage: "list.bullet.rectangle") }
-                        .tag(HomeSection.guide)
-                    GlobalSearchView(service: service)
-                        .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                        .tag(HomeSection.search)
+        ZStack {
+            StreamBackdrop()
+            if let service = session.service, let account = session.account, let live = session.liveViewModel,
+               let playlist = session.playlistManager {
+                VStack(spacing: 0) {
+                    navigation
+                    sectionContent(service: service, account: account, live: live, playlist: playlist)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                LoginView(
-                    viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in
+                switch session.restoration {
+                case .pending, .restoring:
+                    VStack(spacing: 16) {
+                        ProgressView()
+                        Text("Restoring your session…").foregroundStyle(StreamDesign.muted)
+                    }
+                case .httpConsent:
+                    VStack(spacing: 22) {
+                        Image(systemName: "exclamationmark.shield").font(.largeTitle).foregroundStyle(.orange)
+                        Text("Unencrypted provider connection").font(.title2.weight(.bold))
+                        Text("This saved provider uses HTTP. Your login and stream traffic can be seen on the network. Confirm once to reconnect automatically.")
+                            .font(.callout).foregroundStyle(StreamDesign.muted).multilineTextAlignment(.center)
+                        Button("Allow HTTP and reconnect") { Task { await session.confirmSavedHTTP() } }
+                            .buttonStyle(StreamFocusStyle())
+                        Button("Change account") { session.useManualLogin() }.buttonStyle(StreamFocusStyle())
+                    }.frame(maxWidth: 760)
+                case .offline:
+                    VStack(spacing: 22) {
+                        Image(systemName: "wifi.exclamationmark").font(.largeTitle)
+                        Text("Provider unavailable").font(.title2.weight(.bold))
+                        Text(session.loginNotice ?? "Check your network and try again.")
+                            .foregroundStyle(StreamDesign.muted).multilineTextAlignment(.center)
+                        Button("Retry connection") { Task { await session.restoreSession() } }.buttonStyle(StreamFocusStyle())
+                        Button("Change account") { session.useManualLogin() }.buttonStyle(StreamFocusStyle())
+                    }.frame(maxWidth: 760)
+                case .ready:
+                    LoginView(viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in
                         session.beginSession(service: service, account: account)
-                    },
-                    notice: session.loginNotice
-                )
+                    }, notice: session.loginNotice)
+                }
             }
         }
+        .preferredColorScheme(.dark)
         .onAppear(perform: configureUITestSession)
+        .task {
+            #if STREAMONE_UI_TESTING
+            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1" { return }
+            #endif
+            await session.restoreSession()
+        }
+        .onChange(of: session.service != nil) { connected in
+            if connected && !startupSelected { selectStartup() }
+        }
+        .onChange(of: selectedSection) { section in
+            UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
+        }
         .onChange(of: scenePhase) { phase in
             session.playlistManager?.setActive(phase == .active)
         }
@@ -47,46 +102,112 @@ struct HomeView: View {
         }
     }
 
+    private var navigation: some View {
+        HStack(spacing: 18) {
+            HStack(spacing: 9) {
+                Image(systemName: "play.rectangle.fill").font(.title3).foregroundStyle(StreamDesign.accent)
+                Text("StreamOne").font(.headline.weight(.bold))
+            }
+            .padding(.trailing, 22)
+            ForEach(HomeSection.allCases) { section in
+                Button { initialMediaID = nil; initialResumeID = nil; selectedSection = section } label: {
+                    Text(section.title)
+                        .font(.callout.weight(selectedSection == section ? .bold : .medium))
+                        .foregroundStyle(selectedSection == section ? Color.white : StreamDesign.muted)
+                        .overlay(alignment: .bottom) {
+                            if selectedSection == section {
+                                Capsule().fill(StreamDesign.accent).frame(height: 3).offset(y: 9)
+                            }
+                        }
+                }
+                .buttonStyle(StreamFocusStyle(compact: true))
+                .accessibilityIdentifier("navigation-" + section.rawValue)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 58)
+        .padding(.vertical, 10)
+        .background(StreamDesign.surface.opacity(0.6))
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private func sectionContent(service: any XtreamServicing, account: XtreamAccount,
+                                live: LiveTVViewModel, playlist: PlaylistManager) -> some View {
+        switch selectedSection {
+        case .home:
+            PremiumHomeView(service: service, playlist: playlist, open: { kind, id, resumeID in
+                if kind == .live {
+                    selectedSection = .live
+                    if let id {
+                        Task {
+                            await live.load()
+                            if id.hasPrefix("custom-"), let category = live.categories.first(where: { $0.id == id }) {
+                                live.selectCategory(category)
+                            } else { live.revealChannel(id: id) }
+                        }
+                    }
+                } else {
+                    initialMediaID = id
+                    initialResumeID = resumeID
+                    selectedSection = kind == .movies ? .movies : .series
+                }
+            }, openLive: { initialMediaID = nil; selectedSection = .live })
+        case .live:
+            LiveTVView(viewModel: live, account: account, playlistManager: playlist, onDisconnect: session.disconnect)
+        case .movies, .series:
+            MediaLibraryView(kind: selectedSection == .movies ? .movies : .series, service: service,
+                             initialItemID: initialMediaID, initialResumeID: initialResumeID)
+                .id(selectedSection)
+        case .guide:
+            EPGGuideView(viewModel: live)
+        case .search:
+            GlobalSearchView(service: service)
+        case .settings:
+            StreamSettingsView(account: account, live: live, playlist: playlist, onDisconnect: session.disconnect)
+        }
+    }
+
+    private func selectStartup() {
+        startupSelected = true
+        #if STREAMONE_UI_TESTING
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1" { return }
+        #endif
+        selectedSection = HomeSection.startup()
+    }
+
     private func configureUITestSession() {
         #if STREAMONE_UI_TESTING
         guard ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1", session.service == nil else { return }
-        if let raw = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_TAB"],
-           let section = HomeSection(rawValue: raw) {
-            selectedSection = section
+        selectedSection = HomeSection(rawValue: ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_TAB"] ?? "") ?? .live
+        session.beginSession(service: UITestXtreamService(),
+                             account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" {
+            let scope = UITestXtreamService().accountScope
+            FavoritesStore(accountScope: scope, namespace: "live").save(["test-1"])
+            FavoritesStore(accountScope: scope, namespace: "movies").save(["movie-1"])
+            FavoritesStore(accountScope: scope, namespace: "series").save(["series-1"])
+            let history = PlaybackProgressStore(accountScope: scope)
+            history.save(mediaID: "live:test-1", title: "Test Channel One", kind: "live", position: 0, duration: 0)
+            history.save(mediaID: "movies:movie-1", title: "Fixture Film", kind: "movies", position: 90, duration: 480)
         }
-        session.beginSession(
-            service: UITestXtreamService(),
-            account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
-        )
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1",
            let manager = session.playlistManager {
             Task {
                 let address = "https://127.0.0.1:18766"
                 await manager.probe(address)
                 await manager.requestPairing(address)
-                // Report only fixed, sanitized status messages from the fixture.
-                var previous = ""
-                for _ in 0..<100 {
-                    if manager.status != previous {
-                        previous = manager.status
-                        print("Playlist fixture status: \(previous)")
-                    }
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                }
             }
         }
         #endif
     }
 }
 
-private enum HomeSection: String, Hashable {
-    case live, movies, series, guide, search
-}
-
 #if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
     var accountScope: String {
-        ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1"
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" { return "ui-showcase-fixture" }
+        return ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1"
             ? "ui-playlist-sync-fixture" : "ui-playback-fixture"
     }
     func authenticate() async throws -> XtreamAccount {
@@ -99,19 +220,22 @@ private struct UITestXtreamService: XtreamServicing {
 
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
         [
-            LiveChannel(id: "test-1", name: "Test Channel One", categoryID: "test-news", streamURL: fixtureURL),
-            LiveChannel(id: "test-2", name: "Test Channel Two", categoryID: "test-sports", streamURL: fixtureURL)
+            LiveChannel(id: "test-1", name: "Test Channel One", logoURL: artwork(1), categoryID: "test-news", streamURL: fixtureURL),
+            LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL)
         ]
     }
 
     private var fixtureURL: URL { URL(string: "http://127.0.0.1:18769/fixture.m3u8")! }
+    private func artwork(_ number: Int) -> URL { URL(string: "http://127.0.0.1:18769/artwork-\(number).png")! }
 
     func fetchVODCategories() async throws -> [LiveCategory] {
         [LiveCategory(id: "test-films", name: "Films")]
     }
 
     func fetchVODMovies(categoryID: String?) async throws -> [VODMovie] {
-        [try JSONDecoder().decode(VODMovie.self, from: Data(#"{"stream_id":"movie-1","name":"Fixture Film","category_id":"test-films","stream_url":"http://127.0.0.1:18769/fixture.mp4"}"#.utf8))]
+        [try JSONDecoder().decode(VODMovie.self, from: Data("""
+        {"stream_id":"movie-1","name":"Fixture Film","category_id":"test-films","stream_url":"http://127.0.0.1:18769/fixture.mp4","stream_icon":"\(artwork(1).absoluteString)","added":"1700000000","plot":"An original test fixture.","genre":"Fixture"}
+        """.utf8))]
     }
 
     func fetchVODDetails(movieID: String) async throws -> VODMovie {
@@ -124,7 +248,9 @@ private struct UITestXtreamService: XtreamServicing {
     }
 
     func fetchSeries(categoryID: String?) async throws -> [TVSeries] {
-        [try JSONDecoder().decode(TVSeries.self, from: Data(#"{"series_id":"series-1","name":"Fixture Series","category_id":"test-shows"}"#.utf8))]
+        [try JSONDecoder().decode(TVSeries.self, from: Data("""
+        {"series_id":"series-1","name":"Fixture Series","category_id":"test-shows","cover":"\(artwork(2).absoluteString)","last_modified":"1700000000","plot":"An original series fixture."}
+        """.utf8))]
     }
 
     func fetchSeriesDetails(seriesID: String) async throws -> SeriesDetails {

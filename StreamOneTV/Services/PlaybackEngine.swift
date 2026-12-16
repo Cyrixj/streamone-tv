@@ -59,6 +59,7 @@ struct PlaybackQueueItem {
     let parentID: String?
     let kind: String
     let resumeEnabled: Bool
+    var artwork: URL? = nil
 }
 
 enum PlaybackStateMachine {
@@ -378,6 +379,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private func observeProgress(_ position: Double) {
         guard !stopped, player.currentItem != nil, position.isFinite, !requestedPause else { return }
         if position > lastPosition + 0.05 {
+            if state != .playing { transition(.playing) }
             if !hasAdvanced {
                 hasAdvanced = true
                 diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)

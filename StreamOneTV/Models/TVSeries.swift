@@ -6,9 +6,10 @@ struct TVSeries: Decodable, Identifiable, Hashable, Sendable {
     let posterURL: URL?
     var categoryID: String?
     let plot: String?
+    let addedAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case id, seriesID = "series_id", name, title, cover, coverURL = "cover_url", categoryID = "category_id", plot, overview
+        case id, seriesID = "series_id", name, title, cover, coverURL = "cover_url", categoryID = "category_id", plot, overview, added, lastModified = "last_modified"
     }
 
     init(from decoder: Decoder) throws {
@@ -26,6 +27,7 @@ struct TVSeries: Decodable, Identifiable, Hashable, Sendable {
         )
         categoryID = flexibleString(container, forKey: .categoryID)
         plot = flexibleString(container, forKey: .plot) ?? flexibleString(container, forKey: .overview)
+        addedAt = providerAddedDate(flexibleString(container, forKey: .added) ?? flexibleString(container, forKey: .lastModified))
     }
 }
 
@@ -38,13 +40,17 @@ struct SeriesEpisode: Decodable, Identifiable, Hashable, Sendable {
     let streamURL: URL?
     let plot: String?
     let duration: String?
+    let artworkURL: URL?
 
     private enum CodingKeys: String, CodingKey {
         case episodeID = "id", streamID = "stream_id", title, name, episodeName = "episode_name"
         case season = "season", seasonNumber = "season_number", episodeNum = "episode_num", episode
         case containerExtension = "container_extension", fileExtension = "extension"
         case streamURL = "stream_url", directSource = "direct_source", plot, info, duration
+        case movieImage = "movie_image", cover
     }
+
+    private enum InfoKeys: String, CodingKey { case movieImage = "movie_image", cover, plot, duration }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -63,8 +69,12 @@ struct SeriesEpisode: Decodable, Identifiable, Hashable, Sendable {
         streamURL = [CodingKeys.streamURL, .directSource].compactMap {
             validMediaURL(flexibleString(container, forKey: $0))
         }.first
-        plot = flexibleString(container, forKey: .plot)
-        duration = flexibleString(container, forKey: .duration)
+        let info = try? container.nestedContainer(keyedBy: InfoKeys.self, forKey: .info)
+        plot = flexibleString(container, forKey: .plot) ?? info.flatMap { flexibleString($0, forKey: .plot) }
+        duration = flexibleString(container, forKey: .duration) ?? info.flatMap { flexibleString($0, forKey: .duration) }
+        artworkURL = validMediaURL(flexibleString(container, forKey: .movieImage)
+            ?? flexibleString(container, forKey: .cover)
+            ?? info.flatMap { flexibleString($0, forKey: .movieImage) ?? flexibleString($0, forKey: .cover) })
     }
 }
 
@@ -81,6 +91,10 @@ struct SeriesDetails: Hashable, Sendable {
     let plot: String?
     let posterURL: URL?
     let seasons: [SeriesSeason]
+    var backdropURL: URL? = nil
+    var genre: String? = nil
+    var releaseDate: String? = nil
+    var rating: String? = nil
 }
 
 enum XtreamSeriesInfoParser {
@@ -124,11 +138,16 @@ enum XtreamSeriesInfoParser {
             return SeriesSeason(number: number, name: name, episodes: episodes)
         }
 
+        let backdrops = info["backdrop_path"] as? [String]
         return SeriesDetails(
             name: stringValue(info["name"] ?? info["title"]),
             plot: stringValue(info["plot"] ?? info["description"]),
             posterURL: validMediaURL(stringValue(info["cover"] ?? info["movie_image"])),
-            seasons: seasons
+            seasons: seasons,
+            backdropURL: validMediaURL(backdrops?.first ?? stringValue(info["backdrop_path"])),
+            genre: stringValue(info["genre"]),
+            releaseDate: stringValue(info["releaseDate"] ?? info["release_date"] ?? info["releasedate"]),
+            rating: stringValue(info["rating"])
         )
     }
 

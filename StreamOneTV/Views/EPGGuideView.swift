@@ -12,7 +12,7 @@ struct EPGGuideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("TV Guide").font(.title.weight(.bold))
+            StreamSectionHeading(title: "TV Guide", subtitle: "Now and next")
             categoryStrip
             HStack(alignment: .top, spacing: 28) {
                 channelList.frame(width: 520)
@@ -22,7 +22,6 @@ struct EPGGuideView: View {
         .padding(.horizontal, 58)
         .padding(.vertical, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.gradient)
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadSavedLocalData()
@@ -49,7 +48,8 @@ struct EPGGuideView: View {
                 queueItemAtIndex: { viewModel.playbackQueueItem(at: $0) },
                 onQueueItemChanged: { item in
                     viewModel.selectPlayingChannel(id: item.id)
-                }
+                }, artwork: request.channel.logoURL,
+                currentProgramme: { viewModel.currentProgramme?.title }
             ) { playbackRequest = nil }
         }
     }
@@ -64,7 +64,7 @@ struct EPGGuideView: View {
                         .accessibilityIdentifier("guide-category-\(category.id)")
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(StreamFocusStyle(compact: true))
         }
     }
 
@@ -77,7 +77,9 @@ struct EPGGuideView: View {
                             viewModel.selectChannel(channel)
                             focusedChannelID = channel.id
                         } label: {
-                            HStack {
+                            HStack(spacing: 12) {
+                                ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData)
+                                    .frame(width: 55, height: 38)
                                 Text(channel.name).lineLimit(2).multilineTextAlignment(.leading)
                                 Spacer(minLength: 8)
                                 if viewModel.selectedChannel?.id == channel.id {
@@ -88,23 +90,30 @@ struct EPGGuideView: View {
                             .padding(.horizontal, 14)
                             .background(Color.white.opacity(viewModel.selectedChannel?.id == channel.id ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 12))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StreamFocusStyle(compact: true))
                         .focused($focusedChannelID, equals: channel.id)
                         .accessibilityIdentifier("guide-channel-\(channel.id)")
                     }
+                    if viewModel.page.number + 1 < viewModel.page.pageCount {
+                        ProgressView().onAppear { viewModel.loadMore() }
+                    }
                 }
             }
-            .id(viewModel.page.number)
-            LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
         }
         .accessibilityIdentifier("guideChannelList")
     }
 
     private var programmeDetails: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(viewModel.selectedChannel?.name ?? "Choose a channel")
-                .font(.title2.weight(.semibold))
-                .accessibilityIdentifier("guideSelectedChannel")
+            HStack(spacing: 16) {
+                if let channel = viewModel.selectedChannel {
+                    ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData)
+                        .frame(width: 76, height: 50)
+                }
+                Text(viewModel.selectedChannel?.name ?? "Choose a channel")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityIdentifier("guideSelectedChannel")
+            }
             if viewModel.isLoadingProgrammes {
                 ProgressView("Loading programme information…")
             } else if viewModel.currentProgramme == nil && viewModel.nextProgramme == nil {
@@ -131,21 +140,26 @@ struct EPGGuideView: View {
                 } label: {
                     Label("Play Channel", systemImage: "play.fill")
                 }
+                .buttonStyle(StreamFocusStyle())
                 .accessibilityIdentifier("guidePlayChannelButton")
             }
         }
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 470, alignment: .topLeading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func programmeCard(label: String, programme: EPGProgram) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).font(.caption.weight(.bold)).foregroundStyle(.cyan)
+            Text(label).font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
             Text(programme.title).font(.title3.weight(.semibold)).lineLimit(2)
             if let start = programme.startDate, let end = programme.endDate {
                 Text("\(start.formatted(date: .omitted, time: .shortened)) – \(end.formatted(date: .omitted, time: .shortened))")
                     .font(.caption).foregroundStyle(.secondary)
+                if label == "NOW", end > start {
+                    ProgressView(value: min(1, max(0, Date().timeIntervalSince(start) / end.timeIntervalSince(start))))
+                        .tint(StreamDesign.accent)
+                }
             }
             if let summary = programme.summary, !summary.isEmpty {
                 Text(summary).font(.callout).foregroundStyle(.secondary).lineLimit(3)

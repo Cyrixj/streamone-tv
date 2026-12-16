@@ -12,7 +12,7 @@ struct GlobalSearchView: View {
         _viewModel = StateObject(wrappedValue: GlobalSearchViewModel(service: service))
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 220), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: 180), spacing: 18)]
 
     var body: some View {
         VStack(spacing: 14) {
@@ -22,12 +22,11 @@ struct GlobalSearchView: View {
                 recentSearches
             }
             resultsArea
-            detailPanel.frame(height: 150)
+            detailPanel
         }
         .padding(.horizontal, 58)
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.gradient)
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadRecentSearches()
@@ -47,6 +46,12 @@ struct GlobalSearchView: View {
                 Task { await viewModel.load() }
             }
         }
+        #if STREAMONE_UI_TESTING
+        .onAppear {
+            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1",
+               viewModel.searchText.isEmpty { viewModel.searchText = "Fixture" }
+        }
+        #endif
         .alert("Playback unavailable", isPresented: $showingPlaybackError) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -70,11 +75,18 @@ struct GlobalSearchView: View {
                 progressKind: request.progressKind,
                 resumeEnabled: request.resumeEnabled,
                 queueCount: request.queueCount,
-                queueItemLabel: "Episode",
+                queueItemLabel: request.progressKind == "live" ? "Channel" : "Episode",
                 initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { index in
-                    viewModel.playbackQueueItem(at: index, for: request.result)
-                }
+                    if request.progressKind == "live", request.liveQueue.indices.contains(index) {
+                        return viewModel.liveQueueItem(id: request.liveQueue[index])
+                    }
+                    return viewModel.playbackQueueItem(at: index, for: request.result)
+                },
+                onQueueItemChanged: { item in
+                    if request.progressKind == "live" { viewModel.selectLiveResult(id: item.id) }
+                },
+                artwork: request.result.posterURL
             ) { playbackRequest = nil }
         }
     }
@@ -100,7 +112,7 @@ struct GlobalSearchView: View {
             ForEach(GlobalSearchFilter.allCases, id: \.self) { filter in
                 Button(filter.rawValue) { viewModel.selectedFilter = filter }
                     .buttonStyle(.bordered)
-                    .tint(viewModel.selectedFilter == filter ? Color.blue : Color.gray.opacity(0.5))
+                    .tint(viewModel.selectedFilter == filter ? StreamDesign.accent : Color.gray.opacity(0.5))
                     .accessibilityIdentifier("globalSearchFilter-\(filter.rawValue)")
             }
             Spacer()
@@ -149,77 +161,82 @@ struct GlobalSearchView: View {
             VStack {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(viewModel.visibleResults) { result in
-                            SearchResultCard(result: result, isSelected: viewModel.selectedResult?.id == result.id) {
-                                viewModel.select(result)
+                        ForEach(GlobalSearchKind.allCases, id: \.self) { kind in
+                            let results = viewModel.visibleResults.filter { $0.kind == kind }
+                            if !results.isEmpty {
+                                Section {
+                                    ForEach(results) { result in
+                                        SearchResultCard(result: result, isSelected: viewModel.selectedResult?.id == result.id) {
+                                            viewModel.select(result)
+                                        }
+                                        .accessibilityIdentifier("searchResult-\(result.id)")
+                                    }
+                                } header: {
+                                    Text(kind.rawValue).font(.headline.weight(.semibold))
+                                        .foregroundStyle(StreamDesign.accent)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
-                            .accessibilityIdentifier("searchResult-\(result.id)")
+                        }
+                        if viewModel.page.number + 1 < viewModel.page.pageCount {
+                            ProgressView().onAppear { viewModel.loadMore() }
                         }
                     }
                     .padding(8)
                 }
-                .id(viewModel.page.number)
-                LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
             }
             .accessibilityIdentifier("globalSearchResults")
         }
     }
 
     private var detailPanel: some View {
-        HStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                if let result = viewModel.selectedResult {
-                    Text(result.kind.rawValue.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.cyan)
-                    Text(result.title).font(.headline.weight(.semibold)).lineLimit(1)
-                    Text(viewModel.selectedMovieDetails?.plot ?? viewModel.selectedSeriesDetails?.plot ?? result.synopsis ?? "Provider details are unavailable.")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    if let metadata = viewModel.selectedMovieDetails.map({ [$0.runtimeDisplay, $0.releaseDate, $0.genre, $0.rating.map { "★ \($0)" }, $0.director, $0.cast].compactMap { $0 }.joined(separator: " · ") }) ?? result.metadata, !metadata.isEmpty {
-                        Text(metadata).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 18) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let result = viewModel.selectedResult {
+                        Text(result.kind.rawValue).font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
+                        Text(result.title).font(.headline.weight(.semibold)).lineLimit(1)
+                        Text(viewModel.selectedMovieDetails?.plot ?? viewModel.selectedSeriesDetails?.plot ?? result.synopsis ?? "Provider details are unavailable.")
+                            .font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(2)
+                    } else {
+                        Text("Select a result to see details.").font(.callout).foregroundStyle(StreamDesign.muted)
                     }
-                } else {
-                    Text("Select a result to see details.").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let result = viewModel.selectedResult {
+                    if result.kind != .series {
+                        Button(result.kind == .movies ? "Play Movie" : "Play Channel") { play(result) }
+                            .buttonStyle(StreamFocusStyle())
+                            .accessibilityIdentifier("globalSearchPlayButton")
+                    } else if viewModel.isLoadingDetails {
+                        ProgressView().accessibilityLabel("Loading series episodes")
+                    }
                 }
             }
-            Spacer()
-            if let result = viewModel.selectedResult {
-                if result.kind != .series {
-                    Button(result.kind == .movies ? "Play Movie" : "Play Channel") { play(result) }
-                        .accessibilityIdentifier("globalSearchPlayButton")
-                } else if viewModel.isLoadingDetails {
-                    ProgressView().accessibilityLabel("Loading series episodes")
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(alignment: .bottom) {
             if let details = viewModel.selectedSeriesDetails {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
+                    LazyHStack(spacing: 10) {
                         ForEach(details.seasons) { season in
                             ForEach(season.episodes) { episode in
                                 Button {
                                     if let result = viewModel.selectedResult { play(result, episode: episode) }
                                 } label: {
                                     HStack(spacing: 5) {
-                                        if viewModel.watchedEpisodeIDs.contains(episode.id) {
-                                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                        }
+                                        if viewModel.watchedEpisodeIDs.contains(episode.id) { Image(systemName: "checkmark.circle.fill") }
                                         Text("S\(season.number) E\(episode.episodeNumber ?? episode.id) · \(episode.title)").lineLimit(1)
                                     }
                                 }
+                                .buttonStyle(StreamFocusStyle(compact: true))
                                 .accessibilityIdentifier("globalSearchEpisode-\(episode.id)")
                             }
                         }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 8)
+                    }.padding(6)
                 }
-                .frame(height: 48)
             }
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func play(_ result: GlobalSearchResult, episode: SeriesEpisode? = nil) {
@@ -234,13 +251,15 @@ struct GlobalSearchView: View {
             let progressKind: String
             let queueIndex: Int
             let queueCount: Int
+            var liveQueue: [String] = []
             switch result.kind {
             case .liveTV:
                 progressID = "live:\(result.providerID)"
                 parentID = nil
                 progressKind = "live"
-                queueIndex = 0
-                queueCount = 0
+                liveQueue = viewModel.liveQueueIDs()
+                queueIndex = liveQueue.firstIndex(of: result.id) ?? 0
+                queueCount = liveQueue.count
             case .movies:
                 progressID = "movies:\(result.providerID)"
                 parentID = nil
@@ -265,7 +284,8 @@ struct GlobalSearchView: View {
                 resumeEnabled: result.kind != .liveTV,
                 queueIndex: queueIndex,
                 queueCount: queueCount,
-                result: result
+                result: result,
+                liveQueue: liveQueue
             )
         } catch {
             playbackErrorMessage = "This provider did not include a playable stream for this selection."
@@ -286,6 +306,7 @@ private struct SearchPlaybackRequest: Identifiable {
     let queueIndex: Int
     let queueCount: Int
     let result: GlobalSearchResult
+    let liveQueue: [String]
 }
 
 private struct SearchResultCard: View {
@@ -297,9 +318,10 @@ private struct SearchResultCard: View {
     var body: some View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 8) {
-                ChannelLogoImage(url: result.posterURL)
+                ChannelLogoImage(url: result.posterURL, fill: result.kind != .liveTV)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 150)
+                    .frame(height: result.kind == .liveTV ? 95 : 230)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                     .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 Text(result.kind.rawValue.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.cyan)
                 Text(result.title).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)

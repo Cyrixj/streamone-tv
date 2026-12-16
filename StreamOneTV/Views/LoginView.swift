@@ -36,7 +36,7 @@ struct LoginView: View {
                     .focused($focusedField, equals: .remember)
                     .accessibilityIdentifier("rememberLoginToggle")
 
-                if viewModel.usesInsecureHTTP {
+                if viewModel.requiresHTTPConfirmation {
                     Label("This server uses unencrypted HTTP. Your username and password can be seen by others on the network.", systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
                         .foregroundStyle(.orange)
@@ -107,7 +107,7 @@ struct LoginView: View {
     }
 
     private func connect() {
-        if viewModel.usesInsecureHTTP {
+        if viewModel.requiresHTTPConfirmation {
             showingHTTPConfirmation = true
         } else {
             Task { await viewModel.connect() }

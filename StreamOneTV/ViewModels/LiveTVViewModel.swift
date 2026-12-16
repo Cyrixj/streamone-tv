@@ -136,6 +136,18 @@ final class LiveTVViewModel: ObservableObject {
         selectChannel(visibleChannels.first)
     }
 
+    func loadMore() {
+        guard page.move(to: page.number + 1) else { return }
+        visibleChannels.append(contentsOf: page.currentPositions.compactMap { channelIndex.channel(at: $0) })
+    }
+
+    func revealChannel(id: String) {
+        if !page.positions.contains(where: { channelIndex.channel(at: $0)?.id == id }) {
+            selectAll()
+        }
+        selectPlayingChannel(id: id)
+    }
+
     func selectChannel(_ channel: LiveChannel?) {
         guard let channel else {
             selectedChannel = nil
@@ -149,7 +161,6 @@ final class LiveTVViewModel: ObservableObject {
         programmeTask?.cancel()
         selectedChannelProgrammes = []
         isLoadingProgrammes = false
-        guard !playbackActive else { return }
         if let cached = programmeCache[channel.id], cached.0 > Date() {
             selectedChannelProgrammes = cached.1
             return
@@ -157,7 +168,7 @@ final class LiveTVViewModel: ObservableObject {
         isLoadingProgrammes = true
         programmeTask = Task { [weak self] in
             guard let self else { return }
-            guard await self.service.allowsPlaylistEPG(for: channel) else {
+                guard await self.service.allowsPlaylistEPG(for: channel) else {
                 self.isLoadingProgrammes = false
                 return
             }
@@ -190,8 +201,6 @@ final class LiveTVViewModel: ObservableObject {
 
     func beginPlayback() {
         playbackActive = true
-        programmeTask?.cancel()
-        isLoadingProgrammes = false
     }
 
     func endPlayback() {
@@ -203,6 +212,11 @@ final class LiveTVViewModel: ObservableObject {
             return
         }
         if let channel = selectedChannel {
+            if let position = channelIndex.position(forID: channel.id),
+               !visibleChannels.contains(where: { $0.id == channel.id }) {
+                page.reveal(position: position)
+                visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+            }
             selectedChannel = nil
             selectChannel(channel)
         }
@@ -222,13 +236,15 @@ final class LiveTVViewModel: ObservableObject {
               let source = try? service.livePlaybackSource(for: channel) else { return nil }
         return PlaybackQueueItem(id: channel.id, title: channel.name, source: source,
                                  progressID: "live:\(channel.id)", parentID: nil,
-                                 kind: "live", resumeEnabled: false)
+                                 kind: "live", resumeEnabled: false, artwork: channel.logoURL)
     }
 
     func selectPlayingChannel(id: String) {
         guard let position = channelIndex.position(forID: id), let channel = channelIndex.channel(at: position) else { return }
-        page.reveal(position: position)
-        visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+        if !playbackActive, !visibleChannels.contains(where: { $0.id == id }) {
+            page.reveal(position: position)
+            visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+        }
         selectChannel(channel)
     }
 
