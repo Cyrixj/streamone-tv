@@ -20,8 +20,8 @@ struct HomeView: View {
     }
 
     private func configureUITestSession() {
-        #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("--ui-testing-authenticated"), session.service == nil else { return }
+        #if STREAMONE_UI_TESTING
+        guard ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1", session.service == nil else { return }
         session.beginSession(
             service: UITestXtreamService(),
             account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
@@ -30,7 +30,7 @@ struct HomeView: View {
     }
 }
 
-#if DEBUG
+#if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
     func authenticate() async throws -> XtreamAccount {
         XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)

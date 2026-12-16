@@ -13,7 +13,7 @@ final class StreamOneTVUITests: XCTestCase {
 
     func testLiveTVCategoryNavigationWithSiriRemote() {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing-authenticated"]
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launch()
 
         XCTAssertTrue(app.staticTexts["Live TV"].waitForExistence(timeout: 10))
