@@ -1,102 +1,99 @@
 import Foundation
 
-/// A value-type index over a provider's channel list. It is built once after decoding,
-/// so category changes and focus-driven SwiftUI updates do not repeatedly scan all rows.
+/// Stores category positions once and keeps display pages small. Search runs off the main actor.
 struct LiveChannelIndex: Sendable {
     private let channels: [LiveChannel]
     private let allPositions: [Int]
     private let positionsByCategory: [String: [Int]]
     private let positionByID: [String: Int]
     private let normalizedNames: [String]
-    private let positionsByGram: [String: [Int]]
 
     init(channels: [LiveChannel]) {
         self.channels = channels
-        allPositions = Array(channels.indices)
-
-        var categoryPositions: [String: [Int]] = [:]
-        var idPositions: [String: Int] = [:]
+        var all: [Int] = []
+        var categories: [String: [Int]] = [:]
+        var ids: [String: Int] = [:]
         var names: [String] = []
-        var gramPositions: [String: [Int]] = [:]
-        categoryPositions.reserveCapacity(128)
-        idPositions.reserveCapacity(channels.count)
+        all.reserveCapacity(channels.count)
+        ids.reserveCapacity(channels.count)
         names.reserveCapacity(channels.count)
-
         for (position, channel) in channels.enumerated() {
-            if let categoryID = channel.categoryID {
-                categoryPositions[categoryID, default: []].append(position)
-            }
-            idPositions[channel.id] = position
-
-            let name = Self.normalize(channel.name)
-            names.append(name)
-            var seenGrams = Set<String>()
-            let characters = Array(name)
-            guard characters.count >= 3 else { continue }
-            for start in 0...(characters.count - 3) {
-                let gram = String(characters[start..<(start + 3)])
-                if seenGrams.insert(gram).inserted {
-                    gramPositions[gram, default: []].append(position)
-                }
+            names.append(Self.normalize(channel.name))
+            guard ids[channel.id] == nil else { continue }
+            ids[channel.id] = position
+            all.append(position)
+            if let category = channel.categoryID {
+                categories[category, default: []].append(position)
             }
         }
-
-        positionsByCategory = categoryPositions
-        positionByID = idPositions
+        allPositions = all
+        positionsByCategory = categories
+        positionByID = ids
         normalizedNames = names
-        positionsByGram = gramPositions
     }
 
-    var count: Int { channels.count }
+    var count: Int { allPositions.count }
+
+    func channel(at position: Int) -> LiveChannel? {
+        channels.indices.contains(position) ? channels[position] : nil
+    }
+
+    func position(forID id: String) -> Int? { positionByID[id] }
+
+    func matchingPositions(categoryID: String?, favoriteIDs: Set<String>?, query: String = "") -> [Int] {
+        let category = categoryID.map { positionsByCategory[$0] ?? [] } ?? allPositions
+        let favorites = favoriteIDs.map { $0.compactMap { positionByID[$0] }.sorted() }
+        let candidates = favorites.map { $0.count < category.count ? $0 : category } ?? category
+        let needle = Self.normalize(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        if favoriteIDs == nil && needle.isEmpty { return category }
+
+        var matches: [Int] = []
+        for (offset, position) in candidates.enumerated() {
+            if offset.isMultiple(of: 1024), Task.isCancelled { return [] }
+            let channel = channels[position]
+            if let categoryID, channel.categoryID != categoryID { continue }
+            if let favoriteIDs, !favoriteIDs.contains(channel.id) { continue }
+            if !needle.isEmpty, !normalizedNames[position].contains(needle) { continue }
+            matches.append(position)
+        }
+        return matches
+    }
 
     func matching(categoryID: String?, favoriteIDs: Set<String>?, query: String = "") -> [LiveChannel] {
-        let normalizedQuery = Self.normalize(query).trimmingCharacters(in: .whitespacesAndNewlines)
-        let categoryPositions = categoryID.map { positionsByCategory[$0] ?? [] } ?? allPositions
-
-        var favoritePositions: [Int]?
-        if let favoriteIDs {
-            favoritePositions = favoriteIDs.compactMap { positionByID[$0] }.sorted()
-        }
-
-        let queryPositions = normalizedQuery.isEmpty ? nil : positions(matching: normalizedQuery)
-        let candidates = [categoryPositions, favoritePositions, queryPositions]
-            .compactMap { $0 }
-            .min(by: { $0.count < $1.count }) ?? categoryPositions
-
-        return candidates.compactMap { position in
-            guard position < channels.count else { return nil }
-            if let categoryID, channels[position].categoryID != categoryID { return nil }
-            if let favoriteIDs, !favoriteIDs.contains(channels[position].id) { return nil }
-            if !normalizedQuery.isEmpty, !normalizedNames[position].contains(normalizedQuery) { return nil }
-            return channels[position]
-        }
-    }
-
-    private func positions(matching query: String) -> [Int] {
-        let characters = Array(query)
-        guard characters.count >= 3 else {
-            // Short queries are uncommon after the view-model debounce. They use a
-            // bounded scan rather than maintaining a much larger one- and two-gram index.
-            return Array(channels.indices)
-        }
-
-        var queryGrams = Set<String>()
-        for start in 0...(characters.count - 3) {
-            queryGrams.insert(String(characters[start..<(start + 3)]))
-        }
-        let lists = queryGrams.compactMap { positionsByGram[$0] }.sorted { $0.count < $1.count }
-        guard let first = lists.first else { return [] }
-        guard lists.count > 1 else { return first }
-
-        var intersection = Set(first)
-        for list in lists.dropFirst() {
-            intersection.formIntersection(list)
-            if intersection.isEmpty { return [] }
-        }
-        return intersection.sorted()
+        matchingPositions(categoryID: categoryID, favoriteIDs: favoriteIDs, query: query).compactMap(channel(at:))
     }
 
     private static func normalize(_ value: String) -> String {
         value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+}
+
+struct LibraryPage: Sendable {
+    static let size = 150
+    private(set) var positions: [Int] = []
+    private(set) var number = 0
+
+    var totalCount: Int { positions.count }
+    var pageCount: Int { max(1, (totalCount + Self.size - 1) / Self.size) }
+    var currentPositions: ArraySlice<Int> {
+        let start = min(number * Self.size, totalCount)
+        return positions[start..<min(start + Self.size, totalCount)]
+    }
+
+    mutating func reset(_ positions: [Int]) {
+        self.positions = positions
+        number = 0
+    }
+
+    @discardableResult
+    mutating func move(to number: Int) -> Bool {
+        guard (0..<pageCount).contains(number), self.number != number else { return false }
+        self.number = number
+        return true
+    }
+
+    mutating func reveal(position: Int) {
+        guard let offset = positions.firstIndex(of: position) else { return }
+        number = offset / Self.size
     }
 }

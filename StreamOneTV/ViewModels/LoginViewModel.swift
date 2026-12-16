@@ -78,7 +78,7 @@ final class LoginViewModel: ObservableObject {
                     return
                 }
             }
-            onAuthenticated(service, account)
+            onAuthenticated(service.configured(for: account), account)
         } catch let error as XtreamAPIError {
             errorMessage = error.localizedDescription
         } catch is CredentialStoreError {

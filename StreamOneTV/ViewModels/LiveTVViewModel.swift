@@ -4,16 +4,16 @@ import Combine
 @MainActor
 final class LiveTVViewModel: ObservableObject {
     @Published private(set) var categories: [LiveCategory] = []
-    @Published private(set) var channels: [LiveChannel] = []
     @Published private(set) var visibleChannels: [LiveChannel] = []
+    @Published private(set) var page = LibraryPage()
     @Published private(set) var selectedChannel: LiveChannel?
     @Published private(set) var selectedChannelProgrammes: [EPGProgram] = []
     @Published private(set) var recentlyWatchedChannelIDs: [String] = []
     @Published private(set) var isLoadingProgrammes = false
     @Published private(set) var favoriteIDs: Set<String>
-    @Published var selectedCategoryID: String?
-    @Published var showingFavorites = false
-    @Published var showingRecentlyWatched = false
+    @Published private(set) var selectedCategoryID: String?
+    @Published private(set) var showingFavorites = false
+    @Published private(set) var showingRecentlyWatched = false
     @Published var searchText = "" {
         didSet { scheduleSearchUpdate() }
     }
@@ -27,9 +27,10 @@ final class LiveTVViewModel: ObservableObject {
     private var channelIndex = LiveChannelIndex(channels: [])
     private var searchTask: Task<Void, Never>?
     private var programmeTask: Task<Void, Never>?
-    private var programmeCache: [String: [EPGProgram]] = [:]
+    private var programmeCache: [String: (Date, [EPGProgram])] = [:]
     private var programmeCacheOrder: [String] = []
     private var hasLoaded = false
+    private var playbackActive = false
 
     init(service: any XtreamServicing) {
         self.service = service
@@ -46,25 +47,22 @@ final class LiveTVViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-
         do {
             categories = try await service.fetchLiveCategories()
             if let selectedCategoryID, !categories.contains(where: { $0.id == selectedCategoryID }) {
                 self.selectedCategoryID = nil
                 UserDefaults.standard.removeObject(forKey: lastCategoryKey)
             }
-            let loadedChannels = try await service.fetchLiveStreams(categoryID: nil)
-            channelIndex = await Task.detached(priority: .userInitiated) {
-                LiveChannelIndex(channels: loadedChannels)
-            }.value
-            channels = loadedChannels
-            updateVisibleChannels()
+            let channels = try await service.fetchLiveStreams(categoryID: nil)
+            let work = Task.detached(priority: .userInitiated) { LiveChannelIndex(channels: channels) }
+            channelIndex = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard !Task.isCancelled else { return }
             hasLoaded = true
-            if selectedChannel == nil { selectChannel(visibleChannels.first ?? channels.first) }
-        } catch let error as XtreamAPIError {
-            errorMessage = error.localizedDescription
+            updateVisibleChannels(selectFirst: true)
         } catch is CancellationError {
             return
+        } catch let error as XtreamAPIError {
+            errorMessage = error.localizedDescription
         } catch {
             errorMessage = XtreamAPIError.connectionFailed.localizedDescription
         }
@@ -74,16 +72,15 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = nil
         showingFavorites = false
         showingRecentlyWatched = false
-        updateVisibleChannels()
-        selectChannel(visibleChannels.first)
+        UserDefaults.standard.removeObject(forKey: lastCategoryKey)
+        updateVisibleChannels(selectFirst: true)
     }
 
     func selectFavorites() {
         selectedCategoryID = nil
         showingFavorites = true
         showingRecentlyWatched = false
-        updateVisibleChannels()
-        selectChannel(visibleChannels.first)
+        updateVisibleChannels(selectFirst: true)
     }
 
     func selectCategory(_ category: LiveCategory) {
@@ -91,15 +88,19 @@ final class LiveTVViewModel: ObservableObject {
         showingFavorites = false
         showingRecentlyWatched = false
         UserDefaults.standard.set(category.id, forKey: lastCategoryKey)
-        updateVisibleChannels()
-        selectChannel(visibleChannels.first)
+        updateVisibleChannels(selectFirst: true)
     }
 
     func selectRecentlyWatched() {
         selectedCategoryID = nil
         showingFavorites = false
         showingRecentlyWatched = true
-        updateVisibleChannels()
+        updateVisibleChannels(selectFirst: true)
+    }
+
+    func movePage(to number: Int) {
+        guard page.move(to: number) else { return }
+        visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
         selectChannel(visibleChannels.first)
     }
 
@@ -108,102 +109,114 @@ final class LiveTVViewModel: ObservableObject {
             selectedChannel = nil
             selectedChannelProgrammes = []
             programmeTask?.cancel()
+            isLoadingProgrammes = false
             return
         }
         guard selectedChannel?.id != channel.id else { return }
         selectedChannel = channel
         programmeTask?.cancel()
-        programmeTask = nil
-        if let cached = programmeCache[channel.id] {
-            selectedChannelProgrammes = cached
+        selectedChannelProgrammes = []
+        isLoadingProgrammes = false
+        guard !playbackActive else { return }
+        if let cached = programmeCache[channel.id], cached.0 > Date() {
+            selectedChannelProgrammes = cached.1
             return
         }
-        selectedChannelProgrammes = []
+        isLoadingProgrammes = true
         programmeTask = Task { [weak self] in
             guard let self else { return }
-            self.isLoadingProgrammes = true
-            defer { self.isLoadingProgrammes = false }
             do {
-                let programmes = try await self.service.fetchShortEPG(streamID: channel.id, limit: 2)
+                let programmes = try await self.service.fetchShortEPG(streamID: channel.id, limit: 4)
                 guard !Task.isCancelled, self.selectedChannel?.id == channel.id else { return }
-                self.selectedChannelProgrammes = programmes
-                self.programmeCache[channel.id] = programmes
-                self.programmeCacheOrder.removeAll(where: { $0 == channel.id })
+                let matching = programmes.filter { $0.streamID == nil || $0.streamID == channel.id }
+                self.selectedChannelProgrammes = matching
+                self.programmeCache[channel.id] = (Date().addingTimeInterval(60), matching)
+                self.programmeCacheOrder.removeAll { $0 == channel.id }
                 self.programmeCacheOrder.append(channel.id)
                 if self.programmeCacheOrder.count > 20 {
-                    let expired = self.programmeCacheOrder.removeFirst()
-                    self.programmeCache[expired] = nil
+                    self.programmeCache[self.programmeCacheOrder.removeFirst()] = nil
                 }
-            } catch is CancellationError {
-                return
             } catch {
-                self.selectedChannelProgrammes = []
+                // Keep browsing and playback available when the guide fails.
+            }
+            if !Task.isCancelled, self.selectedChannel?.id == channel.id {
+                self.isLoadingProgrammes = false
             }
         }
     }
 
-    func playbackURL(for channel: LiveChannel) throws -> URL? {
-        try service.liveStreamURL(for: channel)
+    func playbackSource(for channel: LiveChannel) throws -> PlaybackSource? {
+        try service.livePlaybackSource(for: channel)
+    }
+
+    func beginPlayback() {
+        playbackActive = true
+        programmeTask?.cancel()
+        isLoadingProgrammes = false
+    }
+
+    func endPlayback() {
+        playbackActive = false
+        if let channel = selectedChannel {
+            selectedChannel = nil
+            selectChannel(channel)
+        }
+        refreshRecentlyWatched()
+    }
+
+    var playbackQueueCount: Int { page.totalCount }
+
+    func playbackQueueIndex(for channel: LiveChannel) -> Int {
+        guard let position = channelIndex.position(forID: channel.id) else { return 0 }
+        return page.currentPositions.firstIndex(of: position) ?? page.positions.firstIndex(of: position) ?? 0
     }
 
     func playbackQueueItem(at index: Int) -> PlaybackQueueItem? {
-        guard visibleChannels.indices.contains(index) else { return nil }
-        let channel = visibleChannels[index]
-        guard let url = try? service.liveStreamURL(for: channel) else { return nil }
-        return PlaybackQueueItem(
-            id: channel.id,
-            title: channel.name,
-            url: url,
-            progressID: "live:\(channel.id)",
-            parentID: nil,
-            kind: "live",
-            resumeEnabled: false
-        )
+        guard page.positions.indices.contains(index),
+              let channel = channelIndex.channel(at: page.positions[index]),
+              let source = try? service.livePlaybackSource(for: channel) else { return nil }
+        return PlaybackQueueItem(id: channel.id, title: channel.name, source: source,
+                                 progressID: "live:\(channel.id)", parentID: nil,
+                                 kind: "live", resumeEnabled: false)
+    }
+
+    func selectPlayingChannel(id: String) {
+        guard let position = channelIndex.position(forID: id), let channel = channelIndex.channel(at: position) else { return }
+        page.reveal(position: position)
+        visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+        selectChannel(channel)
     }
 
     func toggleFavorite(_ channel: LiveChannel) {
-        if favoriteIDs.contains(channel.id) {
-            favoriteIDs.remove(channel.id)
-        } else {
-            favoriteIDs.insert(channel.id)
-        }
+        if favoriteIDs.contains(channel.id) { favoriteIDs.remove(channel.id) }
+        else { favoriteIDs.insert(channel.id) }
         favoritesStore.save(favoriteIDs)
-        updateVisibleChannels()
-        if showingFavorites, selectedChannel?.id == channel.id, !favoriteIDs.contains(channel.id) {
-            selectedChannel = visibleChannels.first
-        }
+        updateVisibleChannels(selectFirst: showingFavorites)
     }
 
-    func isFavorite(_ channel: LiveChannel) -> Bool {
-        favoriteIDs.contains(channel.id)
-    }
+    func isFavorite(_ channel: LiveChannel) -> Bool { favoriteIDs.contains(channel.id) }
 
     var currentProgramme: EPGProgram? {
         let now = Date()
-        let ordered = selectedChannelProgrammes.sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-        return ordered.first(where: { programme in
-            guard let start = programme.startDate, let end = programme.endDate else { return false }
-            return start <= now && now < end
-        }) ?? ordered.first
+        return selectedChannelProgrammes
+            .filter { program in
+                guard let start = program.startDate, let end = program.endDate else { return false }
+                return start <= now && now < end
+            }
+            .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
     }
 
     var nextProgramme: EPGProgram? {
-        let now = Date()
-        let ordered = selectedChannelProgrammes.sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-        if let current = ordered.first(where: { programme in
-            guard let start = programme.startDate, let end = programme.endDate else { return false }
-            return start <= now && now < end
-        }) {
-            return ordered.first(where: { $0.id != current.id && ($0.startDate ?? .distantPast) >= (current.endDate ?? now) })
-        }
-        return ordered.dropFirst().first
+        let boundary = currentProgramme?.endDate ?? Date()
+        return selectedChannelProgrammes
+            .filter { ($0.startDate ?? .distantPast) >= boundary }
+            .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
     }
 
     func clearSavedFavorites() {
         favoritesStore.delete()
         favoriteIDs.removeAll()
-        updateVisibleChannels()
-        if showingFavorites { selectChannel(visibleChannels.first) }
+        updateVisibleChannels(selectFirst: showingFavorites)
     }
 
     func clearSavedLocalData() {
@@ -218,11 +231,7 @@ final class LiveTVViewModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "StreamOneTV.recentSearches.v1.\(accountScope)")
         favoriteIDs.removeAll()
         recentlyWatchedChannelIDs.removeAll()
-        selectedCategoryID = nil
-        showingFavorites = false
-        showingRecentlyWatched = false
-        updateVisibleChannels()
-        selectChannel(visibleChannels.first)
+        selectAll()
         NotificationCenter.default.post(name: .streamOneAccountDataCleared, object: accountScope)
     }
 
@@ -232,50 +241,61 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = UserDefaults.standard.string(forKey: lastCategoryKey)
         showingFavorites = false
         showingRecentlyWatched = false
-        updateVisibleChannels()
+        updateVisibleChannels(selectFirst: true)
     }
 
     func refreshRecentlyWatched() {
         recentlyWatchedChannelIDs = PlaybackProgressStore(accountScope: accountScope).records()
-            .filter { $0.kind == "live" }
-            .compactMap { record in
-                guard record.mediaID.hasPrefix("live:") else { return nil }
-                return String(record.mediaID.dropFirst("live:".count))
-            }
-        if showingRecentlyWatched {
-            let selectedID = selectedChannel?.id
-            updateVisibleChannels()
-            if let selectedID, visibleChannels.contains(where: { $0.id == selectedID }) {
-                return
-            }
-            selectChannel(visibleChannels.first)
-        }
+            .filter { $0.kind == "live" && $0.mediaID.hasPrefix("live:") }
+            .map { String($0.mediaID.dropFirst("live:".count)) }
+        if showingRecentlyWatched { updateVisibleChannels(selectFirst: true) }
     }
 
     private func scheduleSearchUpdate() {
         searchTask?.cancel()
         searchTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            self?.updateVisibleChannels()
-            if let self, let selected = self.selectedChannel,
-               !self.visibleChannels.contains(where: { $0.id == selected.id }) {
-                self.selectChannel(self.visibleChannels.first)
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.searchTask = nil
+            self.updateVisibleChannels(selectFirst: true)
+        }
+    }
+
+    private func updateVisibleChannels(selectFirst: Bool) {
+        searchTask?.cancel()
+        let index = channelIndex
+        let category = selectedCategoryID
+        let favorites = showingFavorites ? favoriteIDs : nil
+        let recent = showingRecentlyWatched ? recentlyWatchedChannelIDs : nil
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            applyPositions(Self.positions(index: index, category: category, favorites: favorites, recent: recent, query: query), selectFirst: selectFirst)
+        } else {
+            searchTask = Task { [weak self] in
+                let work = Task.detached(priority: .userInitiated) {
+                    Self.positions(index: index, category: category, favorites: favorites, recent: recent, query: query)
+                }
+                let result = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+                guard let self, !Task.isCancelled else { return }
+                self.applyPositions(result, selectFirst: selectFirst)
             }
         }
     }
 
-    private func updateVisibleChannels() {
-        if showingRecentlyWatched {
-            let order = Dictionary(uniqueKeysWithValues: recentlyWatchedChannelIDs.enumerated().map { ($0.element, $0.offset) })
-            visibleChannels = channelIndex.matching(categoryID: nil, favoriteIDs: Set(recentlyWatchedChannelIDs), query: searchText)
-                .sorted { (order[$0.id] ?? .max) < (order[$1.id] ?? .max) }
-            return
+    nonisolated private static func positions(index: LiveChannelIndex, category: String?, favorites: Set<String>?,
+                                               recent: [String]?, query: String) -> [Int] {
+        if let recent {
+            let ordered = recent.compactMap { index.position(forID: $0) }
+            if query.isEmpty { return ordered }
+            let matches = Set(index.matchingPositions(categoryID: nil, favoriteIDs: Set(recent), query: query))
+            return ordered.filter { matches.contains($0) }
         }
-        visibleChannels = channelIndex.matching(
-            categoryID: showingFavorites ? nil : selectedCategoryID,
-            favoriteIDs: showingFavorites ? favoriteIDs : nil,
-            query: searchText
-        )
+        return index.matchingPositions(categoryID: category, favoriteIDs: favorites, query: query)
+    }
+
+    private func applyPositions(_ positions: [Int], selectFirst: Bool) {
+        page.reset(positions)
+        visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+        if selectFirst { selectChannel(visibleChannels.first) }
     }
 }

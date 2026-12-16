@@ -2,6 +2,40 @@ import AVFoundation
 import Combine
 import Foundation
 
+enum PlaybackFormat: String, Equatable, Sendable {
+    case hls = "HLS"
+    case transportStream = "MPEG-TS"
+    case mp4 = "MP4"
+    case matroska = "MKV"
+    case other = "Other"
+
+    init(url: URL) {
+        switch url.pathExtension.lowercased() {
+        case "m3u8", "m3u": self = .hls
+        case "ts", "mpegts": self = .transportStream
+        case "mp4", "m4v", "mov": self = .mp4
+        case "mkv", "webm": self = .matroska
+        default: self = .other
+        }
+    }
+}
+
+// URLs can contain provider credentials. Keep this value in memory and never print it.
+struct PlaybackSource: Sendable {
+    let urls: [URL]
+
+    init(url: URL) {
+        urls = [url]
+    }
+
+    init(urls: [URL]) {
+        var seen = Set<URL>()
+        self.urls = urls.filter { seen.insert($0).inserted }
+    }
+
+    var formats: [PlaybackFormat] { urls.map(PlaybackFormat.init(url:)) }
+}
+
 enum PlaybackState: Equatable {
     case idle
     case preparing
@@ -13,20 +47,14 @@ enum PlaybackState: Equatable {
 }
 
 enum PlaybackEvent {
-    case prepare
-    case playing
-    case buffering
-    case pause
-    case finish
+    case prepare, playing, buffering, pause, finish, retry, stop
     case failure(String)
-    case retry
-    case stop
 }
 
 struct PlaybackQueueItem {
     let id: String
     let title: String
-    let url: URL
+    let source: PlaybackSource
     let progressID: String
     let parentID: String?
     let kind: String
@@ -55,6 +83,24 @@ enum PlaybackRetryPolicy {
     }
 }
 
+struct PlaybackDiagnostics: Equatable {
+    var format: PlaybackFormat = .other
+    var httpStatus: Int?
+    var errorDomain: String?
+    var errorCode: Int?
+    var state: PlaybackState = .idle
+    var buffering = false
+    var attempts = 0
+    var startupSeconds: Double?
+    var reason: String = "Waiting for playback"
+
+    static func safeDomain(_ domain: String) -> String {
+        let known = [AVFoundationErrorDomain, NSURLErrorDomain, NSOSStatusErrorDomain,
+                     NSCocoaErrorDomain, "CoreMediaErrorDomain", "MediaPlayerErrorDomain"]
+        return known.contains(domain) ? domain : "Other"
+    }
+}
+
 @MainActor
 protocol PlaybackEngine: AnyObject, ObservableObject {
     var player: AVPlayer { get }
@@ -68,9 +114,13 @@ protocol PlaybackEngine: AnyObject, ObservableObject {
 @MainActor
 final class AVPlayerPlaybackEngine: PlaybackEngine {
     @Published private(set) var state: PlaybackState = .idle
+    @Published private(set) var diagnostics = PlaybackDiagnostics()
+    @Published private(set) var audioTracks: [String] = []
+    @Published private(set) var subtitleTracks: [String] = []
 
     let player = AVPlayer()
-    private var streamURL: URL
+    private(set) var source: PlaybackSource
+    private(set) var candidateIndex = 0
     private let progressStore: PlaybackProgressStore?
     private let preferencesStore: PlaybackPreferencesStore?
     private var progressID: String?
@@ -78,26 +128,54 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private var progressTitle: String
     private var progressKind: String
     private var resumeEnabled: Bool
-    private let maximumAutomaticRetries = 3
-    private var automaticRetryCount = 0
+    private let automaticallyRetry: Bool
+    private var retryCount = 0
+    private var attemptCount = 0
+    private var startedAt = Date()
+    private var lastPosition: Double = 0
+    private var lastSavedAt = Date.distantPast
+    private var hasAdvanced = false
+    private var requestedPause = false
+    private var stopped = false
     private var retryTask: Task<Void, Never>?
-    private var itemStatusObservation: NSKeyValueObservation?
-    private var playerStatusObservation: NSKeyValueObservation?
-    private var stalledObserver: NSObjectProtocol?
-    private var finishedObserver: NSObjectProtocol?
-    private var progressTimeObserver: Any?
-    private var hasStartedCurrentItem = false
+    private var watchdog: Task<Void, Never>?
+    private var selectionTask: Task<Void, Never>?
+    private var itemObservation: NSKeyValueObservation?
+    private var playerObservation: NSKeyValueObservation?
+    private var observers: [NSObjectProtocol] = []
+    private var timeObserver: Any?
+    private var audioGroup: AVMediaSelectionGroup?
+    private var subtitleGroup: AVMediaSelectionGroup?
+    private var audioOptions: [AVMediaSelectionOption] = []
+    private var subtitleOptions: [AVMediaSelectionOption] = []
 
-    init(
+    convenience init(
         streamURL: URL,
         progressStore: PlaybackProgressStore? = nil,
         progressID: String? = nil,
         progressParentID: String? = nil,
         progressTitle: String = "",
         progressKind: String = "live",
-        resumeEnabled: Bool = false
+        resumeEnabled: Bool = false,
+        automaticallyRetry: Bool = true
     ) {
-        self.streamURL = streamURL
+        self.init(source: PlaybackSource(url: streamURL), progressStore: progressStore,
+                  progressID: progressID, progressParentID: progressParentID,
+                  progressTitle: progressTitle, progressKind: progressKind, resumeEnabled: resumeEnabled,
+                  automaticallyRetry: automaticallyRetry)
+    }
+
+    init(
+        source: PlaybackSource,
+        progressStore: PlaybackProgressStore? = nil,
+        progressID: String? = nil,
+        progressParentID: String? = nil,
+        progressTitle: String = "",
+        progressKind: String = "live",
+        resumeEnabled: Bool = false,
+        automaticallyRetry: Bool = true
+    ) {
+        self.source = source
         self.progressStore = progressStore
         preferencesStore = progressStore.map { PlaybackPreferencesStore(accountScope: $0.accountScope) }
         self.progressID = progressID
@@ -105,130 +183,287 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         self.progressTitle = progressTitle
         self.progressKind = progressKind
         self.resumeEnabled = resumeEnabled
+        self.automaticallyRetry = automaticallyRetry
         player.automaticallyWaitsToMinimizeStalling = true
-        observePlayerStatus()
-        observeProgress()
-        installItem()
+        observePlayer()
+        installCandidate()
     }
 
     func play() {
+        requestedPause = false
         player.play()
+        if let item = player.currentItem, !hasAdvanced { startWatchdog(for: item, seconds: 25) }
     }
 
     func pause() {
+        requestedPause = true
+        watchdog?.cancel()
         player.pause()
         transition(.pause)
     }
 
     func retry() {
-        retryTask?.cancel()
-        retryTask = nil
-        automaticRetryCount = 0
-        installItem()
+        selectCandidate(0)
+    }
+
+    // Only one player item is installed at a time, including during fallback.
+    func selectCandidate(_ index: Int) {
+        guard source.urls.indices.contains(index) else { return }
+        cancelPendingWork()
+        candidateIndex = index
+        retryCount = 0
+        attemptCount = 0
+        startedAt = Date()
+        requestedPause = false
+        stopped = false
+        observePlayer()
+        installCandidate()
     }
 
     func load(_ item: PlaybackQueueItem) {
         recordCurrentProgress()
-        retryTask?.cancel()
-        retryTask = nil
-        automaticRetryCount = 0
-        streamURL = item.url
+        cancelPendingWork()
+        source = item.source
         progressID = item.progressID
         progressParentID = item.parentID
         progressTitle = item.title
         progressKind = item.kind
         resumeEnabled = item.resumeEnabled
-        installItem()
+        candidateIndex = 0
+        retryCount = 0
+        attemptCount = 0
+        startedAt = Date()
+        requestedPause = false
+        stopped = false
+        observePlayer()
+        installCandidate()
     }
 
     func stop() {
-        retryTask?.cancel()
-        retryTask = nil
+        stopped = true
+        cancelPendingWork()
         removeItemObservers()
         recordCurrentProgress()
-        if let accountScope = progressStore?.accountScope {
-            NotificationCenter.default.post(name: .streamOnePlaybackHistoryUpdated, object: accountScope)
+        playerObservation?.invalidate()
+        playerObservation = nil
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
         }
         player.pause()
         player.replaceCurrentItem(with: nil)
-        if let progressTimeObserver {
-            player.removeTimeObserver(progressTimeObserver)
-            self.progressTimeObserver = nil
+        if let accountScope = progressStore?.accountScope {
+            NotificationCenter.default.post(name: .streamOnePlaybackHistoryUpdated, object: accountScope)
         }
         transition(.stop)
     }
 
-    private func installItem() {
+    private func installCandidate() {
         removeItemObservers()
-        hasStartedCurrentItem = false
-        transition(.prepare)
-        let item = AVPlayerItem(url: streamURL)
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        guard !stopped, source.urls.indices.contains(candidateIndex) else {
+            transition(.failure("No playable stream was provided."))
+            return
+        }
+        hasAdvanced = false
+        lastPosition = 0
         audioGroup = nil
         subtitleGroup = nil
         audioOptions = []
         subtitleOptions = []
         audioTracks = []
         subtitleTracks = []
+        attemptCount += 1
+        let previous = diagnostics
+        diagnostics = PlaybackDiagnostics(format: source.formats[candidateIndex], attempts: attemptCount,
+                                          reason: "Connecting to stream")
+        if attemptCount > 1 {
+            diagnostics.httpStatus = previous.httpStatus
+            diagnostics.errorDomain = previous.errorDomain
+            diagnostics.errorCode = previous.errorCode
+        }
+        transition(.prepare)
+        let item = AVPlayerItem(url: source.urls[candidateIndex])
         player.replaceCurrentItem(with: item)
-        itemStatusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observedItem, _ in
-            switch observedItem.status {
-            case .readyToPlay:
-                Task { @MainActor [weak self] in self?.beginPlaybackIfReady(observedItem) }
-            case .failed:
-                Task { @MainActor [weak self] in self?.scheduleRetryOrFail() }
-            case .unknown:
-                break
-            @unknown default:
-                break
+        itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.stopped, self.player.currentItem === observed else { return }
+                switch observed.status {
+                case .readyToPlay: self.prepareTracksAndResume(observed)
+                case .failed: self.fail(observed, reason: "The stream could not be opened")
+                case .unknown: break
+                @unknown default: break
+                }
             }
         }
-        stalledObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemPlaybackStalled,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.scheduleRetryOrFail() }
-        }
-        finishedObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
             Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === item else { return }
+                guard let self, self.player.currentItem === item, !self.stopped else { return }
+                self.fail(item, reason: "Playback ended unexpectedly", error: error)
+            }
+        })
+        observers.append(center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
+                self.transition(.buffering)
+                self.diagnostics.reason = "Waiting for stream data"
+                self.startWatchdog(for: item, seconds: 15)
+            }
+        })
+        observers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item, !self.stopped else { return }
+                self.watchdog?.cancel()
                 self.recordCurrentProgress()
                 self.transition(.finish)
             }
-        }
+        })
+        startWatchdog(for: item, seconds: 25)
+        player.play()
     }
 
-    private func beginPlaybackIfReady(_ item: AVPlayerItem) {
-        guard player.currentItem === item, !hasStartedCurrentItem else { return }
-        hasStartedCurrentItem = true
-        Task { [weak self] in
-            await self?.refreshMediaSelection(for: item)
+    private func prepareTracksAndResume(_ item: AVPlayerItem) {
+        selectionTask?.cancel()
+        selectionTask = Task { [weak self] in
+            guard let self else { return }
+            await self.refreshMediaSelection(for: item)
         }
-        if resumeEnabled,
-           let progressID,
-           let saved = progressStore?.record(for: progressID),
-           saved.position > 5,
-           item.duration.seconds.isFinite,
-           item.duration.seconds > saved.position + 20 {
-            let position = CMTime(seconds: saved.position, preferredTimescale: 600)
-            player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.player.play() }
+        guard resumeEnabled, let progressID, let saved = progressStore?.record(for: progressID),
+              saved.position > 5, item.duration.seconds.isFinite,
+              item.duration.seconds > saved.position + 20 else { return }
+        let position = CMTime(seconds: saved.position, preferredTimescale: 600)
+        player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
+                self.player.play()
             }
-        } else {
-            player.play()
         }
     }
 
-    @Published private(set) var audioTracks: [String] = []
-    @Published private(set) var subtitleTracks: [String] = []
-    private var audioGroup: AVMediaSelectionGroup?
-    private var subtitleGroup: AVMediaSelectionGroup?
-    private var audioOptions: [AVMediaSelectionOption] = []
-    private var subtitleOptions: [AVMediaSelectionOption] = []
+    private func observePlayer() {
+        if playerObservation == nil {
+            playerObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.stopped, self.player.currentItem != nil else { return }
+                    switch self.player.timeControlStatus {
+                    case .playing:
+                        if !self.requestedPause { self.transition(.playing) }
+                    case .waitingToPlayAtSpecifiedRate:
+                        if !self.requestedPause {
+                            self.transition(.buffering)
+                            if self.hasAdvanced, let item = self.player.currentItem {
+                                self.startWatchdog(for: item, seconds: 15)
+                            }
+                        }
+                    case .paused:
+                        if self.requestedPause { self.transition(.pause) }
+                    @unknown default: break
+                    }
+                }
+            }
+        }
+        if timeObserver == nil {
+            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.observeProgress(self.player.currentTime().seconds)
+                }
+            }
+        }
+    }
+
+    private func observeProgress(_ position: Double) {
+        guard !stopped, player.currentItem != nil, position.isFinite, !requestedPause else { return }
+        if position > lastPosition + 0.05 {
+            if !hasAdvanced {
+                hasAdvanced = true
+                diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
+                diagnostics.reason = "Playback is advancing"
+                recordCurrentProgress()
+            }
+            watchdog?.cancel()
+            watchdog = nil
+            if Date().timeIntervalSince(lastSavedAt) >= 15 {
+                recordCurrentProgress()
+                lastSavedAt = Date()
+            }
+        }
+        lastPosition = position
+    }
+
+    private func startWatchdog(for item: AVPlayerItem, seconds: UInt64) {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
+            guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
+            self.fail(item, reason: self.hasAdvanced ? "Playback stopped advancing" : "Stream startup timed out")
+        }
+    }
+
+    private func fail(_ item: AVPlayerItem, reason: String, error: NSError? = nil) {
+        guard player.currentItem === item, retryTask == nil, !stopped else { return }
+        watchdog?.cancel()
+        let error = error ?? item.error as NSError?
+        if let error {
+            diagnostics.errorDomain = PlaybackDiagnostics.safeDomain(error.domain)
+            diagnostics.errorCode = error.code
+        }
+        if let status = item.errorLog()?.events.last?.errorStatusCode, (100...599).contains(status) {
+            diagnostics.httpStatus = status
+        }
+        diagnostics.reason = reason
+        removeItemObservers()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        if candidateIndex + 1 < source.urls.count {
+            candidateIndex += 1
+            installCandidate()
+            return
+        }
+        guard automaticallyRetry else {
+            transition(.failure("AVPlayer could not open the stream."))
+            return
+        }
+        guard let delay = PlaybackRetryPolicy.delayNanoseconds(forAttempt: retryCount) else {
+            transition(.failure("Playback could not start. Open Diagnostics for details."))
+            return
+        }
+        retryCount += 1
+        transition(.buffering)
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            guard let self, !self.stopped else { return }
+            self.retryTask = nil
+            self.candidateIndex = 0
+            self.installCandidate()
+        }
+    }
+
+    private func transition(_ event: PlaybackEvent) {
+        let next = PlaybackStateMachine.transition(from: state, on: event)
+        if state != next { state = next }
+        diagnostics.state = next
+        if case .buffering = next { diagnostics.buffering = true } else { diagnostics.buffering = false }
+    }
+
+    private func cancelPendingWork() {
+        retryTask?.cancel()
+        retryTask = nil
+        watchdog?.cancel()
+        watchdog = nil
+        selectionTask?.cancel()
+        selectionTask = nil
+    }
+
+    private func removeItemObservers() {
+        itemObservation?.invalidate()
+        itemObservation = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+    }
 
     func selectAudioTrack(at index: Int?) {
         guard let audioGroup else { return }
@@ -245,35 +480,26 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func refreshMediaSelection(for item: AVPlayerItem) async {
-        do {
-            let audioGroup = try await item.asset.loadMediaSelectionGroup(for: .audible)
-            let subtitleGroup = try await item.asset.loadMediaSelectionGroup(for: .legible)
-            guard player.currentItem === item else { return }
-            self.audioGroup = audioGroup
-            self.subtitleGroup = subtitleGroup
-            audioOptions = audioGroup?.options ?? []
-            subtitleOptions = subtitleGroup?.options ?? []
-        } catch {
-            guard player.currentItem === item else { return }
-            audioGroup = nil
-            subtitleGroup = nil
-            audioOptions = []
-            subtitleOptions = []
-        }
+        let audioGroup = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+        let subtitleGroup = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+        guard !Task.isCancelled, player.currentItem === item, !stopped else { return }
+        self.audioGroup = audioGroup
+        self.subtitleGroup = subtitleGroup
+        audioOptions = audioGroup?.options ?? []
+        subtitleOptions = subtitleGroup?.options ?? []
         audioTracks = audioOptions.map(\.displayName)
         subtitleTracks = subtitleOptions.map(\.displayName)
         let preferences = preferencesStore?.load() ?? .defaults
-        if let identifier = preferences.audioTrackIdentifier,
-           let audioGroup,
+        if let identifier = preferences.audioTrackIdentifier, let audioGroup,
            let option = audioOptions.first(where: { Self.trackIdentifier($0) == identifier }) {
-            player.currentItem?.select(option, in: audioGroup)
+            item.select(option, in: audioGroup)
         }
         if preferences.subtitlesDisabled, let subtitleGroup {
-            player.currentItem?.select(nil, in: subtitleGroup)
+            item.select(nil, in: subtitleGroup)
         } else if let identifier = preferences.subtitleTrackIdentifier,
                   let option = subtitleOptions.first(where: { Self.trackIdentifier($0) == identifier }),
                   let subtitleGroup {
-            player.currentItem?.select(option, in: subtitleGroup)
+            item.select(option, in: subtitleGroup)
         }
     }
 
@@ -281,83 +507,18 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         "\(option.locale?.identifier ?? "und")|\(option.displayName)"
     }
 
-    private func observePlayerStatus() {
-        playerStatusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                switch player.timeControlStatus {
-                case .playing:
-                    self.automaticRetryCount = 0
-                    self.transition(.playing)
-                    self.recordCurrentProgress()
-                case .waitingToPlayAtSpecifiedRate:
-                    self.transition(.buffering)
-                case .paused:
-                    if case .failed = self.state { return }
-                    if case .finished = self.state { return }
-                    if player.currentItem != nil { self.transition(.pause) }
-                @unknown default:
-                    self.transition(.buffering)
-                }
-            }
-        }
-    }
-
-    private func scheduleRetryOrFail() {
-        guard retryTask == nil else { return }
-        guard automaticRetryCount < maximumAutomaticRetries,
-              let delay = PlaybackRetryPolicy.delayNanoseconds(forAttempt: automaticRetryCount) else {
-            transition(.failure("This channel could not be played. Check the provider stream and try again."))
-            return
-        }
-        automaticRetryCount += 1
-        transition(.buffering)
-        retryTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delay)
-            guard let self, !Task.isCancelled else { return }
-            self.retryTask = nil
-            self.installItem()
-        }
-    }
-
-    private func transition(_ event: PlaybackEvent) {
-        state = PlaybackStateMachine.transition(from: state, on: event)
-    }
-
-    private func observeProgress() {
-        progressTimeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 15, preferredTimescale: 600),
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.recordCurrentProgress() }
-        }
-    }
-
     private func recordCurrentProgress() {
-        guard let progressStore, let progressID else { return }
+        guard hasAdvanced, let progressStore, let progressID else { return }
         let position = player.currentTime().seconds
         let duration = player.currentItem?.duration.seconds ?? 0
         if resumeEnabled {
             guard duration.isFinite, duration > 0, position.isFinite else { return }
-            if duration - position <= 20 {
-                // Keep completed items in local history; the library separates them
-                // from Continue Watching by their remaining time.
-                progressStore.save(mediaID: progressID, parentID: progressParentID, title: progressTitle, kind: progressKind, position: duration, duration: duration)
-            } else {
-                progressStore.save(mediaID: progressID, parentID: progressParentID, title: progressTitle, kind: progressKind, position: position, duration: duration)
-            }
+            let savedPosition = duration - position <= 20 ? duration : position
+            progressStore.save(mediaID: progressID, parentID: progressParentID, title: progressTitle,
+                               kind: progressKind, position: savedPosition, duration: duration)
         } else {
-            // Live channels are stored as recently watched, without a resume offset.
-            progressStore.save(mediaID: progressID, parentID: progressParentID, title: progressTitle, kind: progressKind, position: 0, duration: 0)
+            progressStore.save(mediaID: progressID, parentID: progressParentID, title: progressTitle,
+                               kind: progressKind, position: 0, duration: 0)
         }
-    }
-
-    private func removeItemObservers() {
-        itemStatusObservation?.invalidate()
-        itemStatusObservation = nil
-        if let stalledObserver { NotificationCenter.default.removeObserver(stalledObserver) }
-        stalledObserver = nil
-        if let finishedObserver { NotificationCenter.default.removeObserver(finishedObserver) }
-        finishedObserver = nil
     }
 }

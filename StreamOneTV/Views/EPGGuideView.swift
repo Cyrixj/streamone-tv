@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct EPGGuideView: View {
-    @StateObject private var viewModel: LiveTVViewModel
+    @ObservedObject var viewModel: LiveTVViewModel
     @State private var playbackRequest: GuidePlaybackRequest?
     @State private var showingPlaybackError = false
     @FocusState private var focusedChannelID: String?
 
-    init(service: any XtreamServicing) {
-        _viewModel = StateObject(wrappedValue: LiveTVViewModel(service: service))
+    init(viewModel: LiveTVViewModel) {
+        self.viewModel = viewModel
     }
 
     var body: some View {
@@ -37,10 +37,10 @@ struct EPGGuideView: View {
         } message: {
             Text("This provider did not include a playable stream for the selected channel.")
         }
-        .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.refreshRecentlyWatched() }) { request in
+        .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.endPlayback() }) { request in
             PlaybackScreen(
                 title: request.channel.name,
-                streamURL: request.url,
+                source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: viewModel.accountScope),
                 progressID: "live:\(request.channel.id)",
                 progressKind: "live",
@@ -48,9 +48,7 @@ struct EPGGuideView: View {
                 initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { viewModel.playbackQueueItem(at: $0) },
                 onQueueItemChanged: { item in
-                    if let channel = viewModel.visibleChannels.first(where: { $0.id == item.id }) {
-                        viewModel.selectChannel(channel)
-                    }
+                    viewModel.selectPlayingChannel(id: item.id)
                 }
             ) { playbackRequest = nil }
         }
@@ -58,7 +56,7 @@ struct EPGGuideView: View {
 
     private var categoryStrip: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 10) {
+            LazyHStack(spacing: 10) {
                 Button("All Channels") { viewModel.selectAll() }
                     .accessibilityIdentifier("guide-category-all")
                 ForEach(viewModel.categories) { category in
@@ -71,29 +69,33 @@ struct EPGGuideView: View {
     }
 
     private var channelList: some View {
-        ScrollView {
-            LazyVStack(spacing: 8) {
-                ForEach(viewModel.visibleChannels) { channel in
-                    Button {
-                        viewModel.selectChannel(channel)
-                        focusedChannelID = channel.id
-                    } label: {
-                        HStack {
-                            Text(channel.name).lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            if viewModel.selectedChannel?.id == channel.id {
-                                Image(systemName: "chevron.right").foregroundStyle(.cyan)
+        VStack {
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(viewModel.visibleChannels) { channel in
+                        Button {
+                            viewModel.selectChannel(channel)
+                            focusedChannelID = channel.id
+                        } label: {
+                            HStack {
+                                Text(channel.name).lineLimit(2).multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                if viewModel.selectedChannel?.id == channel.id {
+                                    Image(systemName: "chevron.right").foregroundStyle(.cyan)
+                                }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .background(Color.white.opacity(viewModel.selectedChannel?.id == channel.id ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 12))
                         }
-                        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .background(Color.white.opacity(viewModel.selectedChannel?.id == channel.id ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 12))
+                        .buttonStyle(.plain)
+                        .focused($focusedChannelID, equals: channel.id)
+                        .accessibilityIdentifier("guide-channel-\(channel.id)")
                     }
-                    .buttonStyle(.plain)
-                    .focused($focusedChannelID, equals: channel.id)
-                    .accessibilityIdentifier("guide-channel-\(channel.id)")
                 }
             }
+            .id(viewModel.page.number)
+            LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
         }
         .accessibilityIdentifier("guideChannelList")
     }
@@ -105,24 +107,24 @@ struct EPGGuideView: View {
                 .accessibilityIdentifier("guideSelectedChannel")
             if viewModel.isLoadingProgrammes {
                 ProgressView("Loading programme information…")
-            } else if let current = viewModel.currentProgramme {
-                programmeCard(label: "NOW", programme: current)
-                if let next = viewModel.nextProgramme { programmeCard(label: "NEXT", programme: next) }
-            } else {
+            } else if viewModel.currentProgramme == nil && viewModel.nextProgramme == nil {
                 Text("No programme information is available for this channel.")
                     .font(.callout).foregroundStyle(.secondary)
+            } else {
+                if let current = viewModel.currentProgramme { programmeCard(label: "NOW", programme: current) }
+                if let next = viewModel.nextProgramme { programmeCard(label: "NEXT", programme: next) }
             }
             Spacer()
             if let channel = viewModel.selectedChannel {
                 Button {
                     do {
-                        guard let url = try viewModel.playbackURL(for: channel) else {
+                        guard let source = try viewModel.playbackSource(for: channel) else {
                             showingPlaybackError = true
                             return
                         }
-                        let queue = viewModel.visibleChannels
-                        let queueIndex = queue.firstIndex(where: { $0.id == channel.id }) ?? 0
-                        playbackRequest = GuidePlaybackRequest(channel: channel, url: url, queueIndex: queueIndex, queueCount: queue.count)
+                        viewModel.beginPlayback()
+                        playbackRequest = GuidePlaybackRequest(channel: channel, source: source,
+                            queueIndex: viewModel.playbackQueueIndex(for: channel), queueCount: viewModel.playbackQueueCount)
                     } catch {
                         showingPlaybackError = true
                     }
@@ -157,7 +159,7 @@ struct EPGGuideView: View {
 
 private struct GuidePlaybackRequest: Identifiable {
     let channel: LiveChannel
-    let url: URL
+    let source: PlaybackSource
     let queueIndex: Int
     let queueCount: Int
     var id: String { channel.id }

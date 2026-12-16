@@ -4,6 +4,14 @@ struct XtreamAccount: Equatable {
     let status: String?
     let expirationDate: Date?
     let serverInfo: XtreamServerInfo?
+    let allowedOutputFormats: [String]
+
+    init(status: String?, expirationDate: Date?, serverInfo: XtreamServerInfo?, allowedOutputFormats: [String] = []) {
+        self.status = status
+        self.expirationDate = expirationDate
+        self.serverInfo = serverInfo
+        self.allowedOutputFormats = allowedOutputFormats
+    }
 }
 
 struct XtreamServerInfo: Equatable {
@@ -56,7 +64,21 @@ enum XtreamAuthenticationParser {
             )
         }
 
-        return XtreamAccount(status: status, expirationDate: expiration, serverInfo: serverInfo)
+        let formats = parseFormats(userInfo["allowed_output_formats"] ?? object["allowed_output_formats"])
+        return XtreamAccount(status: status, expirationDate: expiration, serverInfo: serverInfo, allowedOutputFormats: formats)
+    }
+
+    private static func parseFormats(_ value: Any?) -> [String] {
+        let values: [String]
+        if let array = value as? [String] {
+            values = array
+        } else if let string = value as? String {
+            values = string.split(separator: ",").map(String.init)
+        } else {
+            return []
+        }
+        return values.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
     }
 
     private static func parseBoolean(_ value: Any?) -> Bool? {

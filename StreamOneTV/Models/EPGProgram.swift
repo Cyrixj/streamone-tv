@@ -6,12 +6,14 @@ struct EPGProgram: Decodable, Identifiable, Hashable, Sendable {
     let startDate: Date?
     let endDate: Date?
     let summary: String?
+    let streamID: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, epgID = "epg_id", title, name
         case start = "start", startTimestamp = "start_timestamp", startDate = "start_date"
         case end = "end", endTimestamp = "stop_timestamp", endDate = "end_date"
         case summary = "description", plot, text
+        case streamID = "stream_id"
     }
 
     init(from decoder: Decoder) throws {
@@ -22,27 +24,44 @@ struct EPGProgram: Decodable, Identifiable, Hashable, Sendable {
         let rawEnd = flexibleString(container, forKey: .endTimestamp)
             ?? flexibleString(container, forKey: .endDate)
             ?? flexibleString(container, forKey: .end)
-        startDate = Self.parseDate(rawStart)
-        endDate = Self.parseDate(rawEnd)
-        title = [flexibleString(container, forKey: .title), flexibleString(container, forKey: .name)]
+        let zone = decoder.userInfo[.xtreamEPGTimeZone] as? TimeZone
+        startDate = Self.parseDate(rawStart, timeZone: zone)
+        endDate = Self.parseDate(rawEnd, timeZone: zone)
+        streamID = flexibleString(container, forKey: .streamID)
+        title = [Self.decodeText(flexibleString(container, forKey: .title)), Self.decodeText(flexibleString(container, forKey: .name))]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }
             .first ?? "Programme information unavailable"
-        summary = flexibleString(container, forKey: .summary)
+        summary = Self.decodeText(flexibleString(container, forKey: .summary)
             ?? flexibleString(container, forKey: .plot)
-            ?? flexibleString(container, forKey: .text)
+            ?? flexibleString(container, forKey: .text))
         id = flexibleString(container, forKey: .epgID)
             ?? flexibleString(container, forKey: .id)
             ?? "\(rawStart ?? "unknown")-\(title)"
     }
 
-    private static func parseDate(_ raw: String?) -> Date? {
+    static func decodeText(_ raw: String?) -> String? {
         guard let raw else { return nil }
-        if let timestamp = TimeInterval(raw) { return Date(timeIntervalSince1970: timestamp) }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 4, trimmed.count.isMultiple(of: 4),
+              let bytes = Data(base64Encoded: trimmed),
+              let decoded = String(data: bytes, encoding: .utf8),
+              !decoded.isEmpty,
+              decoded.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) || $0 == "\n" }) else {
+            return raw
+        }
+        return decoded
+    }
+
+    static func parseDate(_ raw: String?, timeZone: TimeZone?) -> Date? {
+        guard let raw else { return nil }
+        if let timestamp = TimeInterval(raw), timestamp > 0 {
+            return Date(timeIntervalSince1970: timestamp > 10_000_000_000 ? timestamp / 1_000 : timestamp)
+        }
         let iso = ISO8601DateFormatter()
         if let date = iso.date(from: raw) { return date }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = timeZone ?? .current
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter.date(from: raw)
     }

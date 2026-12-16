@@ -36,7 +36,11 @@ struct GlobalSearchView: View {
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.refreshPlaybackHistory()
         }
-        .task { await viewModel.load() }
+        .onChange(of: viewModel.searchText) { query in
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Task { await viewModel.load() }
+            }
+        }
         .alert("Playback unavailable", isPresented: $showingPlaybackError) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -51,7 +55,7 @@ struct GlobalSearchView: View {
         .fullScreenCover(item: $playbackRequest) { request in
             PlaybackScreen(
                 title: request.title,
-                streamURL: request.url,
+                source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: request.accountScope),
                 progressID: request.progressID,
                 progressParentID: request.parentID,
@@ -134,16 +138,20 @@ struct GlobalSearchView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 18) {
-                    ForEach(viewModel.visibleResults) { result in
-                        SearchResultCard(result: result, isSelected: viewModel.selectedResult?.id == result.id) {
-                            viewModel.select(result)
+            VStack {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 18) {
+                        ForEach(viewModel.visibleResults) { result in
+                            SearchResultCard(result: result, isSelected: viewModel.selectedResult?.id == result.id) {
+                                viewModel.select(result)
+                            }
+                            .accessibilityIdentifier("searchResult-\(result.id)")
                         }
-                        .accessibilityIdentifier("searchResult-\(result.id)")
                     }
+                    .padding(8)
                 }
-                .padding(8)
+                .id(viewModel.page.number)
+                LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
             }
             .accessibilityIdentifier("globalSearchResults")
         }
@@ -208,7 +216,7 @@ struct GlobalSearchView: View {
 
     private func play(_ result: GlobalSearchResult, episode: SeriesEpisode? = nil) {
         do {
-            guard let url = try viewModel.playbackURL(for: result, episode: episode) else {
+            guard let source = try viewModel.playbackSource(for: result, episode: episode) else {
                 playbackErrorMessage = "This provider did not include a playable stream for this selection."
                 showingPlaybackError = true
                 return
@@ -241,7 +249,7 @@ struct GlobalSearchView: View {
             }
             playbackRequest = SearchPlaybackRequest(
                 title: episode.map { "\(result.title) · \($0.title)" } ?? result.title,
-                url: url,
+                source: source,
                 accountScope: viewModel.accountScope,
                 progressID: progressID,
                 parentID: parentID,
@@ -261,7 +269,7 @@ struct GlobalSearchView: View {
 private struct SearchPlaybackRequest: Identifiable {
     let id = UUID()
     let title: String
-    let url: URL
+    let source: PlaybackSource
     let accountScope: String
     let progressID: String
     let parentID: String?

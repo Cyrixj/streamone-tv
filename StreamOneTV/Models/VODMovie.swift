@@ -45,11 +45,9 @@ struct VODMovie: Decodable, Identifiable, Hashable, Sendable {
             ?? flexibleString(container, forKey: .fileExtension)
             ?? "mp4"
         containerExtension = !rawExtension.isEmpty && rawExtension.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").inverted) == nil ? rawExtension : "mp4"
-        streamURL = validMediaURL(
-            flexibleString(container, forKey: .streamURL)
-                ?? flexibleString(container, forKey: .directSource)
-                ?? flexibleString(container, forKey: .url)
-        )
+        streamURL = [CodingKeys.streamURL, .directSource, .url].compactMap {
+            validMediaURL(flexibleString(container, forKey: $0))
+        }.first
         plot = flexibleString(container, forKey: .plot) ?? flexibleString(container, forKey: .description)
         director = flexibleString(container, forKey: .director)
         cast = flexibleString(container, forKey: .cast)

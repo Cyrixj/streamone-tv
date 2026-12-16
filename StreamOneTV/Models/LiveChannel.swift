@@ -44,11 +44,9 @@ struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
                 ?? flexibleString(container, forKey: .icon)
         )
         self.categoryID = flexibleString(container, forKey: .categoryID)
-        self.streamURL = validAbsoluteURL(
-            flexibleString(container, forKey: .streamURL)
-                ?? flexibleString(container, forKey: .directSource)
-                ?? flexibleString(container, forKey: .url)
-        )
+        self.streamURL = [CodingKeys.streamURL, .directSource, .url].compactMap {
+            validAbsoluteURL(flexibleString(container, forKey: $0))
+        }.first
         self.channelNumber = flexibleString(container, forKey: .number)
     }
 }

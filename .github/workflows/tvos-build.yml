@@ -17,6 +17,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
+      - name: Prepare pinned TVVLCKit
+        shell: bash
+        run: bash scripts/setup-tvvlckit.sh
+
       - name: Report Xcode version and verify tvOS SDKs
         shell: bash
         run: |
@@ -223,7 +227,16 @@ jobs:
           xcrun simctl io "$SIMULATOR_UDID" screenshot "$screenshot"
           echo "StreamOneTV remained running after launch; screenshot saved to $screenshot"
 
-      - name: Verify home screen buttons with XCTest
+      - name: Generate original playback test media
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 brew install ffmpeg
+          fi
+          python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/streamone-playback-fixtures"
+
+      - name: Run playback, navigation, and performance tests
         shell: bash
         env:
           SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
@@ -231,6 +244,14 @@ jobs:
           set -euo pipefail
 
           derived_data="$RUNNER_TEMP/StreamOneTVDerivedData"
+          python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/streamone-playback-fixtures" &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:18769/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18769/health >/dev/null
           xcodebuild \
             -project StreamOneTV.xcodeproj \
             -scheme StreamOneTV \
@@ -241,6 +262,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/StreamOneTVUITests.xcresult" \
             -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO \
+            "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG STREAMONE_UI_TESTING STREAMONE_PLAYBACK_FIXTURES" \
             test | tee "$RUNNER_TEMP/xcodebuild-ui-tests.log"
 
       - name: Upload simulator screenshot

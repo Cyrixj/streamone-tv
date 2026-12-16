@@ -2,13 +2,13 @@ import SwiftUI
 
 struct MediaLibraryView: View {
     @StateObject private var viewModel: MediaLibraryViewModel
-
+    @State private var path: [MediaLibraryItem] = []
+    @State private var lastOpenedID: String?
     @State private var playbackRequest: MediaPlaybackRequest?
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var showingClearFavorites = false
-    @State private var showingSeasonPicker = false
-    @FocusState private var focusedCategory: String?
+    @FocusState private var focusedItemID: String?
 
     init(kind: MediaLibraryKind, service: any XtreamServicing) {
         _viewModel = StateObject(wrappedValue: MediaLibraryViewModel(kind: kind, service: service))
@@ -17,22 +17,30 @@ struct MediaLibraryView: View {
     private let columns = [GridItem(.adaptive(minimum: 220), spacing: 18)]
 
     var body: some View {
-        VStack(spacing: 16) {
-            header
-            if viewModel.searchText.isEmpty && (!viewModel.continueWatching.isEmpty || !viewModel.recentlyWatched.isEmpty) {
-                watchHistory
+        NavigationStack(path: $path) {
+            VStack(spacing: 16) {
+                header
+                if viewModel.searchText.isEmpty && (!viewModel.continueWatching.isEmpty || !viewModel.recentlyWatched.isEmpty) {
+                    watchHistory
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    categoryNavigation.frame(width: 310)
+                    mediaContent
+                }
             }
-            HStack(alignment: .top, spacing: 24) {
-                categoryNavigation.frame(width: 310)
-                mediaContent
+            .padding(.horizontal, 58)
+            .padding(.vertical, 26)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.gradient)
+            .navigationDestination(for: MediaLibraryItem.self) { item in
+                MediaDetailView(viewModel: viewModel, item: item,
+                    playMovie: { startMovie(item) },
+                    playEpisode: { startEpisode(item, $0) })
             }
-            detailPanel.frame(height: 170)
         }
-        .padding(.horizontal, 58)
-        .padding(.vertical, 26)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.gradient)
-        .onAppear { focusedCategory = viewModel.selectedCategoryID ?? "__all__" }
+        .onChange(of: path.count) { count in
+            if count == 0 { focusedItemID = lastOpenedID }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadSavedLocalData()
@@ -53,37 +61,24 @@ struct MediaLibraryView: View {
         } message: {
             Text("Only favourites saved for this provider account and library will be removed.")
         }
-        .confirmationDialog("Choose a Season", isPresented: $showingSeasonPicker, titleVisibility: .visible) {
-            ForEach(viewModel.seriesDetails?.seasons ?? []) { season in
-                Button(season.name) { viewModel.selectSeason(season) }
-            }
-        }
         .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.refreshPlaybackHistory() }) { request in
             PlaybackScreen(
-                title: request.title,
-                streamURL: request.url,
+                title: request.title, source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: request.accountScope),
-                progressID: request.progressID,
-                progressParentID: request.parentID,
-                progressKind: request.progressKind,
-                resumeEnabled: request.resumeEnabled,
-                queueCount: request.queueCount,
-                queueItemLabel: "Episode",
-                initialQueueIndex: request.queueIndex,
+                progressID: request.progressID, progressParentID: request.parentID,
+                progressKind: request.progressKind, resumeEnabled: request.resumeEnabled,
+                queueCount: request.queueCount, queueItemLabel: "Episode", initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { index in
                     guard let parentID = request.parentID else { return nil }
                     return viewModel.playbackQueueItem(at: index, seriesID: parentID)
                 }
-            ) {
-                playbackRequest = nil
-            }
+            ) { playbackRequest = nil }
         }
     }
 
     private var header: some View {
         HStack {
-            Text(viewModel.kind.title)
-                .font(.title.weight(.bold))
+            Text(viewModel.kind.title).font(.title.weight(.bold))
             Spacer()
             TextField("Search \(viewModel.kind.title.lowercased())", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
@@ -99,34 +94,22 @@ struct MediaLibraryView: View {
     private var watchHistory: some View {
         HStack(alignment: .top, spacing: 20) {
             if !viewModel.continueWatching.isEmpty {
-                historyShelf("Continue Watching", records: viewModel.continueWatching, completed: false)
+                historyShelf("Continue Watching", records: viewModel.continueWatching)
             }
             if !viewModel.recentlyWatched.isEmpty {
-                historyShelf("Recently Watched", records: viewModel.recentlyWatched, completed: true)
+                historyShelf("Recently Watched", records: viewModel.recentlyWatched)
             }
         }
     }
 
-    private func historyShelf(_ title: String, records: [PlaybackProgressRecord], completed: Bool) -> some View {
+    private func historyShelf(_ title: String, records: [PlaybackProgressRecord]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
             ScrollView(.horizontal) {
-                HStack(spacing: 10) {
-                    ForEach(records) { record in
-                        Button {
-                            Task { await resume(record) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(record.title).lineLimit(1)
-                                Text(completed ? "Watched · Play again" : "\(Int(record.position / 60)) min watched · \(Int(record.remainingTime / 60)) min left")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            .frame(width: 250, alignment: .leading)
-                            .padding(10)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("\(completed ? "recentlyWatched" : "continueWatching")-\(record.mediaID)")
+                LazyHStack(spacing: 10) {
+                    ForEach(Array(records.prefix(10))) { record in
+                        Button(record.title) { Task { await resume(record) } }
+                            .lineLimit(1)
                     }
                 }
             }
@@ -138,7 +121,7 @@ struct MediaLibraryView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Browse").font(.headline).foregroundStyle(.secondary).padding(.leading, 14)
             ScrollView {
-                VStack(spacing: 7) {
+                LazyVStack(spacing: 7) {
                     categoryButton("All \(viewModel.kind.title)", id: "__all__", selected: !viewModel.showingFavorites && viewModel.selectedCategoryID == nil) {
                         viewModel.selectAll()
                     }
@@ -158,153 +141,61 @@ struct MediaLibraryView: View {
     private func categoryButton(_ title: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(title).lineLimit(2)
                 Spacer(minLength: 8)
                 if selected { Image(systemName: "chevron.right") }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.horizontal, 14)
+            .background(selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-        .focused($focusedCategory, equals: id)
         .accessibilityIdentifier("\(viewModel.kind.rawValue)-category-\(id)")
     }
 
     @ViewBuilder
     private var mediaContent: some View {
-        if viewModel.isLoading && viewModel.items.isEmpty {
-            VStack(spacing: 14) { ProgressView(); Text("Loading \(viewModel.kind.title.lowercased())…").foregroundStyle(.secondary) }
+        if viewModel.isLoading && viewModel.page.totalCount == 0 {
+            ProgressView("Loading \(viewModel.kind.title.lowercased())…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = viewModel.errorMessage, viewModel.items.isEmpty {
-            VStack(spacing: 16) {
-                Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(.orange)
-                Text(error).font(.title3).multilineTextAlignment(.center)
-                Button("Retry") { Task { await viewModel.load() } }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
+            VStack { Text(error); Button("Retry") { Task { await viewModel.load() } } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.visibleItems.isEmpty {
-            VStack(spacing: 14) {
-                Image(systemName: "rectangle.stack").font(.largeTitle).foregroundStyle(.secondary)
-                Text("No \(viewModel.kind.title)").font(.title2.weight(.semibold))
-                Text(emptyResultsMessage).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(viewModel.searchText.isEmpty ? "No titles in this category." : "No titles match your search.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 20) {
-                    ForEach(viewModel.visibleItems) { item in mediaCard(item) }
+            VStack(spacing: 8) {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 18) {
+                        ForEach(viewModel.visibleItems) { item in
+                            MediaCardView(item: item, isFavorite: viewModel.isFavorite(item)) {
+                                lastOpenedID = item.id
+                                viewModel.select(item)
+                                path.append(item)
+                            }
+                            .focused($focusedItemID, equals: item.id)
+                            .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
+                        }
+                    }
+                    .padding(8)
                 }
-                .padding(8)
+                .id(viewModel.page.number)
+                LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
             }
             .accessibilityIdentifier("\(viewModel.kind.rawValue)Grid")
         }
     }
 
-    private var emptyResultsMessage: String {
-        if !viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "No results match your search." }
-        if viewModel.showingFavorites { return "Mark a title as a favourite to find it here." }
-        return "This category does not contain any titles."
-    }
-
-    private func mediaCard(_ item: MediaLibraryItem) -> some View {
-        MediaCardView(item: item, isFavorite: viewModel.isFavorite(item)) {
-            viewModel.select(item)
-        }
-        .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
-    }
-
-    private var detailPanel: some View {
-        HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(viewModel.kind == .movies ? "MOVIE DETAILS" : "SERIES DETAILS")
-                    .font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                Text(viewModel.selectedItem?.title ?? "Choose a title")
-                    .font(.headline.weight(.semibold)).lineLimit(1)
-                    .accessibilityIdentifier("selectedMediaTitle")
-                Text(detailSummary)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                if let metadata = selectedMetadata {
-                    Text(metadata).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            if let item = viewModel.selectedItem {
-                Button {
-                    viewModel.toggleFavorite(item)
-                } label: {
-                    Label(viewModel.isFavorite(item) ? "Remove Favourite" : "Add Favourite", systemImage: viewModel.isFavorite(item) ? "star.slash" : "star")
-                }
-                .accessibilityIdentifier("mediaFavoriteButton")
-
-                if viewModel.kind == .movies {
-                    Button { startMovie(item) } label: { Label("Play Movie", systemImage: "play.fill") }
-                        .accessibilityIdentifier("playMovieButton")
-                } else if viewModel.isLoadingDetails {
-                    ProgressView().accessibilityLabel("Loading seasons and episodes")
-                }
-            }
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(alignment: .bottom) {
-            if viewModel.kind == .series, let season = viewModel.selectedSeason, !season.episodes.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 10) {
-                        if (viewModel.seriesDetails?.seasons.count ?? 0) > 1 {
-                            Button(season.name) {
-                                showingSeasonPicker = true
-                            }
-                            .accessibilityIdentifier("seasonPickerButton")
-                        }
-                        ForEach(season.episodes) { episode in
-                            Button {
-                                if let item = viewModel.selectedItem { startEpisode(item, episode) }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    if viewModel.watchedEpisodeIDs.contains(episode.id) {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                    }
-                                    Text("E\(episode.episodeNumber ?? episode.id) · \(episode.title)").lineLimit(1)
-                                }
-                            }
-                            .accessibilityIdentifier("episode-\(episode.id)")
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 8)
-                }
-                .frame(height: 54)
-            }
-        }
-    }
-
-    private var detailSummary: String {
-        guard let item = viewModel.selectedItem else { return "Select a title to view its details." }
-        return viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "Provider details are unavailable."
-    }
-
-    private var selectedMetadata: String? {
-        guard let item = viewModel.selectedItem else { return nil }
-        let selected = viewModel.selectedMovieDetails
-        return [selected?.runtimeDisplay ?? item.runtime, selected?.releaseDate ?? item.releaseDate, selected?.genre ?? item.genre, selected?.rating ?? item.rating.map { "★ \($0)" }, selected?.director, selected?.cast]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: "  ·  ")
-    }
-
     private func startMovie(_ item: MediaLibraryItem) {
         do {
-            guard let url = try viewModel.playbackURL(for: item) else {
+            guard let source = try viewModel.playbackSource(for: item) else {
                 playbackErrorMessage = "This provider did not include a playable movie stream."
                 showingPlaybackError = true
                 return
             }
-            playbackRequest = MediaPlaybackRequest(title: item.title, url: url, accountScope: viewModel.accountScope, progressID: "movies:\(item.id)", parentID: nil, progressKind: "movies", resumeEnabled: true, queueIndex: 0, queueCount: 0)
+            playbackRequest = MediaPlaybackRequest(title: item.title, source: source, accountScope: viewModel.accountScope, progressID: "movies:\(item.id)", parentID: nil, progressKind: "movies", resumeEnabled: true, queueIndex: 0, queueCount: 0)
         } catch {
             playbackErrorMessage = "This provider did not include a playable movie stream."
             showingPlaybackError = true
@@ -313,12 +204,12 @@ struct MediaLibraryView: View {
 
     private func startEpisode(_ item: MediaLibraryItem, _ episode: SeriesEpisode) {
         do {
-            guard let url = try viewModel.playbackURL(for: item, episode: episode) else {
+            guard let source = try viewModel.playbackSource(for: item, episode: episode) else {
                 playbackErrorMessage = "This provider did not include a playable episode stream."
                 showingPlaybackError = true
                 return
             }
-            playbackRequest = MediaPlaybackRequest(title: "\(item.title) · \(episode.title)", url: url, accountScope: viewModel.accountScope, progressID: "series:\(episode.id)", parentID: item.id, progressKind: "series", resumeEnabled: true, queueIndex: viewModel.playbackQueueIndex(for: episode), queueCount: viewModel.selectedSeriesEpisodes.count)
+            playbackRequest = MediaPlaybackRequest(title: "\(item.title) · \(episode.title)", source: source, accountScope: viewModel.accountScope, progressID: "series:\(episode.id)", parentID: item.id, progressKind: "series", resumeEnabled: true, queueIndex: viewModel.playbackQueueIndex(for: episode), queueCount: viewModel.selectedSeriesEpisodes.count)
         } catch {
             playbackErrorMessage = "This provider did not include a playable episode stream."
             showingPlaybackError = true
@@ -327,14 +218,14 @@ struct MediaLibraryView: View {
 
     private func resume(_ record: PlaybackProgressRecord) async {
         do {
-            guard let url = try await viewModel.playbackURL(for: record) else {
+            guard let source = try await viewModel.playbackSource(for: record) else {
                 playbackErrorMessage = "This provider did not include a playable stream for this saved item."
                 showingPlaybackError = true
                 return
             }
             playbackRequest = MediaPlaybackRequest(
                 title: record.title,
-                url: url,
+                source: source,
                 accountScope: viewModel.accountScope,
                 progressID: record.mediaID,
                 parentID: record.parentID,
@@ -350,10 +241,80 @@ struct MediaLibraryView: View {
     }
 }
 
+private struct MediaDetailView: View {
+    @ObservedObject var viewModel: MediaLibraryViewModel
+    let item: MediaLibraryItem
+    let playMovie: () -> Void
+    let playEpisode: (SeriesEpisode) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(alignment: .top, spacing: 28) {
+                    ChannelLogoImage(url: item.posterURL)
+                        .frame(width: 220, height: 300)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(item.title).font(.title.weight(.bold))
+                            .accessibilityIdentifier("mediaDetailTitle")
+                        Text(viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "No description available.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        HStack {
+                            if viewModel.kind == .movies {
+                                Button("Play Movie", action: playMovie)
+                                    .accessibilityIdentifier("playMovieButton")
+                            }
+                            Button(viewModel.isFavorite(item) ? "Remove Favourite" : "Add Favourite") {
+                                viewModel.toggleFavorite(item)
+                            }
+                        }
+                    }
+                }
+                if viewModel.isLoadingDetails {
+                    ProgressView("Loading details…")
+                } else if let error = viewModel.detailsError {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("Retry Details") { viewModel.select(item) }
+                }
+                if viewModel.kind == .series, let details = viewModel.seriesDetails {
+                    Text("Seasons").font(.headline)
+                    ScrollView(.horizontal) {
+                        LazyHStack {
+                            ForEach(details.seasons) { season in
+                                Button(season.name) { viewModel.selectSeason(season) }
+                                    .tint(viewModel.selectedSeasonNumber == season.number ? .blue : .gray)
+                                    .accessibilityIdentifier("season-\(season.number)")
+                            }
+                        }
+                    }
+                    if let season = viewModel.selectedSeason {
+                        Text("Episodes").font(.headline)
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(season.episodes) { episode in
+                                Button { playEpisode(episode) } label: {
+                                    HStack {
+                                        Image(systemName: viewModel.watchedEpisodeIDs.contains(episode.id) ? "checkmark.circle" : "play.fill")
+                                        Text("E\(episode.episodeNumber ?? episode.id)  \(episode.title)")
+                                        Spacer()
+                                    }
+                                }
+                                .accessibilityIdentifier("episode-\(episode.id)")
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(58)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.black.gradient)
+    }
+}
+
 private struct MediaPlaybackRequest: Identifiable {
     let id = UUID()
     let title: String
-    let url: URL
+    let source: PlaybackSource
     let accountScope: String
     let progressID: String
     let parentID: String?
@@ -388,8 +349,6 @@ private struct MediaCardView: View {
                 RoundedRectangle(cornerRadius: 16)
                     .strokeBorder(Color.white.opacity(isFocused ? 0.42 : 0.08), lineWidth: isFocused ? 2 : 1)
             }
-            .scaleEffect(isFocused ? 1.018 : 1)
-            .animation(.easeOut(duration: 0.12), value: isFocused)
         }
         .buttonStyle(.plain)
         .focused($isFocused)

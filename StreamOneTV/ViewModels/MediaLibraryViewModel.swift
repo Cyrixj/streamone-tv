@@ -25,8 +25,8 @@ struct MediaLibraryItem: Identifiable, Hashable, Sendable {
 @MainActor
 final class MediaLibraryViewModel: ObservableObject {
     @Published private(set) var categories: [LiveCategory] = []
-    @Published private(set) var items: [MediaLibraryItem] = []
     @Published private(set) var visibleItems: [MediaLibraryItem] = []
+    @Published private(set) var page = LibraryPage()
     @Published private(set) var selectedItem: MediaLibraryItem?
     @Published private(set) var selectedMovieDetails: VODMovie?
     @Published private(set) var seriesDetails: SeriesDetails?
@@ -37,6 +37,7 @@ final class MediaLibraryViewModel: ObservableObject {
     @Published private(set) var watchedEpisodeIDs: Set<String> = []
     @Published private(set) var isLoading = false
     @Published private(set) var isLoadingDetails = false
+    @Published private(set) var detailsError: String?
     @Published private(set) var errorMessage: String?
     @Published var selectedCategoryID: String?
     @Published var showingFavorites = false
@@ -82,6 +83,7 @@ final class MediaLibraryViewModel: ObservableObject {
         errorMessage = nil
         defer { isLoading = false }
         do {
+            let loadedItems: [MediaLibraryItem]
             switch kind {
             case .movies:
                 categories = try await service.fetchVODCategories()
@@ -94,7 +96,7 @@ final class MediaLibraryViewModel: ObservableObject {
                     return (index, items)
                 }.value
                 movieByID = movieIndex
-                items = mediaItems
+                loadedItems = mediaItems
             case .series:
                 categories = try await service.fetchSeriesCategories()
                 let series = try await service.fetchSeries(categoryID: nil)
@@ -106,13 +108,12 @@ final class MediaLibraryViewModel: ObservableObject {
                     return (index, items)
                 }.value
                 seriesByID = seriesIndex
-                items = mediaItems
+                loadedItems = mediaItems
             }
             if let selectedCategoryID, !categories.contains(where: { $0.id == selectedCategoryID }) {
                 self.selectedCategoryID = nil
                 UserDefaults.standard.removeObject(forKey: lastCategoryKey)
             }
-            let loadedItems = items
             let (itemIndex, itemSearchIndex) = await Task.detached(priority: .userInitiated) {
                 let byID = Dictionary(loadedItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 let channels = loadedItems.map { LiveChannel(id: $0.id, name: $0.title, logoURL: $0.posterURL, categoryID: $0.categoryID) }
@@ -121,7 +122,6 @@ final class MediaLibraryViewModel: ObservableObject {
             itemByID = itemIndex
             index = itemSearchIndex
             updateVisibleItems()
-            selectedItem = visibleItems.first
             hasLoaded = true
         } catch is CancellationError {
             return
@@ -136,14 +136,12 @@ final class MediaLibraryViewModel: ObservableObject {
         selectedCategoryID = nil
         showingFavorites = false
         updateVisibleItems()
-        select(visibleItems.first)
     }
 
     func selectFavorites() {
         selectedCategoryID = nil
         showingFavorites = true
         updateVisibleItems()
-        select(visibleItems.first)
     }
 
     func selectCategory(_ category: LiveCategory) {
@@ -151,7 +149,6 @@ final class MediaLibraryViewModel: ObservableObject {
         showingFavorites = false
         UserDefaults.standard.set(category.id, forKey: lastCategoryKey)
         updateVisibleItems()
-        select(visibleItems.first)
     }
 
     func select(_ item: MediaLibraryItem?) {
@@ -160,21 +157,25 @@ final class MediaLibraryViewModel: ObservableObject {
         seriesDetails = nil
         selectedSeriesEpisodes = []
         selectedSeasonNumber = nil
+        detailsError = nil
         detailsTask?.cancel()
+        isLoadingDetails = false
         guard let item else { return }
+        isLoadingDetails = true
         detailsTask = Task { [weak self] in
             guard let self else { return }
-            self.isLoadingDetails = true
-            defer { self.isLoadingDetails = false }
+            defer {
+                if self.selectedItem?.id == item.id { self.isLoadingDetails = false }
+            }
             do {
                 switch self.kind {
                 case .movies:
                     let details = try await self.service.fetchVODDetails(movieID: item.id)
-                    guard self.selectedItem?.id == item.id else { return }
+                    guard !Task.isCancelled, self.selectedItem?.id == item.id else { return }
                     self.selectedMovieDetails = details
                 case .series:
                     let details = try await self.service.fetchSeriesDetails(seriesID: item.id)
-                    guard self.selectedItem?.id == item.id else { return }
+                    guard !Task.isCancelled, self.selectedItem?.id == item.id else { return }
                     self.seriesDetails = details
                     self.selectedSeriesEpisodes = details.seasons.flatMap { $0.episodes }
                     self.selectedSeasonNumber = details.seasons.first?.number
@@ -182,7 +183,9 @@ final class MediaLibraryViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                // Keep the summary card available when optional detail endpoints fail.
+                if !Task.isCancelled, self.selectedItem?.id == item.id {
+                    self.detailsError = "Details could not be loaded. Try again."
+                }
             }
         }
     }
@@ -193,6 +196,11 @@ final class MediaLibraryViewModel: ObservableObject {
 
     func selectSeason(_ season: SeriesSeason) {
         selectedSeasonNumber = season.number
+    }
+
+    func movePage(to number: Int) {
+        guard page.move(to: number) else { return }
+        publishPage()
     }
 
     func toggleFavorite(_ item: MediaLibraryItem) {
@@ -231,24 +239,25 @@ final class MediaLibraryViewModel: ObservableObject {
         })
     }
 
-    func playbackURL(for item: MediaLibraryItem, episode: SeriesEpisode? = nil) throws -> URL? {
+    func playbackSource(for item: MediaLibraryItem, episode: SeriesEpisode? = nil) throws -> PlaybackSource? {
         switch kind {
         case .movies:
             guard let movie = movieByID[item.id] else { return nil }
-            return try service.vodStreamURL(for: movie)
+            let details = selectedItem?.id == item.id ? selectedMovieDetails : nil
+            return try service.vodPlaybackSource(for: details ?? movie)
         case .series:
             guard let episode else { return nil }
-            return try service.episodeStreamURL(for: episode)
+            return try service.episodePlaybackSource(for: episode)
         }
     }
 
-    func playbackURL(for record: PlaybackProgressRecord) async throws -> URL? {
+    func playbackSource(for record: PlaybackProgressRecord) async throws -> PlaybackSource? {
         switch kind {
         case .movies:
             guard record.mediaID.hasPrefix("movies:") else { return nil }
             let movieID = String(record.mediaID.dropFirst("movies:".count))
             guard let movie = movieByID[movieID] else { return nil }
-            return try service.vodStreamURL(for: movie)
+            return try service.vodPlaybackSource(for: movie)
         case .series:
             guard record.mediaID.hasPrefix("series:"), let seriesID = record.parentID else { return nil }
             let episodeID = String(record.mediaID.dropFirst("series:".count))
@@ -263,18 +272,18 @@ final class MediaLibraryViewModel: ObservableObject {
                 selectedSeasonNumber = details.seasons.first?.number
             }
             guard let episode = details.seasons.flatMap({ $0.episodes }).first(where: { $0.id == episodeID }) else { return nil }
-            return try service.episodeStreamURL(for: episode)
+            return try service.episodePlaybackSource(for: episode)
         }
     }
 
     func playbackQueueItem(at index: Int, seriesID: String) -> PlaybackQueueItem? {
         guard selectedItem?.id == seriesID, selectedSeriesEpisodes.indices.contains(index) else { return nil }
         let episode = selectedSeriesEpisodes[index]
-        guard let url = try? service.episodeStreamURL(for: episode) else { return nil }
+        guard let source = try? service.episodePlaybackSource(for: episode) else { return nil }
         return PlaybackQueueItem(
             id: episode.id,
             title: "\(selectedItem?.title ?? "Series") · \(episode.title)",
-            url: url,
+            source: source,
             progressID: "series:\(episode.id)",
             parentID: seriesID,
             kind: "series",
@@ -289,21 +298,36 @@ final class MediaLibraryViewModel: ObservableObject {
     private func scheduleSearchUpdate() {
         searchTask?.cancel()
         searchTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
             guard !Task.isCancelled, let self else { return }
+            self.searchTask = nil
             self.updateVisibleItems()
-            if let selected = self.selectedItem, !self.visibleItems.contains(where: { $0.id == selected.id }) {
-                self.select(self.visibleItems.first)
-            }
         }
     }
 
     private func updateVisibleItems() {
-        let matches = index.matching(
-            categoryID: showingFavorites ? nil : selectedCategoryID,
-            favoriteIDs: showingFavorites ? favoriteIDs : nil,
-            query: searchText
-        )
-        visibleItems = matches.compactMap { itemByID[$0.id] }
+        searchTask?.cancel()
+        let index = self.index
+        let category = showingFavorites ? nil : selectedCategoryID
+        let favorites = showingFavorites ? favoriteIDs : nil
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            page.reset(index.matchingPositions(categoryID: category, favoriteIDs: favorites))
+            publishPage()
+        } else {
+            searchTask = Task { [weak self] in
+                let work = Task.detached(priority: .userInitiated) {
+                    index.matchingPositions(categoryID: category, favoriteIDs: favorites, query: query)
+                }
+                let positions = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+                guard let self, !Task.isCancelled else { return }
+                self.page.reset(positions)
+                self.publishPage()
+            }
+        }
+    }
+
+    private func publishPage() {
+        visibleItems = page.currentPositions.compactMap { index.channel(at: $0).flatMap { itemByID[$0.id] } }
     }
 }

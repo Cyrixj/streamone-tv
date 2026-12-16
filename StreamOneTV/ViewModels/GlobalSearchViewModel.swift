@@ -66,6 +66,7 @@ final class GlobalSearchViewModel: ObservableObject {
     }
     @Published private(set) var categories: [GlobalSearchCategory] = []
     @Published private(set) var visibleResults: [GlobalSearchResult] = []
+    @Published private(set) var page = LibraryPage()
     @Published private(set) var selectedResult: GlobalSearchResult?
     @Published private(set) var selectedMovieDetails: VODMovie?
     @Published private(set) var selectedSeriesDetails: SeriesDetails?
@@ -84,6 +85,7 @@ final class GlobalSearchViewModel: ObservableObject {
     private var movieByID: [String: VODMovie] = [:]
     private var index = LiveChannelIndex(channels: [])
     private var searchTask: Task<Void, Never>?
+    private var filterTask: Task<Void, Never>?
     private var detailsTask: Task<Void, Never>?
     private var hasLoaded = false
 
@@ -105,16 +107,12 @@ final class GlobalSearchViewModel: ObservableObject {
         errorMessage = nil
         defer { isLoading = false }
 
-        async let liveTask = (try? await service.fetchLiveStreams(categoryID: nil)) ?? []
-        async let movieTask = (try? await service.fetchVODMovies(categoryID: nil)) ?? []
-        async let seriesTask = (try? await service.fetchSeries(categoryID: nil)) ?? []
-        async let liveCategoryTask = (try? await service.fetchLiveCategories()) ?? []
-        async let movieCategoryTask = (try? await service.fetchVODCategories()) ?? []
-        async let seriesCategoryTask = (try? await service.fetchSeriesCategories()) ?? []
-
-        let (live, movies, series, liveCategories, movieCategories, seriesCategories) = await (
-            liveTask, movieTask, seriesTask, liveCategoryTask, movieCategoryTask, seriesCategoryTask
-        )
+        let live = (try? await service.fetchLiveStreams(categoryID: nil)) ?? []
+        let movies = (try? await service.fetchVODMovies(categoryID: nil)) ?? []
+        let series = (try? await service.fetchSeries(categoryID: nil)) ?? []
+        let liveCategories = (try? await service.fetchLiveCategories()) ?? []
+        let movieCategories = (try? await service.fetchVODCategories()) ?? []
+        let seriesCategories = (try? await service.fetchSeriesCategories()) ?? []
 
         let snapshot = await Task.detached(priority: .userInitiated) {
             let liveByID = Dictionary(live.map { ("live:\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
@@ -157,6 +155,11 @@ final class GlobalSearchViewModel: ObservableObject {
 
     func selectCategory(_ category: GlobalSearchCategory?) {
         selectedCategoryKey = category?.key
+    }
+
+    func movePage(to number: Int) {
+        guard page.move(to: number) else { return }
+        publishPage()
     }
 
     func useRecentSearch(_ query: String) {
@@ -215,17 +218,18 @@ final class GlobalSearchViewModel: ObservableObject {
         }
     }
 
-    func playbackURL(for result: GlobalSearchResult, episode: SeriesEpisode? = nil) throws -> URL? {
+    func playbackSource(for result: GlobalSearchResult, episode: SeriesEpisode? = nil) throws -> PlaybackSource? {
         switch result.kind {
         case .liveTV:
             guard let channel = liveByID[result.id] else { return nil }
-            return try service.liveStreamURL(for: channel)
+            return try service.livePlaybackSource(for: channel)
         case .movies:
             guard let movie = movieByID[result.providerID] else { return nil }
-            return try service.vodStreamURL(for: selectedMovieDetails ?? movie)
+            let details = selectedResult?.id == result.id ? selectedMovieDetails : nil
+            return try service.vodPlaybackSource(for: details ?? movie)
         case .series:
             guard let episode else { return nil }
-            return try service.episodeStreamURL(for: episode)
+            return try service.episodePlaybackSource(for: episode)
         }
     }
 
@@ -236,11 +240,11 @@ final class GlobalSearchViewModel: ObservableObject {
     func playbackQueueItem(at index: Int, for result: GlobalSearchResult) -> PlaybackQueueItem? {
         guard result.kind == .series, selectedResult?.id == result.id, selectedSeriesEpisodes.indices.contains(index) else { return nil }
         let episode = selectedSeriesEpisodes[index]
-        guard let url = try? service.episodeStreamURL(for: episode) else { return nil }
+        guard let source = try? service.episodePlaybackSource(for: episode) else { return nil }
         return PlaybackQueueItem(
             id: episode.id,
             title: "\(result.title) · \(episode.title)",
-            url: url,
+            source: source,
             progressID: "series:\(episode.id)",
             parentID: result.providerID,
             kind: "series",
@@ -258,10 +262,34 @@ final class GlobalSearchViewModel: ObservableObject {
     }
 
     private func updateResults() {
-        let matches = index.matching(categoryID: selectedCategoryKey, favoriteIDs: nil, query: searchText)
-        visibleResults = matches.compactMap { resultByID[$0.id] }.filter { selectedFilter.includes($0.kind) }
-        if let selectedResult, !visibleResults.contains(where: { $0.id == selectedResult.id }) {
-            select(visibleResults.first)
+        filterTask?.cancel()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            page.reset([])
+            visibleResults = []
+            select(nil)
+            return
         }
+        let index = self.index
+        let results = resultByID
+        let category = selectedCategoryKey
+        let filter = selectedFilter
+        filterTask = Task { [weak self] in
+            let work = Task.detached(priority: .userInitiated) { () -> [Int] in
+                index.matchingPositions(categoryID: category, favoriteIDs: nil, query: query).filter { position in
+                    guard let id = index.channel(at: position)?.id, let result = results[id] else { return false }
+                    return filter.includes(result.kind)
+                }
+            }
+            let positions = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard let self, !Task.isCancelled else { return }
+            self.page.reset(positions)
+            self.publishPage()
+            self.select(nil)
+        }
+    }
+
+    private func publishPage() {
+        visibleResults = page.currentPositions.compactMap { index.channel(at: $0).flatMap { resultByID[$0.id] } }
     }
 }

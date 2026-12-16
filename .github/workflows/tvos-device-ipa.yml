@@ -17,6 +17,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
+      - name: Prepare pinned TVVLCKit
+        shell: bash
+        run: bash scripts/setup-tvvlckit.sh
+
       - name: Check Xcode and tvOS device SDK
         id: check
         shell: bash
@@ -200,18 +204,41 @@ jobs:
                       raise ValueError(f"Unexpected architecture(s) in {path.relative_to(app)}: {architectures}")
                   load_commands = run("xcrun", "otool", "-l", str(path))
                   image_platforms = []
+                  legacy_tvos = False
                   for command in re.split(r"(?=Load command \d+)", load_commands):
                       if "cmd LC_BUILD_VERSION" in command:
                           match = re.search(r"^\s*platform\s+(\d+)\s*$", command, re.MULTILINE)
                           if match:
                               image_platforms.append(int(match.group(1)))
                       elif "cmd LC_VERSION_MIN_TVOS" in command:
-                          raise ValueError(f"Legacy tvOS load command cannot distinguish device from simulator: {path.relative_to(app)}")
+                          legacy_tvos = True
+                  relative = str(path.relative_to(app))
+                  if legacy_tvos and not image_platforms:
+                      # VideoLAN's pinned arm64 device slice uses the older tvOS
+                      # load command. Check its XCFramework metadata and UUID.
+                      if relative != "Frameworks/TVVLCKit.framework/TVVLCKit":
+                          raise ValueError(f"Unexpected legacy tvOS image: {relative}")
+                      xcframework = pathlib.Path("Vendor/TVVLCKit.xcframework")
+                      with (xcframework / "Info.plist").open("rb") as stream:
+                          libraries = plistlib.load(stream)["AvailableLibraries"]
+                      device = next((entry for entry in libraries
+                                     if entry.get("SupportedPlatform") == "tvos"
+                                     and not entry.get("SupportedPlatformVariant")
+                                     and entry.get("SupportedArchitectures") == ["arm64"]), None)
+                      if not device:
+                          raise ValueError("The pinned XCFramework has no declared arm64 tvOS device slice.")
+                      original = xcframework / device["LibraryIdentifier"] / device["LibraryPath"] / "TVVLCKit"
+                      uuid = lambda text: re.findall(r"\buuid\s+([0-9A-Fa-f-]+)", text)
+                      if not uuid(load_commands) or uuid(load_commands) != uuid(run("xcrun", "otool", "-l", str(original))):
+                          raise ValueError("Embedded TVVLCKit does not match the pinned device slice UUID.")
+                      image_platforms = [3]
                   if not image_platforms:
                       raise ValueError(f"No tvOS platform load command found in {path.relative_to(app)}")
                   if any(platform != 3 for platform in image_platforms):
                       raise ValueError(f"Non-device or simulator platform found in {path.relative_to(app)}: {image_platforms}")
-                  relative = str(path.relative_to(app))
+                  dependencies = run("xcrun", "otool", "-L", str(path)).lower()
+                  if any(marker in dependencies for marker in ("appletvsimulator", "iphonesimulator", "coresimulator")):
+                      raise ValueError(f"Simulator dependency found in {relative}")
                   macho_files.append(relative)
 
               if str(executable.relative_to(app)) not in macho_files:
@@ -219,6 +246,8 @@ jobs:
 
               embedded_frameworks = sorted(str(path.relative_to(app)) for path in app.rglob("*.framework") if path.is_dir())
               embedded_dylibs = sorted(str(path.relative_to(app)) for path in app.rglob("*.dylib") if path.is_file())
+              if "Frameworks/TVVLCKit.framework" not in embedded_frameworks or not (app / "TVVLCKit-COPYING.txt").is_file():
+                  raise ValueError("The TVVLCKit framework or license is missing from the app.")
 
               prefix = "Payload/StreamOneTV.app/"
               required_entries = {prefix + "Info.plist", prefix + executable_name}

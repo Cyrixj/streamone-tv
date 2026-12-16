@@ -1,93 +1,179 @@
 import SwiftUI
-import Foundation
+import CryptoKit
 import ImageIO
 import UIKit
 
 struct ChannelLogoImage: View {
     let url: URL?
-
     @State private var image: UIImage?
 
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
+                Image(uiImage: image).resizable().scaledToFit()
             } else {
-                Image(systemName: "tv")
-                    .resizable()
-                    .scaledToFit()
-                    .padding(24)
-                    .foregroundStyle(.secondary)
+                Image(systemName: "tv").resizable().scaledToFit()
+                    .padding(12).foregroundStyle(.secondary)
             }
         }
         .task(id: url) {
             image = nil
             guard let url else { return }
-            image = await ChannelLogoPipeline.shared.image(for: url)
+            let loaded = await ArtworkPipeline.shared.image(for: url)
+            guard !Task.isCancelled else { return }
+            image = loaded
         }
         .accessibilityHidden(true)
     }
 }
 
-private actor ChannelLogoPipeline {
-    static let shared = ChannelLogoPipeline()
+private actor ArtworkPermits {
+    private var available = 4
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if available > 0 {
+            available -= 1
+            return
+        }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        if waiters.isEmpty { available += 1 }
+        else { waiters.removeFirst().resume() }
+    }
+}
+
+private actor ArtworkPipeline {
+    static let shared = ArtworkPipeline()
+    private struct Request {
+        let id: UUID
+        let task: Task<UIImage?, Never>
+        var subscribers: Set<UUID>
+    }
 
     private let cache = NSCache<NSURL, UIImage>()
+    private let permits = ArtworkPermits()
     private let session: URLSession
-    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private let directory: URL
+    private var requests: [URL: Request] = [:]
+    private var writes = 0
+    private let diskLimit = 128 * 1024 * 1024
 
     private init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpMaximumConnectionsPerHost = 4
-        configuration.requestCachePolicy = .returnCacheDataElseLoad
+        configuration.urlCache = nil
         session = URLSession(configuration: configuration)
-        cache.totalCostLimit = 24 * 1_024 * 1_024
+        directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("StreamOneTVArtwork", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.countLimit = 250
     }
 
     func image(for url: URL) async -> UIImage? {
         let key = url as NSURL
         if let cached = cache.object(forKey: key) { return cached }
-        if let task = inFlight[url] { return await task.value }
-
-        let session = self.session
-        let task = Task.detached(priority: .utility) { () -> UIImage? in
-            var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            guard let (bytes, response) = try? await session.bytes(for: request),
-                  let response = response as? HTTPURLResponse,
-                  (200..<300).contains(response.statusCode) else { return nil }
-            if let mimeType = response.mimeType, !mimeType.lowercased().hasPrefix("image/") { return nil }
-            let maximumBytes: Int64 = 8 * 1_024 * 1_024
-            guard response.expectedContentLength <= 0 || response.expectedContentLength <= maximumBytes else { return nil }
-            var imageData: [UInt8] = []
-            if response.expectedContentLength > 0 {
-                imageData.reserveCapacity(Int(response.expectedContentLength))
-            }
-            do {
-                for try await byte in bytes {
-                    guard imageData.count < Int(maximumBytes) else { return nil }
-                    imageData.append(byte)
+        let subscriber = UUID()
+        let requestID: UUID
+        let task: Task<UIImage?, Never>
+        if var request = requests[url] {
+            request.subscribers.insert(subscriber)
+            requests[url] = request
+            requestID = request.id
+            task = request.task
+        } else {
+            requestID = UUID()
+            let diskURL = fileURL(for: url)
+            let session = self.session
+            let permits = self.permits
+            task = Task.detached(priority: .utility) { [weak self] in
+                if let image = await self?.readDisk(diskURL) { return image }
+                await permits.acquire()
+                guard !Task.isCancelled else { await permits.release(); return nil }
+                let image = await Self.download(url, session: session)
+                await permits.release()
+                guard !Task.isCancelled else { return nil }
+                if let image, let data = image.pngData() {
+                    await self?.writeDisk(data, to: diskURL)
                 }
-            } catch {
-                return nil
+                return image
             }
-            return Self.downsample(Data(imageData))
+            requests[url] = Request(id: requestID, task: task, subscribers: [subscriber])
         }
-        inFlight[url] = task
-        let loaded = await task.value
-        inFlight[url] = nil
-        if let loaded {
-            let pixelCost = (loaded.cgImage?.bytesPerRow ?? 0) * (loaded.cgImage?.height ?? 0)
-            cache.setObject(loaded, forKey: key, cost: pixelCost)
+
+        let loaded = await withTaskCancellationHandler(operation: { await task.value }, onCancel: {
+            Task { await self.release(url: url, requestID: requestID, subscriber: subscriber) }
+        })
+        if !Task.isCancelled, let loaded {
+            let cost = (loaded.cgImage?.bytesPerRow ?? 0) * (loaded.cgImage?.height ?? 0)
+            cache.setObject(loaded, forKey: key, cost: cost)
         }
-        return loaded
+        release(url: url, requestID: requestID, subscriber: subscriber)
+        return Task.isCancelled ? nil : loaded
     }
 
-    private nonisolated static func downsample(_ data: Data) -> UIImage? {
+    private func release(url: URL, requestID: UUID, subscriber: UUID) {
+        guard var request = requests[url], request.id == requestID else { return }
+        request.subscribers.remove(subscriber)
+        if request.subscribers.isEmpty {
+            request.task.cancel()
+            requests[url] = nil
+        } else {
+            requests[url] = request
+        }
+    }
+
+    private func fileURL(for url: URL) -> URL {
+        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let name = digest.map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent(name).appendingPathExtension("png")
+    }
+
+    private func readDisk(_ url: URL) -> UIImage? {
+        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey]),
+              let modified = values.contentModificationDate,
+              Date().timeIntervalSince(modified) < 7 * 24 * 60 * 60,
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+        return image
+    }
+
+    private func writeDisk(_ data: Data, to url: URL) {
+        guard data.count < 4 * 1024 * 1024 else { return }
+        try? data.write(to: url, options: .atomic)
+        writes += 1
+        guard writes.isMultiple(of: 32) || writes == 1 else { return }
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
+        let entries = files.compactMap { file -> (URL, Int, Date)? in
+            guard let values = try? file.resourceValues(forKeys: keys) else { return nil }
+            return (file, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+        }.sorted { $0.2 < $1.2 }
+        var total = entries.reduce(0) { $0 + $1.1 }
+        var count = entries.count
+        for (file, size, date) in entries where total > diskLimit || count > 2_000 || Date().timeIntervalSince(date) > 7 * 24 * 60 * 60 {
+            if (try? FileManager.default.removeItem(at: file)) != nil {
+                total -= size
+                count -= 1
+            }
+        }
+    }
+
+    private nonisolated static func download(_ url: URL, session: URLSession) async -> UIImage? {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        guard let (file, response) = try? await session.download(for: request) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard !Task.isCancelled, let response = response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode),
+              response.mimeType?.lowercased().hasPrefix("image/") != false,
+              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= 8 * 1024 * 1024 else { return nil }
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, options) else { return nil }
         let thumbnailOptions: CFDictionary = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,

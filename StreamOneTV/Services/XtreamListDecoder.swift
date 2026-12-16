@@ -3,10 +3,11 @@ import Foundation
 /// Decodes Xtream list endpoints in one JSONDecoder pass. Bad individual rows are
 /// skipped safely without serializing each row back into JSON data.
 enum XtreamListDecoder {
-    static func decode<Model: Decodable>(_ model: Model.Type, from data: Data, wrapperKeys: [String]) throws -> [Model] {
+    static func decode<Model: Decodable>(_ model: Model.Type, from data: Data, wrapperKeys: [String], timeZone: TimeZone? = nil) throws -> [Model] {
         do {
             let decoder = JSONDecoder()
             decoder.userInfo[.xtreamWrapperKeys] = wrapperKeys
+            decoder.userInfo[.xtreamEPGTimeZone] = timeZone
             return try decoder.decode(LossyList<Model>.self, from: data).values
         } catch {
             throw XtreamAPIError.invalidResponse
@@ -41,6 +42,10 @@ private struct LossyList<Element: Decodable>: Decodable {
         throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "No supported Xtream list field was found."))
     }
 
+}
+
+extension CodingUserInfoKey {
+    static let xtreamEPGTimeZone = CodingUserInfoKey(rawValue: "StreamOneTV.XtreamEPGTimeZone")!
 }
 
 private extension CodingUserInfoKey {

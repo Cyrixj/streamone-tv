@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct LiveTVView: View {
-    @StateObject private var viewModel: LiveTVViewModel
+    @ObservedObject var viewModel: LiveTVViewModel
     let account: XtreamAccount
     let onDisconnect: () -> Void
 
@@ -11,15 +11,14 @@ struct LiveTVView: View {
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var playbackRequest: LivePlaybackRequest?
+    @State private var previewTask: Task<Void, Never>?
     @FocusState private var focusedCategory: String?
 
-    init(service: any XtreamServicing, account: XtreamAccount, onDisconnect: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: LiveTVViewModel(service: service))
+    init(viewModel: LiveTVViewModel, account: XtreamAccount, onDisconnect: @escaping () -> Void) {
+        self.viewModel = viewModel
         self.account = account
         self.onDisconnect = onDisconnect
     }
-
-    private let columns = [GridItem(.adaptive(minimum: 300), spacing: 18)]
 
     var body: some View {
         VStack(spacing: 16) {
@@ -37,6 +36,7 @@ struct LiveTVView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.gradient)
         .onAppear { focusedCategory = viewModel.selectedCategoryID ?? "__all__" }
+        .onDisappear { previewTask?.cancel() }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadSavedLocalData()
@@ -70,10 +70,10 @@ struct LiveTVView: View {
         } message: {
             Text(playbackErrorMessage)
         }
-        .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.refreshRecentlyWatched() }) { request in
+        .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.endPlayback() }) { request in
             PlaybackScreen(
                 title: request.channel.name,
-                streamURL: request.streamURL,
+                source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: request.accountScope),
                 progressID: "live:\(request.channel.id)",
                 progressKind: "live",
@@ -81,9 +81,7 @@ struct LiveTVView: View {
                 initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { viewModel.playbackQueueItem(at: $0) },
                 onQueueItemChanged: { item in
-                    if let channel = viewModel.visibleChannels.first(where: { $0.id == item.id }) {
-                        viewModel.selectChannel(channel)
-                    }
+                    viewModel.selectPlayingChannel(id: item.id)
                 }
             ) {
                 playbackRequest = nil
@@ -118,7 +116,7 @@ struct LiveTVView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Browse").font(.headline).foregroundStyle(.secondary).padding(.leading, 14)
             ScrollView {
-                VStack(spacing: 7) {
+                LazyVStack(spacing: 7) {
                     categoryButton("All Channels", id: "__all__", selected: !viewModel.showingFavorites && !viewModel.showingRecentlyWatched && viewModel.selectedCategoryID == nil) {
                         viewModel.selectAll()
                     }
@@ -162,10 +160,10 @@ struct LiveTVView: View {
 
     @ViewBuilder
     private var channelContent: some View {
-        if viewModel.isLoading && viewModel.channels.isEmpty {
+        if viewModel.isLoading && viewModel.page.totalCount == 0 {
             VStack(spacing: 14) { ProgressView(); Text("Loading live channels…").foregroundStyle(.secondary) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = viewModel.errorMessage, viewModel.channels.isEmpty {
+        } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
             VStack(spacing: 16) {
                 Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(.orange)
                 Text(error).font(.title3).multilineTextAlignment(.center)
@@ -182,15 +180,19 @@ struct LiveTVView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 22) {
-                    ForEach(viewModel.visibleChannels) { channel in
-                        channelCard(channel)
+            VStack(spacing: 8) {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(viewModel.visibleChannels) { channel in
+                            channelCard(channel)
+                        }
                     }
+                    .padding(8)
                 }
-                .padding(8)
+                .id(viewModel.page.number)
+                LibraryPageControls(page: viewModel.page, move: viewModel.movePage)
             }
-            .accessibilityIdentifier("liveChannelGrid")
+            .accessibilityIdentifier("liveChannelList")
         }
     }
 
@@ -206,7 +208,18 @@ struct LiveTVView: View {
         ChannelCardView(
             channel: channel,
             isFavorite: viewModel.isFavorite(channel),
-            select: { viewModel.selectChannel(channel) }
+            onFocus: {
+                previewTask?.cancel()
+                previewTask = Task { @MainActor in
+                    do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+                    viewModel.selectChannel(channel)
+                }
+            },
+            select: {
+                previewTask?.cancel()
+                viewModel.selectChannel(channel)
+                beginPlayback(channel)
+            }
         )
         .accessibilityIdentifier("channel-\(channel.id)")
     }
@@ -219,7 +232,7 @@ struct LiveTVView: View {
                     .font(.headline.weight(.semibold))
                     .lineLimit(1)
                     .accessibilityIdentifier("selectedChannelName")
-                Text("\(viewModel.visibleChannels.count) channels")
+                Text("\(viewModel.page.totalCount) channels")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -253,7 +266,7 @@ struct LiveTVView: View {
                 }
                 .accessibilityIdentifier("favoriteChannelButton")
             }
-            if let error = viewModel.errorMessage, !viewModel.channels.isEmpty {
+            if let error = viewModel.errorMessage, viewModel.page.totalCount > 0 {
                 Button("Retry") { Task { await viewModel.load() } }
                     .accessibilityLabel("Retry loading live TV: \(error)")
             }
@@ -266,14 +279,14 @@ struct LiveTVView: View {
 
     private func beginPlayback(_ channel: LiveChannel) {
         do {
-            guard let streamURL = try viewModel.playbackURL(for: channel) else {
+            guard let source = try viewModel.playbackSource(for: channel) else {
                 playbackErrorMessage = "This provider did not include a playable stream for this channel."
                 showingPlaybackError = true
                 return
             }
-            let queue = viewModel.visibleChannels
-            let queueIndex = queue.firstIndex(where: { $0.id == channel.id }) ?? 0
-            playbackRequest = LivePlaybackRequest(channel: channel, streamURL: streamURL, accountScope: viewModel.accountScope, queueIndex: queueIndex, queueCount: queue.count)
+            viewModel.beginPlayback()
+            playbackRequest = LivePlaybackRequest(channel: channel, source: source, accountScope: viewModel.accountScope,
+                queueIndex: viewModel.playbackQueueIndex(for: channel), queueCount: viewModel.playbackQueueCount)
         } catch {
             playbackErrorMessage = "This provider did not include a playable stream for this channel."
             showingPlaybackError = true
@@ -283,7 +296,7 @@ struct LiveTVView: View {
 
 private struct LivePlaybackRequest: Identifiable {
     let channel: LiveChannel
-    let streamURL: URL
+    let source: PlaybackSource
     let accountScope: String
     let queueIndex: Int
     let queueCount: Int
@@ -294,6 +307,7 @@ private struct LivePlaybackRequest: Identifiable {
 private struct ChannelCardView: View {
     let channel: LiveChannel
     let isFavorite: Bool
+    let onFocus: () -> Void
     let select: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -302,37 +316,39 @@ private struct ChannelCardView: View {
         Button(action: select) {
             HStack(spacing: 14) {
                 ChannelLogoImage(url: channel.logoURL)
-                    .frame(width: 84, height: 84)
-                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(channel.name)
-                        .font(.headline)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let number = channel.channelNumber {
-                        Text("Channel \(number)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .frame(width: 52, height: 48)
+                Text(channel.name).font(.headline).lineLimit(2)
+                Spacer(minLength: 8)
+                if let number = channel.channelNumber {
+                    Text(number).font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
                 if isFavorite { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+                Image(systemName: "play.fill").foregroundStyle(.secondary)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.white.opacity(isFocused ? 0.12 : 0.055))
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(Color.white.opacity(isFocused ? 0.42 : 0.08), lineWidth: isFocused ? 2 : 1)
-            }
-            .scaleEffect(isFocused ? 1.018 : 1)
-            .animation(.easeOut(duration: 0.12), value: isFocused)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .background(Color.white.opacity(isFocused ? 0.18 : 0.055), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .focused($isFocused)
+        .onChange(of: isFocused) { focused in
+            if focused { onFocus() }
+        }
+    }
+}
+
+struct LibraryPageControls: View {
+    let page: LibraryPage
+    let move: (Int) -> Void
+
+    var body: some View {
+        if page.pageCount > 1 {
+            HStack(spacing: 18) {
+                Button("Previous Page") { move(page.number - 1) }.disabled(page.number == 0)
+                Text("Page \(page.number + 1) of \(page.pageCount)").font(.caption).foregroundStyle(.secondary)
+                Button("Next Page") { move(page.number + 1) }.disabled(page.number + 1 >= page.pageCount)
+            }
+            .accessibilityIdentifier("libraryPageControls")
+        }
     }
 }

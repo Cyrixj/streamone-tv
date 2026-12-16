@@ -48,8 +48,8 @@ struct SeriesEpisode: Decodable, Identifiable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard let id = flexibleString(container, forKey: .streamID)
-                ?? flexibleString(container, forKey: .episodeID) else {
+        guard let id = flexibleString(container, forKey: .episodeID)
+                ?? flexibleString(container, forKey: .streamID) else {
             throw DecodingError.dataCorruptedError(forKey: .episodeID, in: container, debugDescription: "Missing episode identifier")
         }
         self.id = id
@@ -60,7 +60,9 @@ struct SeriesEpisode: Decodable, Identifiable, Hashable, Sendable {
         episodeNumber = flexibleString(container, forKey: .episodeNum) ?? flexibleString(container, forKey: .episode)
         let rawExtension = flexibleString(container, forKey: .containerExtension) ?? flexibleString(container, forKey: .fileExtension) ?? "mp4"
         containerExtension = !rawExtension.isEmpty && rawExtension.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").inverted) == nil ? rawExtension : "mp4"
-        streamURL = validMediaURL(flexibleString(container, forKey: .streamURL) ?? flexibleString(container, forKey: .directSource))
+        streamURL = [CodingKeys.streamURL, .directSource].compactMap {
+            validMediaURL(flexibleString(container, forKey: $0))
+        }.first
         plot = flexibleString(container, forKey: .plot)
         duration = flexibleString(container, forKey: .duration)
     }

@@ -16,6 +16,9 @@ protocol XtreamServicing {
     func liveStreamURL(for channel: LiveChannel) throws -> URL?
     func vodStreamURL(for movie: VODMovie) throws -> URL?
     func episodeStreamURL(for episode: SeriesEpisode) throws -> URL?
+    func livePlaybackSource(for channel: LiveChannel) throws -> PlaybackSource?
+    func vodPlaybackSource(for movie: VODMovie) throws -> PlaybackSource?
+    func episodePlaybackSource(for episode: SeriesEpisode) throws -> PlaybackSource?
 }
 
 private enum XtreamCachedValue: Sendable {
@@ -70,13 +73,31 @@ extension XtreamServicing {
     func fetchShortEPG(streamID: String, limit: Int) async throws -> [EPGProgram] { [] }
     func vodStreamURL(for movie: VODMovie) throws -> URL? { movie.streamURL }
     func episodeStreamURL(for episode: SeriesEpisode) throws -> URL? { episode.streamURL }
+    func livePlaybackSource(for channel: LiveChannel) throws -> PlaybackSource? {
+        try liveStreamURL(for: channel).map { PlaybackSource(url: $0) }
+    }
+    func vodPlaybackSource(for movie: VODMovie) throws -> PlaybackSource? {
+        try vodStreamURL(for: movie).map { PlaybackSource(url: $0) }
+    }
+    func episodePlaybackSource(for episode: SeriesEpisode) throws -> PlaybackSource? {
+        try episodeStreamURL(for: episode).map { PlaybackSource(url: $0) }
+    }
 }
 
 struct XtreamAPIService: XtreamServicing {
+    private static let providerSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpMaximumConnectionsPerHost = 2
+        configuration.timeoutIntervalForRequest = 30
+        return URLSession(configuration: configuration)
+    }()
+
     let server: XtreamServerURL
     private let credentials: ProviderCredentials
     private let session: URLSession
     private let catalogueCache: XtreamCatalogueCache
+    private let allowedOutputFormats: [String]
+    private let serverTimeZone: TimeZone?
 
     var accountScope: String {
         let identity = "\(server.baseURL.absoluteString)\n\(credentials.username)"
@@ -84,11 +105,28 @@ struct XtreamAPIService: XtreamServicing {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    init(serverURL: String, credentials: ProviderCredentials, session: URLSession = .shared) throws {
+    init(serverURL: String, credentials: ProviderCredentials, session: URLSession? = nil) throws {
         self.server = try XtreamServerURL(serverURL)
         self.credentials = credentials
-        self.session = session
+        self.session = session ?? Self.providerSession
         catalogueCache = XtreamCatalogueCache()
+        allowedOutputFormats = []
+        serverTimeZone = nil
+    }
+
+    private init(server: XtreamServerURL, credentials: ProviderCredentials, session: URLSession,
+                 catalogueCache: XtreamCatalogueCache, account: XtreamAccount) {
+        self.server = server
+        self.credentials = credentials
+        self.session = session
+        self.catalogueCache = catalogueCache
+        allowedOutputFormats = account.allowedOutputFormats
+        serverTimeZone = account.serverInfo?.timeZone.flatMap(TimeZone.init(identifier:))
+    }
+
+    func configured(for account: XtreamAccount) -> XtreamAPIService {
+        XtreamAPIService(server: server, credentials: credentials, session: session,
+                         catalogueCache: catalogueCache, account: account)
     }
 
     func authenticate() async throws -> XtreamAccount {
@@ -99,7 +137,7 @@ struct XtreamAPIService: XtreamServicing {
     func fetchLiveCategories() async throws -> [LiveCategory] {
         if case .liveCategories(let cached)? = await catalogueCache.value(for: "liveCategories") { return cached }
         let data = try await request(action: "get_live_categories")
-        let categories = try decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
+        let categories = try await decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
         await catalogueCache.store(.liveCategories(categories), for: "liveCategories")
         return categories
     }
@@ -108,7 +146,7 @@ struct XtreamAPIService: XtreamServicing {
         let cacheKey = "liveStreams:\(categoryID.map { "category:\($0)" } ?? "all")"
         if case .liveStreams(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_live_streams", categoryID: categoryID)
-        let channels = try decodeList(LiveChannel.self, from: data, wrapperKeys: ["streams", "channels", "data"])
+        let channels = try await decodeList(LiveChannel.self, from: data, wrapperKeys: ["streams", "channels", "data"])
         await catalogueCache.store(.liveStreams(channels), for: cacheKey)
         return channels
     }
@@ -116,7 +154,7 @@ struct XtreamAPIService: XtreamServicing {
     func fetchVODCategories() async throws -> [LiveCategory] {
         if case .vodCategories(let cached)? = await catalogueCache.value(for: "vodCategories") { return cached }
         let data = try await request(action: "get_vod_categories")
-        let categories = try decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
+        let categories = try await decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
         await catalogueCache.store(.vodCategories(categories), for: "vodCategories")
         return categories
     }
@@ -125,7 +163,7 @@ struct XtreamAPIService: XtreamServicing {
         let cacheKey = "vodMovies:\(categoryID.map { "category:\($0)" } ?? "all")"
         if case .vodMovies(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_vod_streams", categoryID: categoryID)
-        let movies = try decodeList(VODMovie.self, from: data, wrapperKeys: ["streams", "movies", "data"])
+        let movies = try await decodeList(VODMovie.self, from: data, wrapperKeys: ["streams", "movies", "data"])
         await catalogueCache.store(.vodMovies(movies), for: cacheKey)
         return movies
     }
@@ -142,7 +180,7 @@ struct XtreamAPIService: XtreamServicing {
     func fetchSeriesCategories() async throws -> [LiveCategory] {
         if case .seriesCategories(let cached)? = await catalogueCache.value(for: "seriesCategories") { return cached }
         let data = try await request(action: "get_series_categories")
-        let categories = try decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
+        let categories = try await decodeList(LiveCategory.self, from: data, wrapperKeys: ["categories", "data"])
         await catalogueCache.store(.seriesCategories(categories), for: "seriesCategories")
         return categories
     }
@@ -151,7 +189,7 @@ struct XtreamAPIService: XtreamServicing {
         let cacheKey = "series:\(categoryID.map { "category:\($0)" } ?? "all")"
         if case .series(let cached)? = await catalogueCache.value(for: cacheKey) { return cached }
         let data = try await request(action: "get_series", categoryID: categoryID)
-        let series = try decodeList(TVSeries.self, from: data, wrapperKeys: ["series", "streams", "data"])
+        let series = try await decodeList(TVSeries.self, from: data, wrapperKeys: ["series", "streams", "data"])
         await catalogueCache.store(.series(series), for: cacheKey)
         return series
     }
@@ -173,20 +211,31 @@ struct XtreamAPIService: XtreamServicing {
             action: "get_short_epg",
             extraQuery: ["stream_id": streamID, "limit": String(boundedLimit)]
         )
-        let programmes = try decodeList(EPGProgram.self, from: data, wrapperKeys: ["epg_listings", "programmes", "data"])
+        let programmes = try await decodeList(EPGProgram.self, from: data, wrapperKeys: ["epg_listings", "programmes", "data"], timeZone: serverTimeZone)
         await catalogueCache.store(.epg(programmes), for: cacheKey, lifetime: 60)
         return programmes
     }
 
     func liveStreamURL(for channel: LiveChannel) throws -> URL? {
-        if let directURL = channel.streamURL { return directURL }
-        return try server.streamURL(
-            username: credentials.username,
-            password: credentials.password,
-            endpoint: "live",
-            identifier: channel.id,
-            fileExtension: "ts"
-        )
+        try livePlaybackSource(for: channel)?.urls.first
+    }
+
+    func livePlaybackSource(for channel: LiveChannel) throws -> PlaybackSource? {
+        // Xtream servers commonly advertise m3u8 and ts. Prefer HLS on tvOS.
+        let advertised = Set(allowedOutputFormats.map { $0.lowercased() })
+        let unknown = advertised.isEmpty
+        let supportsHLS = unknown || !advertised.isDisjoint(with: ["m3u8", "hls"])
+        let supportsTS = unknown || !advertised.isDisjoint(with: ["ts", "mpegts", "mpeg-ts"])
+        func generated(_ ext: String) throws -> URL {
+            try server.streamURL(username: credentials.username, password: credentials.password,
+                                 endpoint: "live", identifier: channel.id, fileExtension: ext)
+        }
+        var urls: [URL] = []
+        if let direct = channel.streamURL, PlaybackFormat(url: direct) == .hls { urls.append(direct) }
+        if supportsHLS { urls.append(try generated("m3u8")) }
+        if let direct = channel.streamURL { urls.append(direct) }
+        if supportsTS { urls.append(try generated("ts")) }
+        return urls.isEmpty ? nil : PlaybackSource(urls: urls)
     }
 
     func vodStreamURL(for movie: VODMovie) throws -> URL? {
@@ -240,7 +289,11 @@ struct XtreamAPIService: XtreamServicing {
         }
     }
 
-    private func decodeList<Model: Decodable>(_ model: Model.Type, from data: Data, wrapperKeys: [String]) throws -> [Model] {
-        try XtreamListDecoder.decode(model, from: data, wrapperKeys: wrapperKeys)
+    private func decodeList<Model: Decodable & Sendable>(_ model: Model.Type, from data: Data,
+                                                        wrapperKeys: [String], timeZone: TimeZone? = nil) async throws -> [Model] {
+        let work = Task.detached(priority: .userInitiated) {
+            try XtreamListDecoder.decode(model, from: data, wrapperKeys: wrapperKeys, timeZone: timeZone)
+        }
+        return try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
     }
 }

@@ -46,6 +46,11 @@
 		A10000000000000000000026 /* GlobalSearchViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* GlobalSearchViewModel.swift */; };
 		A10000000000000000000027 /* GlobalSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* GlobalSearchView.swift */; };
 		A10000000000000000000028 /* PlaybackProgressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002A /* PlaybackProgressStore.swift */; };
+		A10000000000000000000029 /* PlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002B /* PlaybackCoordinator.swift */; };
+		A1000000000000000000002A /* TVVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002C /* TVVLCKit.xcframework */; };
+		A1000000000000000000002B /* TVVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002C /* TVVLCKit.xcframework */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A1000000000000000000002C /* TVVLCKit-COPYING.txt in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002D /* TVVLCKit-COPYING.txt */; };
+		A1000000000000000000002D /* ThirdPartyNotices.md in Resources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002E /* ThirdPartyNotices.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -91,10 +96,18 @@
 		B10000000000000000000028 /* GlobalSearchViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchViewModel.swift; sourceTree = "<group>"; };
 		B10000000000000000000029 /* GlobalSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchView.swift; sourceTree = "<group>"; };
 		B1000000000000000000002A /* PlaybackProgressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackProgressStore.swift; sourceTree = "<group>"; };
+		B1000000000000000000002B /* PlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackCoordinator.swift; sourceTree = "<group>"; };
+		B1000000000000000000002C /* TVVLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/TVVLCKit.xcframework; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002D /* TVVLCKit-COPYING.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Vendor/TVVLCKit-COPYING.txt; sourceTree = SOURCE_ROOT; };
+		B1000000000000000000002E /* ThirdPartyNotices.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = ThirdPartyNotices.md; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		C1000000000000000000000A /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (A1000000000000000000002B /* TVVLCKit.xcframework in Embed Frameworks */,); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFrameworksBuildPhase section */
-		C10000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A1000000000000000000002A /* TVVLCKit.xcframework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000005 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004 /* StreamOneTVUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -110,6 +123,9 @@
 				D10000000000000000000002 /* StreamOneTV */,
 				D10000000000000000000004 /* StreamOneTVUITests */,
 				D10000000000000000000009 /* StreamOneTVTests */,
+				B1000000000000000000002C /* TVVLCKit.xcframework */,
+				B1000000000000000000002D /* TVVLCKit-COPYING.txt */,
+				B1000000000000000000002E /* ThirdPartyNotices.md */,
 				D10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -147,7 +163,7 @@
 			sourceTree = "<group>";
 		};
 		D10000000000000000000005 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000008 /* ProviderCredentials.swift */, B10000000000000000000009 /* XtreamAccount.swift */, B1000000000000000000000A /* LiveCategory.swift */, B1000000000000000000000B /* LiveChannel.swift */, B1000000000000000000001A /* LiveChannelIndex.swift */, B10000000000000000000022 /* EPGProgram.swift */, B10000000000000000000023 /* VODMovie.swift */, B10000000000000000000024 /* TVSeries.swift */,); path = Models; sourceTree = "<group>"; };
-		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */, B1000000000000000000001B /* XtreamListDecoder.swift */, B1000000000000000000001C /* FavoritesStore.swift */, B1000000000000000000001F /* PlaybackEngine.swift */, B1000000000000000000002A /* PlaybackProgressStore.swift */,); path = Services; sourceTree = "<group>"; };
+		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */, B1000000000000000000001B /* XtreamListDecoder.swift */, B1000000000000000000001C /* FavoritesStore.swift */, B1000000000000000000001F /* PlaybackEngine.swift */, B1000000000000000000002A /* PlaybackProgressStore.swift */, B1000000000000000000002B /* PlaybackCoordinator.swift */,); path = Services; sourceTree = "<group>"; };
 		D10000000000000000000007 /* ViewModels */ = {isa = PBXGroup; children = (B10000000000000000000010 /* AppSessionViewModel.swift */, B10000000000000000000011 /* LoginViewModel.swift */, B10000000000000000000012 /* LiveTVViewModel.swift */, B10000000000000000000025 /* MediaLibraryViewModel.swift */, B10000000000000000000028 /* GlobalSearchViewModel.swift */,); path = ViewModels; sourceTree = "<group>"; };
 		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */, B1000000000000000000001D /* ChannelLogoImage.swift */, B10000000000000000000020 /* PlaybackScreen.swift */, B10000000000000000000026 /* MediaLibraryView.swift */, B10000000000000000000027 /* EPGGuideView.swift */, B10000000000000000000029 /* GlobalSearchView.swift */,); path = Views; sourceTree = "<group>"; };
 		D10000000000000000000009 /* StreamOneTVTests */ = {isa = PBXGroup; children = (B10000000000000000000015 /* XtreamParsingTests.swift */, B1000000000000000000001E /* LiveLibraryPerformanceTests.swift */, B10000000000000000000021 /* PlaybackStateTests.swift */, D1000000000000000000000A /* Fixtures */,); path = StreamOneTVTests; sourceTree = "<group>"; };
@@ -162,6 +178,7 @@
 				C10000000000000000000001 /* Frameworks */,
 				C10000000000000000000002 /* Sources */,
 				C10000000000000000000003 /* Resources */,
+				C1000000000000000000000A /* Embed Frameworks */,
 			);
 			buildRules = ();
 			dependencies = ();
@@ -226,7 +243,7 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		C10000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000003 /* Assets.xcassets in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000003 /* Assets.xcassets in Resources */, A1000000000000000000002C /* TVVLCKit-COPYING.txt in Resources */, A1000000000000000000002D /* ThirdPartyNotices.md in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -264,6 +281,7 @@
 				A10000000000000000000026 /* GlobalSearchViewModel.swift in Sources */,
 				A10000000000000000000027 /* GlobalSearchView.swift in Sources */,
 				A10000000000000000000028 /* PlaybackProgressStore.swift in Sources */,
+				A10000000000000000000029 /* PlaybackCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -300,6 +318,7 @@
 				INFOPLIST_FILE = StreamOneTV/Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "StreamOne TV";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAMONE_UI_TESTING";
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -320,6 +339,7 @@
 				INFOPLIST_FILE = StreamOneTV/Info.plist;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "StreamOne TV";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;

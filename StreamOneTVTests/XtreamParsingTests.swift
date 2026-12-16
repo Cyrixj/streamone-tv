@@ -90,6 +90,31 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertEqual(programmes.first?.summary, "Fixture description")
     }
 
+    func testEPGDecodesBase64AndUsesServerTimeZoneForLocalDates() throws {
+        let data = Data(#"{"epg_listings":[{"stream_id":"42","title":"Tm93IFNob3c=","description":"Rml4dHVyZSBkZXNjcmlwdGlvbg==","start":"2026-01-02 12:00:00","end":"2026-01-02 13:00:00"}]}"#.utf8)
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 7_200))
+        let programmes = try XtreamListDecoder.decode(EPGProgram.self, from: data, wrapperKeys: ["epg_listings"], timeZone: zone)
+        let programme = try XCTUnwrap(programmes.first)
+        XCTAssertEqual(programme.streamID, "42")
+        XCTAssertEqual(programme.title, "Now Show")
+        XCTAssertEqual(programme.summary, "Fixture description")
+        XCTAssertEqual(programme.startDate, ISO8601DateFormatter().date(from: "2026-01-02T10:00:00Z"))
+        XCTAssertEqual(EPGProgram.parseDate("1760000000000", timeZone: nil), Date(timeIntervalSince1970: 1_760_000_000))
+        XCTAssertEqual(EPGProgram.decodeText("Plain programme"), "Plain programme")
+    }
+
+    func testPageKeepsLargeResultsBoundedAndPreservesPositions() {
+        var page = LibraryPage()
+        page.reset(Array(0..<100_000))
+        XCTAssertEqual(page.currentPositions.count, LibraryPage.size)
+        XCTAssertEqual(page.totalCount, 100_000)
+        XCTAssertTrue(page.move(to: 100))
+        XCTAssertEqual(page.currentPositions.first, 15_000)
+        page.reveal(position: 99_999)
+        XCTAssertEqual(page.currentPositions.last, 99_999)
+        XCTAssertFalse(page.move(to: page.pageCount))
+    }
+
     func testGlobalSearchCombinesContentFiltersAndAccentInsensitiveNames() async throws {
         let service = SearchFixtureService(accountScope: UUID().uuidString)
         let viewModel = await MainActor.run { GlobalSearchViewModel(service: service) }
