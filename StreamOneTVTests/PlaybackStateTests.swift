@@ -247,8 +247,13 @@ final class PlaybackStateTests: XCTestCase {
         let av = AVPlayerPlaybackEngine(source: PlaybackSource(url: fixtureURL("fixture-damaged.mp4")),
                                         automaticallyRetry: false)
         defer { av.stop() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
         let layer = AVPlayerLayer()
+        layer.frame = window.bounds
+        window.layer.addSublayer(layer)
+        window.isHidden = false
         av.attachVideoLayer(layer)
+        defer { layer.player = nil; window.isHidden = true }
         var reportedPlaying = false
         let failed = await waitUntil(timeout: 32) {
             if av.state == .playing { reportedPlaying = true }
@@ -258,6 +263,7 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertFalse(reportedPlaying)
         XCTAssertTrue(failed, av.diagnostics.reason)
         XCTAssertFalse(av.diagnostics.failures.isEmpty)
+        XCTAssertNil(av.diagnostics.video.pixelFormat)
         print("PLAYBACK_PROBE damaged video \(av.diagnostics.reason)")
     }
 
@@ -301,33 +307,11 @@ final class PlaybackStateTests: XCTestCase {
         window.isHidden = false
         engine.attachVideoLayer(layer)
         defer { layer.player = nil; window.isHidden = true }
-        let deadline = Date().addingTimeInterval(timeout)
-        var attached: AVPlayerItem?
-        var output: AVPlayerItemVideoOutput?
-        var sawFrame = false
-        while Date() < deadline {
-            if let item = engine.player.currentItem, item !== attached {
-                let newOutput = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-                ])
-                item.add(newOutput)
-                attached = item
-                output = newOutput
-                sawFrame = false
-            }
-            if let item = attached, let output, engine.player.currentItem === item {
-                let time = item.currentTime()
-                if output.hasNewPixelBuffer(forItemTime: time),
-                   output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil {
-                    sawFrame = true
-                }
-                if requireVideo, sawFrame, layer.isReadyForDisplay, engine.state == .playing { return true }
-                if !requireVideo, engine.state == .playing { return true }
-            }
-            if case .failed = engine.state { return false }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        return await waitUntil(timeout: timeout) {
+            guard engine.state == .playing else { return false }
+            if !requireVideo { return true }
+            return engine.diagnostics.video.pixelFormat != nil && layer.isReadyForDisplay
         }
-        return false
     }
 
     @MainActor

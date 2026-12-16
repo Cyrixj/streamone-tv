@@ -330,6 +330,7 @@ struct PlaybackScreen: View {
         case .failed(let message):
             VStack(spacing: 14) {
                 Text(message).font(.callout).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("playbackFailure")
                 HStack {
                     Button("Retry") { engine.retry(); setControls(false) }.focused($failureFocused)
                     Button("Diagnostics") { interaction = .diagnostics; showingDiagnostics = true }
@@ -339,7 +340,6 @@ struct PlaybackScreen: View {
             }
             .padding(24)
             .background(palette.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
-            .accessibilityIdentifier("playbackFailure")
         case .finished:
             if isLive || currentQueueIndex + 1 >= queueCount {
                 Button("Play Again") { engine.retry(); setControls(false) }.buttonStyle(StreamFocusStyle())

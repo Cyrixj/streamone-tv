@@ -452,19 +452,17 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         let audioTrack = tracks.first { $0.mediaType == .audio }
         let size = item.presentationSize
         let hasDimensions = size.width > 0 && size.height > 0
-        let presenting = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
-        info.outputAvailable = presenting
-        let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil ? .video :
+        let layerReady = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
+        info.outputAvailable = layerReady
+        let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil || layerReady ? .video :
             (audioTrack != nil && tracks.count == itemTracks.count ? .audioOnly : .unknown)
-        info.readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
-        info.layout = videoMonitor.layout
         if hasDimensions { info.resolution = "\(Int(size.width)) × \(Int(size.height))" }
         if let frames = item.accessLog()?.events.last?.numberOfDroppedVideoFrames, frames >= 0 {
             info.dropped = frames
         }
-        if presenting {
-            removeDecoderProbe(from: item)
-        } else if videoMonitor.shouldProbeDecoder, info.pixelFormat == nil, videoLayer != nil {
+        // A ready layer can still have no decoded images when the decoder is failing.
+        // Take one sample in the source pixel format and leave normal rendering enabled.
+        if info.pixelFormat == nil, videoLayer != nil, layout == .video || videoMonitor.shouldProbeDecoder {
             if decoderProbe == nil {
                 let probe = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
                 probe.suppressesPlayerRendering = false
@@ -478,6 +476,9 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                 removeDecoderProbe(from: item)
             }
         }
+        let presenting = layerReady && info.pixelFormat != nil
+        info.readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
+        info.layout = videoMonitor.layout
         if diagnostics.video != info { diagnostics.video = info }
         refreshVideoTrackDetails(item, video: videoTrack, audio: audioTrack)
     }
@@ -503,7 +504,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func failVideo(_ item: AVPlayerItem) {
-        let decoded: Bool? = diagnostics.video.pixelFormat == nil ? nil : true
+        let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : (decoderProbe == nil ? nil : false)
         let failure = videoMonitor.failure(decoded: decoded)
         diagnostics.video.readiness = failure
         fail(item, reason: failure.rawValue)
