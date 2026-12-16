@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/playlist-manager
+      - feature/premium-ui
   workflow_dispatch:
 
 permissions:

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/playlist-manager
+      - feature/premium-ui
   workflow_dispatch:
 
 permissions:
@@ -248,6 +249,7 @@ jobs:
           python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/streamone-playback-fixtures"
 
       - name: Run playback, navigation, and performance tests
+        id: tests
         shell: bash
         env:
           SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
@@ -287,6 +289,27 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG STREAMONE_UI_TESTING STREAMONE_PLAYBACK_FIXTURES" \
             test | tee "$RUNNER_TEMP/xcodebuild-ui-tests.log"
+
+      - name: Export premium interface screenshots
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/StreamOneTVUITests.xcresult"
+          if [[ ! -d "$result" ]]; then
+            echo '::warning::No test result bundle is available for screenshot export.'
+            exit 0
+          fi
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/streamone-attachments"
+          python3 scripts/export-premium-screenshots.py "$RUNNER_TEMP/streamone-attachments" "$RUNNER_TEMP/premium-screenshots"
+
+      - name: Upload premium interface screenshots
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-premium-screenshots
+          path: ${{ runner.temp }}/premium-screenshots/*.png
+          if-no-files-found: warn
 
       - name: Upload simulator screenshot
         if: ${{ always() && steps.smoke.outcome != 'skipped' }}

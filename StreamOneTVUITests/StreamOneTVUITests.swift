@@ -64,7 +64,7 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 10))
         focus(play, with: .down)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 10))
+        showPlaybackOptions(app)
     }
 
     func testSeriesSeasonAndEpisodeNavigationWithSiriRemote() {
@@ -85,12 +85,124 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(episode.waitForExistence(timeout: 5))
         focus(episode, with: .down)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["Diagnostics"].waitForExistence(timeout: 10))
+        showPlaybackOptions(app)
     }
 
     func testGuideShowsDecodedProgramme() {
         let app = launch(section: "guide")
         XCTAssertTrue(app.staticTexts["Now Show"].waitForExistence(timeout: 15))
+    }
+
+    func testLiveRemoteSwitchingAndOverlay() {
+        let app = launch(section: "live")
+        let channel = app.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 15))
+        focus(channel, with: .right)
+        XCUIRemote.shared.press(.select)
+        let surface = app.buttons["playbackSurface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 15))
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed, app.debugDescription)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                                object: app.buttons["hidePlaybackControlsButton"])
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
+        XCUIRemote.shared.press(.up)
+        XCUIRemote.shared.press(.down)
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 6))
+        XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(app.staticTexts["Programme information unavailable."].waitForExistence(timeout: 6)
+            || app.staticTexts["Now Show"].waitForExistence(timeout: 2))
+        XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(channel.waitForExistence(timeout: 10))
+    }
+
+    func testVLCPlaybackOptions() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-StreamOneTV.playbackMode", "VLC"]
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "live"
+        app.launch()
+        let channel = app.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 15))
+        focus(channel, with: .right)
+        XCUIRemote.shared.press(.select)
+        let surface = app.buttons["playbackSurface"]
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "VLC playing"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 25), .completed, app.debugDescription)
+    }
+
+    func testPremiumScreenshots() {
+        let home = showcase(section: "home")
+        XCTAssertTrue(home.staticTexts["STREAMONE TV"].waitForExistence(timeout: 15))
+        capture(home, name: "Home")
+        home.terminate()
+
+        let live = showcase(section: "live")
+        let channel = live.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 15))
+        capture(live, name: "LiveTV")
+        focus(channel, with: .right)
+        XCUIRemote.shared.press(.select)
+        let surface = live.buttons["playbackSurface"]
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed)
+        capture(live, name: "FullscreenPlayback")
+        live.terminate()
+
+        for (section, title, itemID, detailName) in [
+            ("movies", "Movies", "movies-item-movie-1", "MovieDetails"),
+            ("series", "Series", "series-item-series-1", "SeriesDetails")
+        ] {
+            let app = showcase(section: section)
+            let item = app.buttons[itemID]
+            XCTAssertTrue(item.waitForExistence(timeout: 15))
+            capture(app, name: title)
+            focus(item, with: .right)
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(app.staticTexts["mediaDetailTitle"].waitForExistence(timeout: 10))
+            capture(app, name: detailName)
+            app.terminate()
+        }
+        for (section, title, marker) in [
+            ("guide", "TVGuide", "guideSelectedChannel"),
+            ("search", "Search", "globalSearchField"),
+            ("settings", "Settings", "Settings")
+        ] {
+            let app = showcase(section: section)
+            XCTAssertTrue(app.descendants(matching: .any)[marker].firstMatch.waitForExistence(timeout: 15))
+            capture(app, name: title)
+            app.terminate()
+        }
+    }
+
+    private func showcase(section: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_SHOWCASE"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = section
+        app.launch()
+        return app
+    }
+
+    private func capture(_ app: XCUIApplication, name: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "StreamOneTV-" + name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func showPlaybackOptions(_ app: XCUIApplication) {
+        let options = app.buttons["playbackOptionsButton"]
+        if !options.exists { XCUIRemote.shared.press(.select) }
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
     }
 
     private func launch(section: String) -> XCUIApplication {

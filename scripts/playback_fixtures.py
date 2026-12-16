@@ -4,11 +4,43 @@ import argparse
 import http.server
 import json
 import mimetypes
+import math
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import urllib.parse
+import zlib
+
+
+def artwork(directory):
+    """Draw original, deterministic artwork for simulator screenshots only."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    palettes = [(24, 85, 110), (92, 57, 113), (130, 76, 45)]
+    for variant, color in enumerate(palettes, 1):
+        width, height = 300, 440
+        rows = bytearray()
+        for y in range(height):
+            rows.append(0)
+            for x in range(width):
+                nx, ny = x / width, y / height
+                glow = max(0, 1 - math.hypot((nx - .68) * 1.5, (ny - .29) * 2.1))
+                ridge = .57 + .09 * math.sin(nx * 10 + variant) + .035 * math.sin(nx * 23)
+                mountain = ny > ridge
+                sun = math.hypot(nx - .68, (ny - .29) * height / width) < .14
+                rgb = [int(max(0, min(255, color[i] * (.45 + .55 * (1 - ny)) + glow * (55, 49, 36)[i])))
+                       for i in range(3)]
+                if sun:
+                    rgb = [min(255, c + 72) for c in rgb]
+                if mountain:
+                    rgb = [int(c * (.40 + .25 * (1 - ny))) for c in rgb]
+                rows.extend(rgb)
+        png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        png += chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b"")
+        (directory / f"artwork-{variant}.png").write_bytes(png)
 
 
 def generate(directory):
@@ -19,6 +51,7 @@ def generate(directory):
     if not ffprobe:
         raise SystemExit("ffprobe is required to validate playback fixtures")
     directory.mkdir(parents=True, exist_ok=True)
+    artwork(directory)
 
     def run(*arguments):
         subprocess.run(
@@ -30,7 +63,7 @@ def generate(directory):
     run(
         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-        "-t", "8", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+        "-t", "30", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
         "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "3.0",
         "-g", "48", "-sc_threshold", "0",
         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(movie),
