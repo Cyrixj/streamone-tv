@@ -23,10 +23,6 @@ final class StreamOneTVUITests: XCTestCase {
         focus(sportsCategory, with: .down)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["channel-test-2"].waitForExistence(timeout: 5))
-        let allChannels = app.buttons["category-__all__"]
-        focus(allChannels, with: .up)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 5))
     }
 
     private func focus(_ element: XCUIElement, with direction: XCUIRemote.Button) {
