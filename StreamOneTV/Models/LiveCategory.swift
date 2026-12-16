@@ -32,6 +32,9 @@ struct LiveCategory: Decodable, Identifiable, Hashable, Sendable {
 }
 
 func flexibleString<Key: CodingKey>(_ container: KeyedDecodingContainer<Key>, forKey key: Key) -> String? {
+    // Avoid constructing keyNotFound errors for the many optional aliases absent
+    // from normal Xtream rows. Large catalogues contain tens of thousands of these.
+    guard container.contains(key) else { return nil }
     if let value = try? container.decode(String.self, forKey: key) { return value }
     if let value = try? container.decode(Int64.self, forKey: key) { return String(value) }
     if let value = try? container.decode(Double.self, forKey: key) { return String(value) }

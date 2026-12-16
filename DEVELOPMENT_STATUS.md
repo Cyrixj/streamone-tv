@@ -19,7 +19,7 @@
 - Reducing card density, allowing longer channel/category names, and softening focus styling.
 - Persisting favourites under a hashed provider-account scope with an explicit clear action.
 - Adding generated 1,000, 10,000, and 30,000 channel fixtures, 300 categories, and XCTest clock/memory measurements.
-- Status: code and generated tests are in place; Xcode and tvOS tools are unavailable on the current Windows host. GitHub Actions must compile and run the tests before these changes are considered verified.
+- Status: code and generated tests passed on GitHub Actions for the last validated revision. A follow-up decoder optimization is pending another run; Xcode and tvOS tools are unavailable on the current Windows host.
 
 ### Phase B: playback
 
@@ -36,23 +36,25 @@
 - Added series category/stream requests, on-demand series detail and episode parsing for dictionary and flat-array responses, season selection, episode playback with next-episode continuation, watched indicators, and series favourites.
 - Added a short-EPG fetch on selected channels, a bounded 20-channel programme cache, and a native now/next guide tab. EPG loads only for the selected channel.
 - Added fixture tests for alternate response fields, inconsistent series season formats, and EPG timestamps.
-- Status: simulator and provider playback remain unverified; no real IPTV credentials or stream was used.
+- Status: the app launched successfully in the tvOS simulator. Provider playback remains unverified; no real IPTV credentials or stream was used.
 
 ### Phases F–G: persistent data and global search
 
 - Live, movie, and series favourites, playback progress, recent live channels, movie/episode history, audio/subtitle preferences, last category choices, and recent searches are scoped to the hashed provider account.
 - Added Continue Watching and Recently Watched shelves, resume behavior, recently watched live channels, episode watched markers, and a clear-account-data action that leaves Keychain credentials intact.
 - Added debounced accent-insensitive global search across Live TV, VOD, and series with type/category filters and account-scoped recent searches. Large-library result/index construction now runs off the main actor.
-- Status: these features are implemented but still need Actions verification. The brief explicitly allows a stable now/next EPG if the full time-grid guide is not reliable overnight; XMLTV and the full time-grid remain future work.
+- Status: the simulator build and unit/UI tests passed on GitHub Actions. The brief explicitly allows a stable now/next EPG if the full time-grid guide is not reliable overnight; XMLTV and the full time-grid remain future work.
 - No provider credentials or copyrighted streams are used by the added tests.
 
 ## Verification and limitations
 
-- GitHub Actions was started for commit `d10815406cc50cb468f4df636959b4836480e849`. The [simulator run](https://github.com/Cyrixj/streamone-tv/actions/runs/49702587956) failed at destination discovery because the runner had only a generic tvOS Simulator placeholder and no installed tvOS simulator runtime. The [device IPA run](https://github.com/Cyrixj/streamone-tv/actions/runs/49702588019) reached Swift compilation, then failed on tvOS 16 API compatibility in the playback controls and an inferred optional return type in the logo loader. No IPA, simulator launch, screenshot, or test result was produced by that commit.
-- The workflow now conditionally downloads and imports Apple's tvOS simulator runtime when the runner exposes no concrete simulator. The tvOS 16 playback controls and logo-loader typing have been corrected; CI must rerun before they are considered verified.
-- The [follow-up device run](https://github.com/Cyrixj/streamone-tv/actions/runs/49703431140) found two more tvOS 16 `Menu` controls and argument-order errors in the Movies/Series and Search views. Those have been corrected; the next Actions run will determine whether more compiler issues remain.
-- No unit, UI, or simulator smoke test has passed yet. The current Windows host does not have `xcodebuild`, `xcrun`, or Swift, so validation depends on the rerun Actions workflows.
-- The local GitHub CLI token still reports invalid, but Git's credential manager successfully pushed commit `d108154` to `origin/main`; `git ls-remote` confirmed the remote branch SHA. The connected GitHub API account can read its profile but cannot access this private repository through the GitHub integration, which returns 404.
+- Commit `89afc8a181a203019c95a1f838f040279c2781a7` passed the [tvOS simulator workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49703849716) and [unsigned device IPA workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49703849962). The simulator workflow built and launched the app, captured a screenshot, and passed 27 unit tests plus 2 UI tests. The IPA workflow validated bundle identifier `com.streamone.tv`, arm64 architecture, and tvOS device platform; it found no simulator binaries, embedded frameworks, dylibs, certificates, or provisioning profiles.
+- XCTest's generated 30,000-channel decoder benchmark averaged 24.849 seconds on the GitHub-hosted simulator. The 30,000-channel index/search benchmark averaged 2.405 seconds. These are simulator test-process measurements, not physical Apple TV measurements; memory deltas were noisy. A follow-up change checks for optional JSON keys before attempting alias decoding to avoid generating missing-key errors. That optimization is awaiting CI verification.
+- The IPA's asset catalog compiled and linked without errors, but the source catalog contains no file-backed assets, so the built app has no `Assets.car`. This is an empty catalog result, not an asset compilation failure.
+- The current Windows host does not have `xcodebuild`, `xcrun`, or Swift; builds and tests run in GitHub Actions.
+- Physical Apple TV performance and playback against an authorized provider stream have not been tested. No real IPTV credentials or copyrighted streams were used.
+- The optional VLCKit integration remains unevaluated for arm64 device and simulator slices, app-size impact, signing, and FlareStore compatibility.
+- The attached overnight brief ends mid-sentence in Phase G; requirements after “Ensure large libraries” were not present in the supplied file.
 - Physical-device performance has not been measured in this session.
 - Playback, resume, track selection, and switching have not been tested against an authorized provider stream or on the user's Apple TV in this session.
 - The optional VLCKit integration remains unevaluated for arm64 device and simulator slices, app-size impact, signing, and FlareStore compatibility.
