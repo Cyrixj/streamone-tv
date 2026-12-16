@@ -7,16 +7,18 @@ struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
     var categoryID: String?
     let streamURL: URL?
     let channelNumber: String?
+    var addedAt: Date? = nil
     var customLogoData: Data? = nil
     var playlistSourceCategoryID: String? = nil
 
-    init(id: String, name: String, logoURL: URL? = nil, categoryID: String? = nil, streamURL: URL? = nil, channelNumber: String? = nil) {
+    init(id: String, name: String, logoURL: URL? = nil, categoryID: String? = nil, streamURL: URL? = nil, channelNumber: String? = nil, addedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.logoURL = logoURL
         self.categoryID = categoryID
         self.streamURL = streamURL
         self.channelNumber = channelNumber
+        self.addedAt = addedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -31,6 +33,7 @@ struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
         case directSource = "direct_source"
         case url
         case number = "num"
+        case added
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +53,7 @@ struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
             validAbsoluteURL(flexibleString(container, forKey: $0))
         }.first
         self.channelNumber = flexibleString(container, forKey: .number)
+        self.addedAt = providerAddedDate(flexibleString(container, forKey: .added))
     }
 }
 

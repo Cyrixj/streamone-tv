@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct LiveTVView: View {
+    @Environment(\.streamPalette) private var palette
+    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
     @ObservedObject var viewModel: LiveTVViewModel
     let account: XtreamAccount
     @ObservedObject var playlistManager: PlaylistManager
@@ -11,21 +14,32 @@ struct LiveTVView: View {
     @State private var playbackErrorMessage = ""
     @State private var playbackRequest: LivePlaybackRequest?
     @State private var previewTask: Task<Void, Never>?
+    @State private var categoryNames: [String: String] = [:]
     @FocusState private var focusedCategory: String?
     @FocusState private var focusedChannel: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             header
-            HStack(alignment: .top, spacing: 24) {
-                categories.frame(width: 255).focusSection()
+            HStack(alignment: .top, spacing: 32) {
+                categories.frame(width: 275).focusSection()
+                Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1)
                 channels.frame(maxWidth: .infinity).focusSection()
-                programmePanel.frame(width: 350, alignment: .topLeading).focusSection()
             }
         }
         .padding(.horizontal, 58).padding(.vertical, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { focusedCategory = viewModel.selectedCategoryID ?? "__all__" }
+        .onAppear {
+            focusedCategory = viewModel.selectedCategoryID ?? "__all__"
+            categoryNames = Dictionary(viewModel.categories.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+        .onChange(of: viewModel.categories) { values in
+            categoryNames = Dictionary(values.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+        .task(id: StreamArtworkSelection(url: viewModel.selectedChannel?.logoURL, appearance: appearance)) {
+            await themeArtwork.update(url: viewModel.selectedChannel?.logoURL,
+                                      enabled: StreamAppearance.resolve(appearance) == .adaptive)
+        }
         .onDisappear { previewTask?.cancel() }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
@@ -70,26 +84,31 @@ struct LiveTVView: View {
             TextField("Search channels", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 16).frame(width: 330, height: 50)
-                .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 12))
+                .background(palette.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 15))
                 .accessibilityIdentifier("channelSearchField")
         }
     }
 
     private var categories: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Categories").font(.headline).foregroundStyle(StreamDesign.muted)
+            Text("Browse").font(.headline.weight(.medium)).foregroundStyle(StreamDesign.muted).padding(.leading, 14)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
-                    category("All Channels", id: "__all__", selected: viewModel.selectedCategoryID == nil &&
-                             !viewModel.showingFavorites && !viewModel.showingRecentlyWatched) { viewModel.selectAll() }
-                    category("Favourites", id: "__favorites__", selected: viewModel.showingFavorites) { viewModel.selectFavorites() }
                     if !viewModel.recentlyWatchedChannelIDs.isEmpty {
-                        category("Recently Watched", id: "__recent__", selected: viewModel.showingRecentlyWatched) {
+                        category("Recently Watched", icon: "clock.arrow.circlepath", id: "__recent__", selected: viewModel.showingRecentlyWatched) {
                             viewModel.selectRecentlyWatched()
                         }
                     }
+                    category("Favourites", icon: "heart", id: "__favorites__", selected: viewModel.showingFavorites) { viewModel.selectFavorites() }
+                    category("All Live Streams", icon: "tv", id: "__all__", selected: viewModel.selectedCategoryID == nil &&
+                             !viewModel.showingFavorites && !viewModel.showingRecentlyWatched && !viewModel.showingRecentlyAdded) { viewModel.selectAll() }
+                    if !viewModel.recentlyAddedChannelIDs.isEmpty {
+                        category("Recently Added", icon: "clock.badge.plus", id: "__added__", selected: viewModel.showingRecentlyAdded) {
+                            viewModel.selectRecentlyAdded()
+                        }
+                    }
                     ForEach(viewModel.categories) { item in
-                        category(item.name, id: item.id, selected: viewModel.selectedCategoryID == item.id) {
+                        category(item.name, icon: item.id.hasPrefix("custom-") ? "folder" : "line.3.horizontal", id: item.id, selected: viewModel.selectedCategoryID == item.id) {
                             viewModel.selectCategory(item)
                         }
                     }
@@ -98,15 +117,16 @@ struct LiveTVView: View {
         }
     }
 
-    private func category(_ title: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func category(_ title: String, icon: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.callout).frame(width: 22)
+                    .foregroundStyle(selected ? palette.accent : StreamDesign.muted)
                 Text(title).lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
-                if selected { Image(systemName: "chevron.right").foregroundStyle(StreamDesign.accent) }
-            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }.font(.callout.weight(selected ? .semibold : .medium)).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         }
-        .buttonStyle(StreamFocusStyle(compact: true))
+        .buttonStyle(StreamSidebarStyle(selected: selected))
         .focused($focusedCategory, equals: id)
         .accessibilityIdentifier("category-\(id)")
     }
@@ -158,18 +178,25 @@ struct LiveTVView: View {
             Group {
                 if grid {
                     VStack(spacing: 8) {
-                        ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData)
+                        StreamArtwork(title: channel.name, url: channel.logoURL, localData: channel.customLogoData, fill: false)
                             .frame(width: 100, height: 58)
                         Text(channel.name).lineLimit(2).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity, minHeight: 116)
                 } else {
-                    HStack(spacing: 14) {
-                        ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData)
-                            .frame(width: compact ? 44 : 62, height: compact ? 34 : 44)
-                        Text(channel.name).lineLimit(2).multilineTextAlignment(.leading)
+                    HStack(spacing: 18) {
+                        StreamArtwork(title: channel.name, url: channel.logoURL, localData: channel.customLogoData, fill: false)
+                            .frame(width: compact ? 66 : 88, height: compact ? 38 : 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(channel.name).font(.headline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                            Text(viewModel.selectedChannel?.id == channel.id ?
+                                 (viewModel.currentProgramme?.title ?? channel.categoryID.flatMap { categoryNames[$0] } ?? "Live TV") :
+                                 (channel.categoryID.flatMap { categoryNames[$0] } ?? "Live TV"))
+                                .font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(1)
+                        }
                         Spacer(minLength: 4)
-                        if viewModel.isFavorite(channel) { Image(systemName: "star.fill").foregroundStyle(StreamDesign.accent) }
-                    }.frame(maxWidth: .infinity, minHeight: compact ? 36 : 54, alignment: .leading)
+                        if viewModel.isFavorite(channel) { Image(systemName: "heart.fill").foregroundStyle(palette.accent) }
+                    }.frame(maxWidth: .infinity, minHeight: compact ? 40 : 54, alignment: .leading)
                 }
             }
         }
@@ -189,37 +216,6 @@ struct LiveTVView: View {
             }
         }
         .accessibilityIdentifier("channel-\(channel.id)")
-    }
-
-    private var programmePanel: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let channel = viewModel.selectedChannel {
-                ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData).frame(width: 110, height: 64)
-                Text(channel.name).font(.title2.weight(.bold)).accessibilityIdentifier("selectedChannelName")
-                if viewModel.isLoadingProgrammes { ProgressView("Loading guide…") }
-                else if let current = viewModel.currentProgramme {
-                    Text("NOW").font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
-                    Text(current.title).font(.headline)
-                    if let start = current.startDate, let end = current.endDate {
-                        let duration = end.timeIntervalSince(start)
-                        if duration > 0 {
-                            ProgressView(value: min(1, max(0, Date().timeIntervalSince(start) / duration)))
-                                .tint(StreamDesign.accent)
-                        }
-                    }
-                    if let next = viewModel.nextProgramme {
-                        Text("NEXT").font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
-                        Text(next.title).font(.callout)
-                    }
-                } else {
-                    Text("Programme information unavailable.").font(.callout).foregroundStyle(StreamDesign.muted)
-                }
-            } else {
-                Text("Choose a channel").font(.headline)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(22)
-        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func beginPlayback(_ channel: LiveChannel) {

@@ -9,7 +9,7 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .live: return "Live TV"
         case .movies: return "Movies"
         case .series: return "Series"
-        case .guide: return "TV Guide"
+        case .guide: return "Guide"
         case .search: return "Search"
         case .settings: return "Settings"
         }
@@ -27,6 +27,9 @@ enum HomeSection: String, CaseIterable, Identifiable {
 }
 
 struct HomeView: View {
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @StateObject private var themeArtwork = StreamThemeArtwork()
+    private var palette: StreamPalette { .make(.resolve(appearance), tint: themeArtwork.tint) }
     @StateObject private var session = AppSessionViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedSection: HomeSection = .home
@@ -77,7 +80,10 @@ struct HomeView: View {
                 }
             }
         }
+        .environment(\.streamPalette, palette)
+        .environmentObject(themeArtwork)
         .preferredColorScheme(.dark)
+        .tint(palette.accent)
         .onAppear(perform: configureUITestSession)
         .task {
             #if STREAMONE_UI_TESTING
@@ -94,7 +100,11 @@ struct HomeView: View {
             }
         }
         .onChange(of: selectedSection) { section in
+            themeArtwork.clear()
             UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
+        }
+        .onChange(of: appearance) { value in
+            if StreamAppearance.resolve(value) == .cinematic { themeArtwork.clear() }
         }
         .onChange(of: scenePhase) { phase in
             session.playlistManager?.setActive(phase == .active)
@@ -108,31 +118,28 @@ struct HomeView: View {
     }
 
     private var navigation: some View {
-        HStack(spacing: 18) {
+        ZStack(alignment: .leading) {
             HStack(spacing: 9) {
-                Image(systemName: "play.rectangle.fill").font(.title3).foregroundStyle(StreamDesign.accent)
-                Text("StreamOne").font(.headline.weight(.bold))
+                Image(systemName: "play.rectangle.fill").font(.title3).foregroundStyle(palette.accent)
+                Text("StreamOne").font(.headline.weight(.semibold))
             }
-            .padding(.trailing, 22)
-            ForEach(HomeSection.allCases) { section in
-                Button { initialMediaID = nil; initialResumeID = nil; selectedSection = section } label: {
-                    Text(section.title)
-                        .font(.callout.weight(selectedSection == section ? .bold : .medium))
-                        .foregroundStyle(selectedSection == section ? Color.white : StreamDesign.muted)
-                        .overlay(alignment: .bottom) {
-                            if selectedSection == section {
-                                Capsule().fill(StreamDesign.accent).frame(height: 3).offset(y: 9)
-                            }
-                        }
+            HStack(spacing: 3) {
+                ForEach(HomeSection.allCases) { section in
+                    Button { initialMediaID = nil; initialResumeID = nil; selectedSection = section } label: {
+                        Text(section.title)
+                    }
+                    .buttonStyle(StreamNavigationStyle(selected: selectedSection == section))
+                    .accessibilityIdentifier("navigation-" + section.rawValue)
+                    .accessibilityAddTraits(selectedSection == section ? .isSelected : [])
                 }
-                .buttonStyle(StreamFocusStyle(compact: true))
-                .accessibilityIdentifier("navigation-" + section.rawValue)
             }
-            Spacer(minLength: 0)
+            .padding(5)
+            .background { StreamGlassCapsule() }
+            .overlay { Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 1) }
+            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 58)
-        .padding(.vertical, 10)
-        .background(StreamDesign.surface.opacity(0.6))
+        .padding(.top, 10).padding(.bottom, 8)
         .focusSection()
     }
 

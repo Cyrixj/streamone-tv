@@ -127,6 +127,9 @@ final class HomeShelfModel: ObservableObject {
 }
 
 struct PremiumHomeView: View {
+    @Environment(\.streamPalette) private var palette
+    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
     @StateObject private var model: HomeShelfModel
     @ObservedObject var playlist: PlaylistManager
     let open: (PlaylistKind, String?, String?) -> Void
@@ -174,42 +177,49 @@ struct PremiumHomeView: View {
 
     private var hero: some View {
         let feature = model.continuing.first ?? model.addedMovies.first ?? model.addedSeries.first
-        return ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 28).fill(StreamDesign.surface)
-            if let feature, let artwork = feature.artwork {
-                HStack {
-                    Spacer()
-                    ChannelLogoImage(url: artwork, fill: true)
-                        .frame(width: 530, height: 230).clipped()
+        let selection = StreamArtworkSelection(url: feature?.artwork, appearance: appearance)
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                LinearGradient(colors: [palette.surface, palette.glow.opacity(0.75)],
+                               startPoint: .bottomLeading, endPoint: .topTrailing)
+                if let artwork = feature?.artwork {
+                    ChannelLogoImage(url: artwork, fill: true, showsPlaceholder: false, maximumPixelSize: 1200)
+                        .frame(width: geo.size.width * 0.70, height: geo.size.height)
+                        .clipped()
                         .overlay {
-                            LinearGradient(colors: [StreamDesign.surface, .clear],
+                            LinearGradient(colors: [palette.surface, palette.surface.opacity(0.7), .clear],
                                            startPoint: .leading, endPoint: .trailing)
                         }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .allowsHitTesting(false)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 28))
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                Text("STREAMONE TV").font(.caption.weight(.bold)).tracking(3)
-                    .foregroundStyle(StreamDesign.accent)
-                Text(feature?.title ?? "Your viewing space").font(.largeTitle.weight(.bold)).lineLimit(1)
-                Text(feature == nil ? "Live television, movies and series in one place." :
-                     (feature?.progress == nil ? "Recently Added" : "Continue Watching"))
-                    .font(.callout).foregroundStyle(StreamDesign.muted)
-                HStack(spacing: 14) {
-                    if let feature {
-                        Button {
-                            open(feature.kind, feature.targetID, feature.progress == nil ? nil : feature.id)
-                        } label: {
-                            Label(feature.progress == nil ? "View Details" : "Resume", systemImage: "play.fill")
-                        }.buttonStyle(StreamFocusStyle())
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("STREAMONE TV").font(.caption.weight(.semibold)).tracking(2)
+                        .foregroundStyle(palette.accent)
+                    Text(feature?.title ?? "Your viewing space").font(.system(size: 48, weight: .semibold))
+                        .lineLimit(2)
+                    Text(feature == nil ? "Live television, movies and series in one place." :
+                         (feature?.progress == nil ? "Recently Added" : "Continue Watching"))
+                        .font(.callout).foregroundStyle(StreamDesign.muted)
+                    HStack(spacing: 14) {
+                        if let feature {
+                            Button {
+                                open(feature.kind, feature.targetID, feature.progress == nil ? nil : feature.id)
+                            } label: {
+                                Label(feature.progress == nil ? "View Details" : "Resume", systemImage: "play.fill")
+                            }.buttonStyle(StreamFocusStyle())
+                        }
+                        Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
+                            .buttonStyle(StreamFocusStyle())
                     }
-                    Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
-                        .buttonStyle(StreamFocusStyle())
                 }
+                .frame(maxWidth: geo.size.width * 0.56, alignment: .leading)
+                .padding(32)
             }
-            .padding(28)
+            .clipShape(RoundedRectangle(cornerRadius: 26))
         }
-        .frame(height: 230)
+        .frame(height: 340)
+        .task(id: selection) { await themeArtwork.update(url: selection.url, enabled: selection.adaptive) }
     }
 
     @ViewBuilder
@@ -222,12 +232,13 @@ struct PremiumHomeView: View {
                         ForEach(items) { item in
                             Button { open(item.kind, item.targetID, item.progress == nil ? nil : item.id) } label: {
                                 if item.kind == .live {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        ChannelLogoImage(url: item.artwork)
-                                            .frame(width: 150, height: 76)
-                                        Text(item.title).font(.callout.weight(.semibold)).lineLimit(2)
-                                            .frame(width: 150, alignment: .leading)
+                                    HStack(spacing: 12) {
+                                        StreamArtwork(title: item.title, url: item.artwork, fill: false)
+                                            .frame(width: 72, height: 48).clipShape(RoundedRectangle(cornerRadius: 9))
+                                        Text(item.title).font(.callout.weight(.medium)).lineLimit(2)
+                                            .frame(width: 140, alignment: .leading)
                                     }
+                                    .frame(height: 72)
                                 } else {
                                     StreamPoster(title: item.title, artwork: item.artwork, progress: item.progress)
                                 }

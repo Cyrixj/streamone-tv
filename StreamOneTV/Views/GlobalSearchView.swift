@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct GlobalSearchView: View {
+    @Environment(\.streamPalette) private var palette
     @StateObject private var viewModel: GlobalSearchViewModel
     @State private var playbackRequest: SearchPlaybackRequest?
     @State private var pendingPlaylistReload = false
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var showingCategoryPicker = false
+    @State private var showingDetails = false
 
     init(service: any XtreamServicing) {
         _viewModel = StateObject(wrappedValue: GlobalSearchViewModel(service: service))
@@ -15,18 +17,22 @@ struct GlobalSearchView: View {
     private let columns = [GridItem(.adaptive(minimum: 180), spacing: 18)]
 
     var body: some View {
-        VStack(spacing: 14) {
-            header
-            filters
-            if viewModel.searchText.isEmpty && !viewModel.recentSearches.isEmpty {
-                recentSearches
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 18) {
+                filters
+                if viewModel.searchText.isEmpty && !viewModel.recentSearches.isEmpty {
+                    recentSearches
+                }
+                resultsArea
             }
-            resultsArea
-            detailPanel
+            .padding(.horizontal, 58)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("Search")
+            .searchable(text: $viewModel.searchText, placement: .automatic, prompt: "Search Live TV, movies and series")
+            .onSubmit { viewModel.recordSearch() }
+            .navigationDestination(isPresented: $showingDetails) { resultDetails }
         }
-        .padding(.horizontal, 58)
-        .padding(.vertical, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadRecentSearches()
@@ -91,28 +97,12 @@ struct GlobalSearchView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Search").font(.title.weight(.bold))
-            Spacer()
-            TextField("Search Live TV, movies and series", text: $viewModel.searchText)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 16)
-                .frame(width: 540, height: 50)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityIdentifier("globalSearchField")
-                .onSubmit { viewModel.recordSearch() }
-            Button("Search") { viewModel.recordSearch() }
-                .accessibilityIdentifier("globalSearchSubmitButton")
-        }
-    }
-
     private var filters: some View {
         HStack(spacing: 12) {
             ForEach(GlobalSearchFilter.allCases, id: \.self) { filter in
                 Button { viewModel.selectedFilter = filter } label: {
                     Text(filter.rawValue)
-                        .foregroundStyle(viewModel.selectedFilter == filter ? StreamDesign.accent : Color.white)
+                        .foregroundStyle(viewModel.selectedFilter == filter ? palette.accent : Color.white)
                 }
                     .buttonStyle(StreamFocusStyle(compact: true))
                     .accessibilityIdentifier("globalSearchFilter-\(filter.rawValue)")
@@ -170,13 +160,15 @@ struct GlobalSearchView: View {
                                 Section {
                                     ForEach(results) { result in
                                         SearchResultCard(result: result, isSelected: viewModel.selectedResult?.id == result.id) {
+                                            viewModel.recordSearch()
                                             viewModel.select(result)
+                                            showingDetails = true
                                         }
                                         .accessibilityIdentifier("searchResult-\(result.id)")
                                     }
                                 } header: {
                                     Text(kind.rawValue).font(.headline.weight(.semibold))
-                                        .foregroundStyle(StreamDesign.accent)
+                                        .foregroundStyle(palette.accent)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
@@ -192,29 +184,32 @@ struct GlobalSearchView: View {
         }
     }
 
-    private var detailPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if let result = viewModel.selectedResult {
-                        Text(result.kind.rawValue).font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
-                        Text(result.title).font(.headline.weight(.semibold)).lineLimit(1)
-                        Text(viewModel.selectedMovieDetails?.plot ?? viewModel.selectedSeriesDetails?.plot ?? result.synopsis ?? "Provider details are unavailable.")
-                            .font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(2)
-                    } else {
-                        Text("Select a result to see details.").font(.callout).foregroundStyle(StreamDesign.muted)
-                    }
-                }
-                Spacer()
+    private var resultDetails: some View {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 22) {
+            HStack(alignment: .top, spacing: 24) {
                 if let result = viewModel.selectedResult {
-                    if result.kind != .series {
-                        Button(result.kind == .movies ? "Play Movie" : "Play Channel") { play(result) }
-                            .buttonStyle(StreamFocusStyle())
-                            .accessibilityIdentifier("globalSearchPlayButton")
-                    } else if viewModel.isLoadingDetails {
-                        ProgressView().accessibilityLabel("Loading series episodes")
-                    }
+                    StreamArtwork(title: result.title, url: result.posterURL, fill: result.kind != .liveTV)
+                        .frame(width: result.kind == .liveTV ? 130 : 180, height: result.kind == .liveTV ? 80 : 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
+                VStack(alignment: .leading, spacing: 12) {
+                    if let result = viewModel.selectedResult {
+                        Text(result.kind.rawValue).font(.caption.weight(.bold)).foregroundStyle(palette.accent)
+                        Text(result.title).font(.title.weight(.semibold))
+                        Text(viewModel.selectedMovieDetails?.plot ?? viewModel.selectedSeriesDetails?.plot ?? result.synopsis ?? "Provider details are unavailable.")
+                            .font(.callout).foregroundStyle(StreamDesign.muted)
+                    }
+                    if let result = viewModel.selectedResult {
+                        if result.kind != .series {
+                            Button(result.kind == .movies ? "Play Movie" : "Play Channel") { play(result) }
+                                .buttonStyle(StreamFocusStyle())
+                                .accessibilityIdentifier("globalSearchPlayButton")
+                        } else if viewModel.isLoadingDetails {
+                            ProgressView().accessibilityLabel("Loading series episodes")
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if let details = viewModel.selectedSeriesDetails {
                 ScrollView(.horizontal) {
@@ -236,10 +231,11 @@ struct GlobalSearchView: View {
                     }.padding(6)
                 }
             }
+          }
+          .padding(58)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 18))
+        .background(StreamBackdrop())
     }
 
     private func play(_ result: GlobalSearchResult, episode: SeriesEpisode? = nil) {
@@ -313,6 +309,7 @@ private struct SearchPlaybackRequest: Identifiable {
 }
 
 private struct SearchResultCard: View {
+    @Environment(\.streamPalette) private var palette
     let result: GlobalSearchResult
     let isSelected: Bool
     let select: () -> Void
@@ -321,12 +318,12 @@ private struct SearchResultCard: View {
     var body: some View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 8) {
-                ChannelLogoImage(url: result.posterURL, fill: result.kind != .liveTV)
+                StreamArtwork(title: result.title, url: result.posterURL, fill: result.kind != .liveTV)
                     .frame(maxWidth: .infinity)
                     .frame(height: result.kind == .liveTV ? 95 : 230)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                Text(result.kind.rawValue.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.cyan)
+                Text(result.kind.rawValue.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(palette.accent)
                 Text(result.title).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)

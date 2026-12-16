@@ -15,11 +15,25 @@ enum RemoteChannelNavigation {
         return nil
     }
 
-    static let controlsLifetime: UInt64 = 4_000_000_000
-    static let switchDebounce: UInt64 = 180_000_000
+}
+
+enum PlaybackInteraction: Equatable {
+    case fullscreen, banner, controls, channels, programme, audio, subtitles, diagnostics
+    var allowsChannelSwitch: Bool { self == .fullscreen || self == .banner }
+    var showsControls: Bool { self == .controls || self == .audio || self == .subtitles || self == .diagnostics }
+}
+
+enum PlaybackPresentation {
+    static func showsMessage(for state: PlaybackState) -> Bool {
+        switch state {
+        case .failed, .finished: return true
+        case .idle, .preparing, .buffering, .playing, .paused: return false
+        }
+    }
 }
 
 struct PlaybackScreen: View {
+    @Environment(\.streamPalette) private var palette
     private enum Overlay: Equatable { case channels, programme }
 
     let title: String
@@ -34,19 +48,26 @@ struct PlaybackScreen: View {
     @State private var currentTitle: String
     @State private var currentQueueIndex: Int
     @State private var currentArtwork: URL?
-    @State private var controlsVisible = true
-    @State private var overlay: Overlay?
+    @State private var interaction: PlaybackInteraction = .fullscreen
+    private var controlsVisible: Bool { interaction.showsControls }
+    private var overlay: Overlay? {
+        if interaction == .channels { return .channels }
+        if interaction == .programme { return .programme }
+        return nil
+    }
     @State private var activeTrackPicker: TrackPicker?
     @State private var showingDiagnostics = false
-    @State private var hideTask: Task<Void, Never>?
-    @State private var switchTask: Task<Void, Never>?
-    @State private var pendingIndex: Int?
-    @State private var channelBanner = false
     @State private var bannerTask: Task<Void, Never>?
     @State private var commandTargets: [(MPRemoteCommand, Any)] = []
     @State private var lastToggle = TimeInterval.zero
     @FocusState private var remoteFocused: Bool
     @FocusState private var controlFocused: Bool
+    @FocusState private var menuFocused: Bool
+    @FocusState private var menuChannelIndex: Int?
+    @FocusState private var failureFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
 
     init(title: String, source: PlaybackSource,
          progressStore: PlaybackProgressStore? = nil, progressID: String? = nil,
@@ -95,7 +116,7 @@ struct PlaybackScreen: View {
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }
             .buttonStyle(PlaybackSurfaceButtonStyle())
-            .disabled(controlsVisible || overlay != nil)
+            .disabled(!interaction.allowsChannelSwitch || terminalState)
             .focused($remoteFocused)
             .accessibilityLabel("Playback surface")
             .accessibilityIdentifier("playbackSurface")
@@ -103,13 +124,16 @@ struct PlaybackScreen: View {
 
             if controlsVisible {
                 controls
-            } else if channelBanner {
+            } else if interaction == .banner {
                 VStack {
                     Spacer()
                     channelBannerView
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(54)
                 .allowsHitTesting(false)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("channelInformationBanner")
+                .transition(.opacity)
             }
 
             if let overlay {
@@ -127,14 +151,12 @@ struct PlaybackScreen: View {
             PlaylistPlaybackGate.active = true
             installRemoteCommands()
             updateNowPlaying()
-            controlFocused = true
-            scheduleHide()
+            remoteFocused = true
+            if isLive { showBanner() }
         }
         .onDisappear {
             removeRemoteCommands()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            hideTask?.cancel()
-            switchTask?.cancel()
             bannerTask?.cancel()
             if !showingDiagnostics {
                 engine.stop()
@@ -143,7 +165,7 @@ struct PlaybackScreen: View {
             }
         }
         .onMoveCommand { direction in
-            guard overlay == nil, !controlsVisible else { scheduleHide(); return }
+            guard interaction.allowsChannelSwitch, !terminalState else { return }
             switch direction {
             case .up: if isLive { switchChannel(step: 1) }
             case .down: if isLive { switchChannel(step: -1) }
@@ -161,13 +183,16 @@ struct PlaybackScreen: View {
             else { finish() }
         }
         .sheet(isPresented: $showingDiagnostics, onDismiss: {
-            if controlsVisible { controlFocused = true } else { remoteFocused = true }
-            scheduleHide()
+            interaction = .controls
+            controlFocused = true
         }) {
             PlaybackDiagnosticsView(engine: engine) { showingDiagnostics = false }
         }
         .onChange(of: activeTrackPicker) { value in
-            if value == nil { scheduleHide() }
+            if value == nil { interaction = .controls; controlFocused = true }
+        }
+        .task(id: StreamArtworkSelection(url: currentArtwork, appearance: appearance)) {
+            await themeArtwork.update(url: currentArtwork, enabled: StreamAppearance.resolve(appearance) == .adaptive)
         }
         .confirmationDialog(
             activeTrackPicker == .audio ? "Select Audio Track" : "Select Subtitle Track",
@@ -189,6 +214,7 @@ struct PlaybackScreen: View {
         }
         .onChange(of: engine.state) { state in
             updateNowPlaying()
+            if case .failed = state { failureFocused = true }
             guard case .finished = state, !isLive,
                   let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
                     count: queueCount, available: { queueItemAtIndex($0) != nil }) else { return }
@@ -201,26 +227,25 @@ struct PlaybackScreen: View {
             Spacer()
             Text(currentTitle).font(.title2.weight(.bold)).lineLimit(2)
             HStack(spacing: 12) {
-                Button(engine.state == .paused ? "Play" : "Pause") { engine.togglePlayback(); scheduleHide() }
+                Button(engine.state == .paused ? "Play" : "Pause") { engine.togglePlayback() }
                     .focused($controlFocused)
                 if !isLive && engine.canSeek {
-                    Button("Back 15s") { engine.seek(seconds: -15); scheduleHide() }
-                    Button("Forward 15s") { engine.seek(seconds: 15); scheduleHide() }
+                    Button("Back 15s") { engine.seek(seconds: -15) }
+                    Button("Forward 15s") { engine.seek(seconds: 15) }
                 }
                 if !isLive && currentQueueIndex + 1 < queueCount {
                     Button("Next \(queueItemLabel)") {
                         if let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
                             count: queueCount, available: { queueItemAtIndex($0) != nil }) { selectQueueItem(at: index) }
-                        scheduleHide()
                     }
                 }
                 if !engine.audioTracks.isEmpty {
-                    Button("Audio") { hideTask?.cancel(); activeTrackPicker = .audio }
+                    Button("Audio") { interaction = .audio; activeTrackPicker = .audio }
                 }
                 if !engine.subtitleTracks.isEmpty {
-                    Button("Subtitles") { hideTask?.cancel(); activeTrackPicker = .subtitles }
+                    Button("Subtitles") { interaction = .subtitles; activeTrackPicker = .subtitles }
                 }
-                Button("Options") { hideTask?.cancel(); showingDiagnostics = true }
+                Button("Options") { interaction = .diagnostics; showingDiagnostics = true }
                     .accessibilityIdentifier("playbackOptionsButton")
                 Button("Hide Controls") { setControls(false) }
                     .accessibilityIdentifier("hidePlaybackControlsButton")
@@ -230,14 +255,14 @@ struct PlaybackScreen: View {
         }
         .padding(54)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom))
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.65), palette.surface.opacity(0.96)],
+                                   startPoint: .center, endPoint: .bottom))
     }
 
     private var channelBannerView: some View {
         HStack(spacing: 18) {
-            if let currentArtwork {
-                ChannelLogoImage(url: currentArtwork).frame(width: 72, height: 54)
-            }
+            StreamArtwork(title: currentTitle, url: currentArtwork, fill: false)
+                .frame(width: 76, height: 46).clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 5) {
                 Text(currentTitle).font(.headline.weight(.bold))
                 if let programme = currentProgramme() {
@@ -245,9 +270,9 @@ struct PlaybackScreen: View {
                 }
             }
         }
-        .padding(20)
-        .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 18))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(15)
+        .background(palette.surface.opacity(0.95), in: RoundedRectangle(cornerRadius: 18))
+        .frame(maxWidth: 460, alignment: .leading)
     }
 
     private var channelList: some View {
@@ -261,8 +286,8 @@ struct PlaybackScreen: View {
                         ForEach(start..<end, id: \.self) { index in
                             if let item = queueItemAtIndex(index) {
                                 Button {
-                                    selectQueueItem(at: index)
                                     dismissOverlay()
+                                    selectQueueItem(at: index)
                                 } label: {
                                     HStack {
                                         Text(item.title).lineLimit(1)
@@ -271,6 +296,7 @@ struct PlaybackScreen: View {
                                     }
                                 }
                                 .buttonStyle(StreamFocusStyle(compact: true))
+                                .focused($menuChannelIndex, equals: index)
                             }
                         }
                     }
@@ -280,7 +306,7 @@ struct PlaybackScreen: View {
         }
         .padding(24)
         .frame(width: 430, height: 560, alignment: .topLeading)
-        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
+        .background(palette.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var programmePanel: some View {
@@ -289,49 +315,41 @@ struct PlaybackScreen: View {
             Text(currentProgramme() ?? "Programme information unavailable.")
                 .font(.callout).foregroundStyle(StreamDesign.muted)
             Button("Close", action: dismissOverlay).buttonStyle(StreamFocusStyle(compact: true))
+                .focused($menuFocused)
         }
         .padding(24)
         .frame(width: 430, alignment: .leading)
-        .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20))
+        .background(palette.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
     }
 
     @ViewBuilder private var status: some View {
         switch engine.state {
-        case .preparing, .buffering:
-            VStack {
-                Spacer()
-                HStack(spacing: 12) {
-                    ProgressView()
-                    Text(engine.state == .preparing ? "Connecting…" : "Buffering…")
-                }
-                .padding(16)
-                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
-                .padding(.bottom, 52)
-            }
-            .allowsHitTesting(false)
         case .failed(let message):
             VStack(spacing: 14) {
                 Text(message).font(.callout).multilineTextAlignment(.center)
                 HStack {
-                    Button("Retry") { engine.retry(); setControls(true) }
+                    Button("Retry") { engine.retry(); setControls(false) }.focused($failureFocused)
                     Button("Done", action: finish)
                 }.buttonStyle(StreamFocusStyle())
             }
             .padding(24)
-            .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 18))
+            .background(palette.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 18))
+            .accessibilityIdentifier("playbackFailure")
         case .finished:
             if isLive || currentQueueIndex + 1 >= queueCount {
-                Button("Play Again") { engine.retry(); setControls(true) }.buttonStyle(StreamFocusStyle())
+                Button("Play Again") { engine.retry(); setControls(false) }.buttonStyle(StreamFocusStyle())
             }
-        case .idle, .playing, .paused:
+        case .idle, .preparing, .buffering, .playing, .paused:
             EmptyView()
         }
     }
 
+    private var terminalState: Bool { PlaybackPresentation.showsMessage(for: engine.state) }
+
     private func setControls(_ visible: Bool) {
-        controlsVisible = visible
-        hideTask?.cancel()
-        if visible { controlFocused = true; scheduleHide() }
+        bannerTask?.cancel()
+        interaction = visible ? .controls : .fullscreen
+        if visible { remoteFocused = false; controlFocused = true }
         else { controlFocused = false; remoteFocused = true }
     }
 
@@ -340,7 +358,6 @@ struct PlaybackScreen: View {
         guard now - lastToggle > 0.25 else { return }
         lastToggle = now
         if let playing { engine.setPlaying(playing) } else { engine.togglePlayback() }
-        if overlay == nil { setControls(true) }
     }
 
     private func updateNowPlaying() {
@@ -377,47 +394,41 @@ struct PlaybackScreen: View {
         commandTargets.removeAll()
     }
 
-    private func scheduleHide() {
-        hideTask?.cancel()
-        guard controlsVisible, overlay == nil, !showingDiagnostics, activeTrackPicker == nil else { return }
-        hideTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: RemoteChannelNavigation.controlsLifetime) } catch { return }
-            guard !Task.isCancelled, overlay == nil, !showingDiagnostics, activeTrackPicker == nil else { return }
-            controlsVisible = false
-            remoteFocused = true
-        }
-    }
-
     private func openOverlay(_ value: Overlay) {
-        hideTask?.cancel()
-        switchTask?.cancel()
-        pendingIndex = nil
-        controlsVisible = false
-        overlay = value
+        bannerTask?.cancel()
+        interaction = value == .channels ? .channels : .programme
         remoteFocused = false
+        if value == .channels { menuChannelIndex = currentQueueIndex }
+        else { menuFocused = true }
     }
 
     private func dismissOverlay() {
-        overlay = nil
+        interaction = .fullscreen
+        menuChannelIndex = nil
+        menuFocused = false
         remoteFocused = true
     }
 
     private func switchChannel(step: Int) {
-        let origin = pendingIndex ?? currentQueueIndex
-        guard let next = RemoteChannelNavigation.nextIndex(from: origin, step: step, count: queueCount,
+        guard interaction.allowsChannelSwitch,
+              let next = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: step, count: queueCount,
             available: { queueItemAtIndex($0) != nil }) else { return }
-        if next == currentQueueIndex {
-            switchTask?.cancel()
-            pendingIndex = nil
-            return
-        }
-        pendingIndex = next
-        switchTask?.cancel()
-        switchTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: RemoteChannelNavigation.switchDebounce) } catch { return }
-            guard !Task.isCancelled, let index = pendingIndex else { return }
-            pendingIndex = nil
-            selectQueueItem(at: index)
+        selectQueueItem(at: next)
+    }
+
+    private func showBanner() {
+        guard isLive, interaction.allowsChannelSwitch else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { interaction = .banner }
+        bannerTask?.cancel()
+        bannerTask = Task { @MainActor in
+            var duration: UInt64 = 2_000_000_000
+            #if STREAMONE_UI_TESTING
+            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_BANNER"] == "1" { duration = 10_000_000_000 }
+            #endif
+            do { try await Task.sleep(nanoseconds: duration) } catch { return }
+            if interaction == .banner {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { interaction = .fullscreen }
+            }
         }
     }
 
@@ -441,19 +452,11 @@ struct PlaybackScreen: View {
         engine.load(item)
         updateNowPlaying()
         onQueueItemChanged(item)
-        if isLive {
-            channelBanner = true
-            bannerTask?.cancel()
-            bannerTask = Task { @MainActor in
-                do { try await Task.sleep(nanoseconds: 3_500_000_000) } catch { return }
-                channelBanner = false
-            }
-        }
+        if isLive { showBanner() }
     }
 
     private func finish() {
-        hideTask?.cancel()
-        switchTask?.cancel()
+        bannerTask?.cancel()
         engine.stop()
         close()
     }

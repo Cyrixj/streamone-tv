@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct StreamSettingsView: View {
+    @Environment(\.streamPalette) private var palette
     let account: XtreamAccount
     @ObservedObject var live: LiveTVViewModel
     @ObservedObject var playlist: PlaylistManager
@@ -9,6 +10,7 @@ struct StreamSettingsView: View {
     @AppStorage(ConnectionPreferences.compactLiveKey) private var compact = false
     @AppStorage(ConnectionPreferences.liveGridKey) private var grid = false
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
     @State private var showingPlaylist = false
     @State private var showingDiagnostics = false
     @State private var confirmSignOut = false
@@ -21,6 +23,8 @@ struct StreamSettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 StreamSectionHeading(title: "Settings", subtitle: "Manage your viewing experience")
                 section("Appearance") {
+                    optionRow("Theme", selection: $appearance,
+                              values: StreamAppearance.allCases.map { ($0.rawValue, $0.title) })
                     optionRow("Startup screen", selection: $startup,
                               values: StartupSection.allCases.map { ($0.rawValue, $0.title) })
                     Toggle("Compact channel rows", isOn: $compact)
@@ -73,12 +77,12 @@ struct StreamSettingsView: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.headline.weight(.semibold)).foregroundStyle(StreamDesign.accent)
+            Text(title).font(.headline.weight(.semibold)).foregroundStyle(palette.accent)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
-        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: StreamDesign.radius))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: StreamDesign.radius))
     }
 
     private func optionRow(_ title: String, selection: Binding<String>, values: [(String, String)]) -> some View {
@@ -88,8 +92,11 @@ struct StreamSettingsView: View {
                 ForEach(values.indices, id: \.self) { index in
                     let (value, label) = values[index]
                     Button { selection.wrappedValue = value } label: {
-                        Text(label).foregroundStyle(selection.wrappedValue == value ? StreamDesign.accent : Color.white)
-                    }.buttonStyle(StreamFocusStyle(compact: true))
+                        Text(label).foregroundStyle(selection.wrappedValue == value ? palette.accent : Color.white)
+                    }
+                    .buttonStyle(StreamFocusStyle(compact: true))
+                    .accessibilityIdentifier("settings-option-\(value)")
+                    .accessibilityAddTraits(selection.wrappedValue == value ? .isSelected : [])
                 }
             }
         }
@@ -97,13 +104,14 @@ struct StreamSettingsView: View {
 }
 
 private struct StreamSettingsToggleStyle: ToggleStyle {
+    @Environment(\.streamPalette) private var palette
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack {
                 configuration.label
                 Spacer()
                 Text(configuration.isOn ? "On" : "Off")
-                    .foregroundStyle(configuration.isOn ? StreamDesign.accent : StreamDesign.muted)
+                    .foregroundStyle(configuration.isOn ? palette.accent : StreamDesign.muted)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(StreamFocusStyle(compact: true))
@@ -112,6 +120,7 @@ private struct StreamSettingsToggleStyle: ToggleStyle {
 }
 
 private struct StreamDiagnosticsView: View {
+    @Environment(\.streamPalette) private var palette
     @ObservedObject var manager: PlaylistManager
     @Environment(\.dismiss) private var dismiss
     @AppStorage("StreamOneTV.playlist.diagnostics") private var enabled = false

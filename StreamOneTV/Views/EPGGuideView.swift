@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct EPGGuideView: View {
+    @Environment(\.streamPalette) private var palette
     @ObservedObject var viewModel: LiveTVViewModel
     @State private var playbackRequest: GuidePlaybackRequest?
     @State private var showingPlaybackError = false
@@ -146,19 +147,19 @@ struct EPGGuideView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 470, alignment: .topLeading)
-        .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 18))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func programmeCard(label: String, programme: EPGProgram) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).font(.caption.weight(.bold)).foregroundStyle(StreamDesign.accent)
+            Text(label).font(.caption.weight(.bold)).foregroundStyle(palette.accent)
             Text(programme.title).font(.title3.weight(.semibold)).lineLimit(2)
             if let start = programme.startDate, let end = programme.endDate {
                 Text("\(start.formatted(date: .omitted, time: .shortened)) – \(end.formatted(date: .omitted, time: .shortened))")
                     .font(.caption).foregroundStyle(.secondary)
                 if label == "NOW", end > start {
                     ProgressView(value: min(1, max(0, Date().timeIntervalSince(start) / end.timeIntervalSince(start))))
-                        .tint(StreamDesign.accent)
+                        .tint(palette.accent)
                 }
             }
             if let summary = programme.summary, !summary.isEmpty {

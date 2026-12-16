@@ -14,6 +14,8 @@ final class LiveTVViewModel: ObservableObject {
     @Published private(set) var selectedCategoryID: String?
     @Published private(set) var showingFavorites = false
     @Published private(set) var showingRecentlyWatched = false
+    @Published private(set) var showingRecentlyAdded = false
+    @Published private(set) var recentlyAddedChannelIDs: [String] = []
     @Published var searchText = "" {
         didSet { scheduleSearchUpdate() }
     }
@@ -64,8 +66,16 @@ final class LiveTVViewModel: ObservableObject {
             }
             let channels = try await service.fetchLiveStreams(categoryID: nil)
             let indexStarted = Date()
-            let work = Task.detached(priority: .userInitiated) { LiveChannelIndex(channels: channels) }
-            channelIndex = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            let work = Task.detached(priority: .userInitiated) {
+                let recent = channels.compactMap { channel -> (Date, String)? in
+                    guard let date = channel.addedAt else { return nil }
+                    return (date, channel.id)
+                }.sorted { $0.0 > $1.0 }.prefix(1_000).map { $0.1 }
+                return (LiveChannelIndex(channels: channels), recent)
+            }
+            let result = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            channelIndex = result.0
+            recentlyAddedChannelIDs = result.1
             if let playlist = service as? PlaylistAwareService {
                 playlist.manager.recordIndex(.live, seconds: Date().timeIntervalSince(indexStarted))
             }
@@ -77,6 +87,7 @@ final class LiveTVViewModel: ObservableObject {
                     selectedCategoryID = id
                     showingFavorites = false
                     showingRecentlyWatched = false
+                    showingRecentlyAdded = false
                 }
             }
             updateVisibleChannels(selectFirst: preferredChannelID == nil)
@@ -113,6 +124,7 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = nil
         showingFavorites = false
         showingRecentlyWatched = false
+        showingRecentlyAdded = false
         UserDefaults.standard.removeObject(forKey: lastCategoryKey)
         updateVisibleChannels(selectFirst: true)
     }
@@ -121,6 +133,7 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = nil
         showingFavorites = true
         showingRecentlyWatched = false
+        showingRecentlyAdded = false
         updateVisibleChannels(selectFirst: true)
     }
 
@@ -128,6 +141,7 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = category.id
         showingFavorites = false
         showingRecentlyWatched = false
+        showingRecentlyAdded = false
         UserDefaults.standard.set(category.id, forKey: lastCategoryKey)
         updateVisibleChannels(selectFirst: true)
     }
@@ -136,6 +150,15 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = nil
         showingFavorites = false
         showingRecentlyWatched = true
+        showingRecentlyAdded = false
+        updateVisibleChannels(selectFirst: true)
+    }
+
+    func selectRecentlyAdded() {
+        selectedCategoryID = nil
+        showingFavorites = false
+        showingRecentlyWatched = false
+        showingRecentlyAdded = true
         updateVisibleChannels(selectFirst: true)
     }
 
@@ -156,6 +179,7 @@ final class LiveTVViewModel: ObservableObject {
             selectedCategoryID = nil
             showingFavorites = false
             showingRecentlyWatched = false
+            showingRecentlyAdded = false
             return
         }
         guard let position = channelIndex.position(forID: id) else { return }
@@ -332,6 +356,7 @@ final class LiveTVViewModel: ObservableObject {
         selectedCategoryID = UserDefaults.standard.string(forKey: lastCategoryKey)
         showingFavorites = false
         showingRecentlyWatched = false
+        showingRecentlyAdded = false
         updateVisibleChannels(selectFirst: true)
     }
 
@@ -357,7 +382,7 @@ final class LiveTVViewModel: ObservableObject {
         let index = channelIndex
         let category = selectedCategoryID
         let favorites = showingFavorites ? favoriteIDs : nil
-        let recent = showingRecentlyWatched ? recentlyWatchedChannelIDs : nil
+        let recent = showingRecentlyWatched ? recentlyWatchedChannelIDs : (showingRecentlyAdded ? recentlyAddedChannelIDs : nil)
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
             applyPositions(Self.positions(index: index, category: category, favorites: favorites, recent: recent, query: query), selectFirst: selectFirst)

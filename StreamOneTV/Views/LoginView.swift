@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LoginView: View {
+    @Environment(\.streamPalette) private var palette
     @ObservedObject var viewModel: LoginViewModel
     let notice: String?
 
@@ -71,7 +72,8 @@ struct LoginView: View {
         }
         .padding(70)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.gradient)
+        .background(StreamBackdrop())
+        .tint(palette.accent)
         .onAppear { focusedField = .server }
         .confirmationDialog("Use an unencrypted connection?", isPresented: $showingHTTPConfirmation, titleVisibility: .visible) {
             Button("Send Login over HTTP", role: .destructive) {

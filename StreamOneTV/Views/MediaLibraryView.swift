@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MediaLibraryView: View {
+    @Environment(\.streamPalette) private var palette
     @StateObject private var viewModel: MediaLibraryViewModel
     let initialItemID: String?
     let initialResumeID: String?
@@ -104,7 +105,7 @@ struct MediaLibraryView: View {
             TextField("Search \(viewModel.kind.title.lowercased())", text: $viewModel.searchText)
                 .textFieldStyle(.plain).padding(.horizontal, 16)
                 .frame(width: 350, height: 50)
-                .background(StreamDesign.surface, in: RoundedRectangle(cornerRadius: 12))
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("\(viewModel.kind.rawValue)SearchField")
         }
     }
@@ -150,13 +151,13 @@ struct MediaLibraryView: View {
 
     private func smallPoster(title: String, artwork: URL?, progress: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            ChannelLogoImage(url: artwork, fill: true)
-                .frame(width: 120, height: 174).background(StreamDesign.raised)
+            StreamArtwork(title: title, url: artwork)
+                .frame(width: 120, height: 174).background(palette.raised)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(alignment: .bottomLeading) {
                     if let progress {
                         GeometryReader { geometry in
-                            Capsule().fill(StreamDesign.accent)
+                            Capsule().fill(palette.accent)
                                 .frame(width: geometry.size.width * min(1, max(0, progress)), height: 4)
                         }.frame(width: 120, height: 4)
                     }
@@ -189,7 +190,7 @@ struct MediaLibraryView: View {
             HStack {
                 Text(title).lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
-                if selected { Image(systemName: "chevron.right").foregroundStyle(StreamDesign.accent) }
+                if selected { Image(systemName: "chevron.right").foregroundStyle(palette.accent) }
             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
         .buttonStyle(StreamFocusStyle(compact: true))
@@ -284,6 +285,9 @@ struct MediaLibraryView: View {
 }
 
 private struct MediaDetailView: View {
+    @Environment(\.streamPalette) private var palette
+    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
     @ObservedObject var viewModel: MediaLibraryViewModel
     let item: MediaLibraryItem
     let playMovie: () -> Void
@@ -319,16 +323,16 @@ private struct MediaDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .top, spacing: 30) {
-                    ChannelLogoImage(url: item.posterURL, fill: true)
-                        .frame(width: 220, height: 320).background(StreamDesign.raised)
+                    StreamArtwork(title: item.title, url: item.posterURL)
+                        .frame(width: 220, height: 320).background(palette.raised)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                     VStack(alignment: .leading, spacing: 16) {
                         Text(item.title).font(.largeTitle.weight(.bold)).accessibilityIdentifier("mediaDetailTitle")
-                        if !metadata.isEmpty { Text(metadata).font(.callout.weight(.medium)).foregroundStyle(StreamDesign.accent) }
+                        if !metadata.isEmpty { Text(metadata).font(.callout.weight(.medium)).foregroundStyle(palette.accent) }
                         Text(viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "No description available.")
                             .font(.callout).foregroundStyle(StreamDesign.muted).lineLimit(5)
                         if let movieProgress {
-                            ProgressView(value: min(1, movieProgress.position / movieProgress.duration)).tint(StreamDesign.accent)
+                            ProgressView(value: min(1, movieProgress.position / movieProgress.duration)).tint(palette.accent)
                                 .frame(maxWidth: 360)
                         }
                         HStack {
@@ -377,7 +381,7 @@ private struct MediaDetailView: View {
                                             Text("E\(episode.episodeNumber ?? episode.id)  \(episode.title)").font(.headline)
                                             if let plot = episode.plot { Text(plot).font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(2) }
                                             if let progress = episodeProgress(episode) {
-                                                ProgressView(value: progress).tint(StreamDesign.accent).frame(maxWidth: 280)
+                                                ProgressView(value: progress).tint(palette.accent).frame(maxWidth: 280)
                                             }
                                         }
                                         Spacer()
@@ -397,15 +401,19 @@ private struct MediaDetailView: View {
         }
         .background(alignment: .topTrailing) {
             if let backdrop {
-                ChannelLogoImage(url: backdrop, fill: true)
+                ChannelLogoImage(url: backdrop, fill: true, maximumPixelSize: 1200)
                     .frame(width: 820, height: 380).clipped()
                     .overlay {
-                        LinearGradient(colors: [StreamDesign.background, StreamDesign.background.opacity(0.72), StreamDesign.background.opacity(0.18)],
+                        LinearGradient(colors: [palette.background, palette.background.opacity(0.72), palette.background.opacity(0.18)],
                                        startPoint: .leading, endPoint: .trailing)
                     }.allowsHitTesting(false)
             }
         }
         .background(StreamBackdrop())
+        .task(id: StreamArtworkSelection(url: backdrop ?? item.posterURL, appearance: appearance)) {
+            await themeArtwork.update(url: backdrop ?? item.posterURL,
+                                      enabled: StreamAppearance.resolve(appearance) == .adaptive)
+        }
         .onAppear { setInitialFocus() }
         .onChange(of: viewModel.selectedSeasonNumber) { _ in setInitialFocus() }
     }
@@ -433,6 +441,7 @@ private struct MediaPlaybackRequest: Identifiable {
 }
 
 private struct MediaCardView: View {
+    @Environment(\.streamPalette) private var palette
     let item: MediaLibraryItem
     let isFavorite: Bool
     let focus: FocusState<String?>.Binding
@@ -441,13 +450,13 @@ private struct MediaCardView: View {
     var body: some View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 9) {
-                ChannelLogoImage(url: item.posterURL, fill: true)
+                StreamArtwork(title: item.title, url: item.posterURL)
                     .frame(height: 245).frame(maxWidth: .infinity)
-                    .background(StreamDesign.raised).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .background(palette.raised).clipShape(RoundedRectangle(cornerRadius: 12))
                 HStack(alignment: .top) {
                     Text(item.title).font(.callout.weight(.semibold)).lineLimit(2)
                     Spacer(minLength: 0)
-                    if isFavorite { Image(systemName: "star.fill").foregroundStyle(StreamDesign.accent) }
+                    if isFavorite { Image(systemName: "star.fill").foregroundStyle(palette.accent) }
                 }
             }
         }

@@ -4,32 +4,49 @@ import ImageIO
 import UIKit
 
 struct ChannelLogoImage: View {
+    @Environment(\.streamPalette) private var palette
     let url: URL?
     var localData: Data? = nil
     var fill = false
+    var showsPlaceholder = true
+    var placeholderTitle: String? = nil
+    var maximumPixelSize = 420
     @State private var image: UIImage?
     private struct ArtworkKey: Hashable {
         let url: URL?
         let localData: Data?
+        let maximumPixelSize: Int
     }
 
     var body: some View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
-            } else {
+            } else if let placeholderTitle {
+                GeometryReader { geo in
+                    ZStack {
+                        LinearGradient(colors: [palette.raised, palette.surface, palette.background],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Text(placeholderTitle)
+                            .font(.system(size: min(24, max(10, geo.size.width * 0.12)), weight: .medium, design: .serif))
+                            .multilineTextAlignment(.center).lineLimit(3).padding(8)
+                    }
+                }
+            } else if showsPlaceholder {
                 Image(systemName: "tv").resizable().scaledToFit()
                     .padding(12).foregroundStyle(.secondary)
+            } else {
+                Color.clear
             }
         }
-        .task(id: ArtworkKey(url: url, localData: localData)) {
+        .task(id: ArtworkKey(url: url, localData: localData, maximumPixelSize: maximumPixelSize)) {
             image = nil
             if let localData, let local = UIImage(data: localData) {
                 image = local
                 return
             }
             guard let url else { return }
-            let loaded = await ArtworkPipeline.shared.image(for: url)
+            let loaded = await ArtworkPipeline.shared.image(for: url, maximumPixelSize: maximumPixelSize)
             guard !Task.isCancelled else { return }
             image = loaded
         }
@@ -38,6 +55,7 @@ struct ChannelLogoImage: View {
 }
 
 enum ArtworkDiagnostics {
+    static func image(for url: URL) async -> UIImage? { await ArtworkPipeline.shared.image(for: url) }
     static func snapshot() async -> (hits: Int, misses: Int, pending: Int) {
         await ArtworkPipeline.shared.statistics()
     }
@@ -64,17 +82,21 @@ private actor ArtworkPermits {
 
 private actor ArtworkPipeline {
     static let shared = ArtworkPipeline()
+    private struct Key: Hashable {
+        let url: URL
+        let maximumPixelSize: Int
+    }
     private struct Request {
         let id: UUID
         let task: Task<UIImage?, Never>
         var subscribers: Set<UUID>
     }
 
-    private let cache = NSCache<NSURL, UIImage>()
+    private let cache = NSCache<NSString, UIImage>()
     private let permits = ArtworkPermits()
     private let session: URLSession
     private let directory: URL
-    private var requests: [URL: Request] = [:]
+    private var requests: [Key: Request] = [:]
     private var writes = 0
     private var hits = 0
     private var misses = 0
@@ -92,28 +114,34 @@ private actor ArtworkPipeline {
         cache.countLimit = 250
     }
 
-    func image(for url: URL) async -> UIImage? {
-        let key = url as NSURL
-        if let cached = cache.object(forKey: key) { hits += 1; return cached }
+    func image(for url: URL, maximumPixelSize: Int = 420) async -> UIImage? {
+        let key = Key(url: url, maximumPixelSize: maximumPixelSize)
+        if maximumPixelSize == 420 {
+            let large = Key(url: url, maximumPixelSize: 1200)
+            if let cached = cache.object(forKey: cacheName(for: large) as NSString) { hits += 1; return cached }
+            if requests[large] != nil { return await image(for: url, maximumPixelSize: 1200) }
+        }
+        let cacheKey = cacheName(for: key) as NSString
+        if let cached = cache.object(forKey: cacheKey) { hits += 1; return cached }
         misses += 1
         let subscriber = UUID()
         let requestID: UUID
         let task: Task<UIImage?, Never>
-        if var request = requests[url] {
+        if var request = requests[key] {
             request.subscribers.insert(subscriber)
-            requests[url] = request
+            requests[key] = request
             requestID = request.id
             task = request.task
         } else {
             requestID = UUID()
-            let diskURL = fileURL(for: url)
+            let diskURL = fileURL(for: key)
             let session = self.session
             let permits = self.permits
             task = Task.detached(priority: .utility) { [weak self] in
                 if let image = await self?.readDisk(diskURL) { return image }
                 await permits.acquire()
                 guard !Task.isCancelled else { await permits.release(); return nil }
-                let image = await Self.download(url, session: session)
+                let image = await Self.download(url, session: session, maximumPixelSize: maximumPixelSize)
                 await permits.release()
                 guard !Task.isCancelled else { return nil }
                 if let image, let data = image.pngData() {
@@ -121,17 +149,17 @@ private actor ArtworkPipeline {
                 }
                 return image
             }
-            requests[url] = Request(id: requestID, task: task, subscribers: [subscriber])
+            requests[key] = Request(id: requestID, task: task, subscribers: [subscriber])
         }
 
         let loaded = await withTaskCancellationHandler(operation: { await task.value }, onCancel: {
-            Task { await self.release(url: url, requestID: requestID, subscriber: subscriber) }
+            Task { await self.release(key: key, requestID: requestID, subscriber: subscriber) }
         })
         if !Task.isCancelled, let loaded {
             let cost = (loaded.cgImage?.bytesPerRow ?? 0) * (loaded.cgImage?.height ?? 0)
-            cache.setObject(loaded, forKey: key, cost: cost)
+            cache.setObject(loaded, forKey: cacheKey, cost: cost)
         }
-        release(url: url, requestID: requestID, subscriber: subscriber)
+        release(key: key, requestID: requestID, subscriber: subscriber)
         return Task.isCancelled ? nil : loaded
     }
 
@@ -149,21 +177,24 @@ private actor ArtworkPipeline {
         }
     }
 
-    private func release(url: URL, requestID: UUID, subscriber: UUID) {
-        guard var request = requests[url], request.id == requestID else { return }
+    private func release(key: Key, requestID: UUID, subscriber: UUID) {
+        guard var request = requests[key], request.id == requestID else { return }
         request.subscribers.remove(subscriber)
         if request.subscribers.isEmpty {
             request.task.cancel()
-            requests[url] = nil
+            requests[key] = nil
         } else {
-            requests[url] = request
+            requests[key] = request
         }
     }
 
-    private func fileURL(for url: URL) -> URL {
-        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
-        let name = digest.map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent(name).appendingPathExtension("png")
+    private func cacheName(for key: Key) -> String {
+        let source = key.url.absoluteString + (key.maximumPixelSize == 420 ? "" : "#size=\(key.maximumPixelSize)")
+        return SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func fileURL(for key: Key) -> URL {
+        directory.appendingPathComponent(cacheName(for: key)).appendingPathExtension("png")
     }
 
     private func readDisk(_ url: URL) -> UIImage? {
@@ -196,7 +227,7 @@ private actor ArtworkPipeline {
         }
     }
 
-    private nonisolated static func download(_ url: URL, session: URLSession) async -> UIImage? {
+    private nonisolated static func download(_ url: URL, session: URLSession, maximumPixelSize: Int) async -> UIImage? {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("image/*", forHTTPHeaderField: "Accept")
         guard let (file, response) = try? await session.download(for: request) else { return nil }
@@ -212,7 +243,7 @@ private actor ArtworkPipeline {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 420
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
         ] as CFDictionary
         guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions) else { return nil }
         return UIImage(cgImage: thumbnail)
