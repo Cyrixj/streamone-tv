@@ -181,8 +181,12 @@ struct PlaybackScreen: View {
             else { finish() }
         }
         .sheet(isPresented: $showingDiagnostics, onDismiss: {
-            interaction = .controls
-            controlFocused = true
+            if case .failed = engine.state {
+                setControls(false)
+                failureFocused = true
+            } else {
+                setControls(true)
+            }
         }) {
             PlaybackDiagnosticsView(engine: engine) { showingDiagnostics = false }
         }
@@ -328,6 +332,8 @@ struct PlaybackScreen: View {
                 Text(message).font(.callout).multilineTextAlignment(.center)
                 HStack {
                     Button("Retry") { engine.retry(); setControls(false) }.focused($failureFocused)
+                    Button("Diagnostics") { interaction = .diagnostics; showingDiagnostics = true }
+                        .accessibilityIdentifier("playbackFailureDiagnosticsButton")
                     Button("Done", action: finish)
                 }.buttonStyle(StreamFocusStyle())
             }

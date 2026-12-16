@@ -101,6 +101,8 @@ final class StreamOneTVUITests: XCTestCase {
         let surface = app.buttons["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["hidePlaybackControlsButton"].exists)
+        XCTAssertFalse(app.staticTexts["Buffering"].exists)
+        XCTAssertFalse(app.staticTexts["Connecting to stream"].exists)
         XCTAssertTrue(app.staticTexts["channelBannerTitle"].waitForExistence(timeout: 15))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
@@ -134,6 +136,23 @@ final class StreamOneTVUITests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(channel.waitForExistence(timeout: 10))
+    }
+
+    func testTerminalPlaybackFailureCanOpenDiagnostics() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-StreamOneTV.playbackMode", "AVPlayer"]
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "live"
+        app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
+        app.launchEnvironment["STREAMONE_UI_TESTING_BAD_PLAYBACK"] = "1"
+        app.launch()
+
+        openFirstLiveChannel(app)
+        let diagnostics = app.buttons["playbackFailureDiagnosticsButton"]
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 30))
+        focus(diagnostics, with: .right)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
     }
 
     func testThemeSelectionPersistsAndNavigationOrder() {

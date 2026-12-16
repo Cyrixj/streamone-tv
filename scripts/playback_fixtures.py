@@ -53,10 +53,11 @@ def generate(directory):
     directory.mkdir(parents=True, exist_ok=True)
     artwork(directory)
 
-    def run(*arguments):
+    def run(*arguments, cwd=None):
         subprocess.run(
             [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *arguments],
             check=True,
+            cwd=cwd,
         )
 
     movie = directory / "fixture.mp4"
@@ -127,11 +128,11 @@ def generate(directory):
     run("-i", str(directory / "fixture-4k-main10.mp4"), "-c", "copy",
         "-f", "mpegts", str(directory / "fixture-4k-main10.ts"))
     generated.append((directory / "fixture-4k-main10.ts", "hevc", 3840, "yuv420p10le", None))
-    run("-i", str(directory / "fixture-4k-hdr10.mp4"), "-c", "copy",
+    run("-i", "fixture-4k-hdr10.mp4", "-c", "copy",
         "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "hdr10-init.mp4",
         "-hls_time", "2", "-hls_list_size", "0", "-hls_playlist_type", "vod",
-        "-hls_flags", "independent_segments", "-hls_segment_filename", str(directory / "hdr10_%03d.m4s"),
-        str(directory / "fixture-4k-hdr10.m3u8"))
+        "-hls_flags", "independent_segments", "-hls_segment_filename", "hdr10_%03d.m4s",
+        "fixture-4k-hdr10.m3u8", cwd=directory)
     generated.append((directory / "fixture-4k-hdr10.m3u8", "hevc", 3840, "yuv420p10le", "smpte2084"))
 
     for path, codec, width, pixel_format, transfer in generated:
@@ -201,6 +202,8 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
             ".m3u8": "application/vnd.apple.mpegurl",
             ".ts": "video/mp2t",
             ".mp4": "video/mp4",
+            ".m4s": "video/mp4",
+            ".m4a": "audio/mp4",
             ".mkv": "video/x-matroska",
         }.get(file.suffix, mimetypes.guess_type(name)[0] or "application/octet-stream")
         self.send_response(206 if range_header else 200)

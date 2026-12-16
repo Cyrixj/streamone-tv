@@ -346,7 +346,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item, !self.stopped else { return }
                 self.watchdog?.cancel()
-                if self.videoMonitor.layout == .video, !self.diagnostics.video.readiness.canPlay {
+                if self.hasAdvanced, self.videoMonitor.layout != .audioOnly,
+                   !self.diagnostics.video.readiness.canPlay {
                     self.failVideo(item)
                     return
                 }
@@ -631,7 +632,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func recordCurrentProgress() {
-        guard hasAdvanced, let progressStore, let progressID else { return }
+        guard diagnostics.startupSeconds != nil, let progressStore, let progressID else { return }
         let position = player.currentTime().seconds
         let duration = player.currentItem?.duration.seconds ?? 0
         if resumeEnabled {

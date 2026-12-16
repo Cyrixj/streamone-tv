@@ -250,7 +250,10 @@ private struct UITestXtreamService: XtreamServicing {
         ]
     }
 
-    private var fixtureURL: URL { URL(string: "http://127.0.0.1:18769/fixture.m3u8")! }
+    private var fixtureURL: URL {
+        let failing = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_BAD_PLAYBACK"] == "1"
+        return URL(string: "http://127.0.0.1:18769/" + (failing ? "missing" : "fixture.m3u8"))!
+    }
     private func artwork(_ number: Int) -> URL { URL(string: "http://127.0.0.1:18769/artwork-\(number).png")! }
 
     func fetchVODCategories() async throws -> [LiveCategory] {

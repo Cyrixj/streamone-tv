@@ -185,6 +185,7 @@ final class VLCPlaybackEngine: ObservableObject {
     private var advanced = false
     private var videoMonitor = PlaybackVideoMonitor()
     private var lastDisplayed = 0
+    private var lastVideoSampleAt = Date.distantPast
     private var resumed = false
     private var stopped = false
     private var audioIDs: [Int32] = []
@@ -214,7 +215,7 @@ final class VLCPlaybackEngine: ObservableObject {
         guard source.urls.indices.contains(index) else { return }
         pollTask?.cancel()
         if player == nil {
-            player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any"])
+            player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any", "--stats"])
             player.libraryInstance.loggers = nil
         }
         stopped = false
@@ -286,6 +287,7 @@ final class VLCPlaybackEngine: ObservableObject {
         advanced = false
         videoMonitor = PlaybackVideoMonitor()
         lastDisplayed = 0
+        lastVideoSampleAt = .distantPast
         resumed = false
         lastTime = 0
         lastAdvance = Date()
@@ -305,7 +307,7 @@ final class VLCPlaybackEngine: ObservableObject {
         let rawState = player.state.rawValue
         if rawState == 4 { fail(reason: "VLC could not open the stream"); return }
         if rawState == 3, advanced {
-            if videoMonitor.layout == .video, !diagnostics.video.readiness.canPlay {
+            if videoMonitor.layout != .audioOnly, !diagnostics.video.readiness.canPlay {
                 failVideo()
                 return
             }
@@ -374,7 +376,7 @@ final class VLCPlaybackEngine: ObservableObject {
                 info.displayed = stats.displayedPictures >= 0 ? Int(stats.displayedPictures) : nil
                 info.dropped = stats.lostPictures >= 0 ? Int(stats.lostPictures) : nil
                 if let displayed = info.displayed {
-                    presenting = hasOutput && displayed > lastDisplayed
+                    presenting = hasOutput && videoView.window != nil && displayed > lastDisplayed
                     lastDisplayed = displayed
                 }
             }
@@ -403,7 +405,12 @@ final class VLCPlaybackEngine: ObservableObject {
                   width.intValue > 0, height.intValue > 0 {
             info.resolution = "\(width.intValue) × \(height.intValue)"
         }
-        if diagnostics.video != info { diagnostics.video = info }
+        let now = Date()
+        if now.timeIntervalSince(lastVideoSampleAt) >= 2 || info.readiness != diagnostics.video.readiness
+            || videoMonitor.timedOut {
+            if diagnostics.video != info { diagnostics.video = info }
+            lastVideoSampleAt = now
+        }
     }
 
     private func failVideo() {
