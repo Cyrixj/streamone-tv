@@ -388,7 +388,9 @@ final class VLCPlaybackEngine: ObservableObject {
                 info.displayed = stats.displayedPictures >= 0 ? Int(stats.displayedPictures) : nil
                 info.dropped = stats.lostPictures >= 0 ? Int(stats.lostPictures) : nil
                 if let displayed = info.displayed {
-                    presenting = hasOutput && videoView.window != nil && displayed > lastDisplayed
+                    // Some adaptive streams report no size through the player query
+                    // while the drawable is receiving displayed pictures.
+                    presenting = videoView.window != nil && displayed > lastDisplayed
                     lastDisplayed = displayed
                 }
             }
@@ -398,6 +400,7 @@ final class VLCPlaybackEngine: ObservableObject {
         if readiness != .waiting || info.readiness != .ready || videoMonitor.shouldProbeDecoder {
             info.readiness = readiness
         }
+        if info.readiness == .ready { info.outputAvailable = true }
         if let codec = video?["codec"] as? NSNumber {
             info.videoCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
         }

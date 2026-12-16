@@ -1,4 +1,5 @@
 import XCTest
+import CoreGraphics
 
 final class StreamOneTVUITests: XCTestCase {
     func testPlaylistSynchronizationFiltersTheActiveLibrary() throws {
@@ -215,6 +216,30 @@ final class StreamOneTVUITests: XCTestCase {
         let surface = app.buttons["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "VLC playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 25), .completed, app.debugDescription)
+        let visible = NSPredicate { [weak self] _, _ in self?.screenContainsFixtureColor() == true }
+        let picture = XCTNSPredicateExpectation(predicate: visible, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [picture], timeout: 6), .completed, "The VLC test pattern never appeared.")
+    }
+
+    private func screenContainsFixtureColor() -> Bool {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let center = screen.cropping(to: CGRect(x: CGFloat(screen.width / 4), y: CGFloat(screen.height / 4),
+                                                      width: CGFloat(screen.width / 2), height: CGFloat(screen.height / 2))) else {
+            return false
+        }
+        let side = 8
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        return pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(center, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+            return stride(from: 0, to: bytes.count, by: 4).contains { index in
+                let rgb = [Int(bytes[index]), Int(bytes[index + 1]), Int(bytes[index + 2])]
+                return (rgb.max() ?? 0) - (rgb.min() ?? 0) > 35
+            }
+        }
     }
 
     func testPremiumScreenshots() {
