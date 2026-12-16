@@ -104,7 +104,7 @@ struct PlaybackScreen: View {
                     .ignoresSafeArea()
                     .accessibilityIdentifier("streamVideoPlayer")
             } else if let av = engine.av {
-                StreamPlayerSurface(player: av.player)
+                StreamPlayerSurface(engine: av)
                     .ignoresSafeArea()
                     .accessibilityIdentifier("streamVideoPlayer")
             }
@@ -473,15 +473,15 @@ private final class StreamPlayerLayerView: UIView {
 }
 
 private struct StreamPlayerSurface: UIViewRepresentable {
-    let player: AVPlayer
+    let engine: AVPlayerPlaybackEngine
     func makeUIView(context: Context) -> StreamPlayerLayerView {
         let view = StreamPlayerLayerView()
         view.backgroundColor = .black
         view.playerLayer.videoGravity = .resizeAspect
-        view.playerLayer.player = player
+        engine.attachVideoLayer(view.playerLayer)
         return view
     }
-    func updateUIView(_ view: StreamPlayerLayerView, context: Context) { view.playerLayer.player = player }
+    func updateUIView(_ view: StreamPlayerLayerView, context: Context) { engine.attachVideoLayer(view.playerLayer) }
     static func dismantleUIView(_ view: StreamPlayerLayerView, coordinator: ()) { view.playerLayer.player = nil }
 }
 
@@ -491,6 +491,7 @@ private struct PlaybackDiagnosticsView: View {
 
     var body: some View {
         let info = engine.diagnostics
+        let video = info.video
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             Text("Playback Diagnostics").font(.title2.weight(.bold))
@@ -500,9 +501,6 @@ private struct PlaybackDiagnosticsView: View {
             Text("Buffering  ·  \(info.buffering ? "Yes" : "No")")
             Text("Attempts  ·  \(info.attempts)")
             if let status = info.httpStatus { Text("Last HTTP status  ·  \(status)") }
-            if let domain = info.errorDomain, let code = info.errorCode {
-                Text("Last error  ·  \(domain) \(code)")
-            }
             if let seconds = info.startupSeconds {
                 Text("Time to playback  ·  \(seconds.formatted(.number.precision(.fractionLength(1)))) s")
             }
@@ -524,10 +522,35 @@ private struct PlaybackDiagnosticsView: View {
                 }
                 Button("Done", action: close)
             }
+            Text("Track availability  ·  \(video.layout.rawValue)")
+            Text("Video readiness  ·  \(video.readiness.rawValue)")
+            diagnostic("Video codec", video.videoCodec)
+            diagnostic("Audio codec", video.audioCodec)
+            diagnostic("Video resolution", video.resolution)
+            diagnostic("Frame rate", video.frameRate.map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) fps" })
+            diagnostic("Profile", video.profile)
+            diagnostic("Bit depth", video.bitDepth.map { "\($0)-bit" })
+            diagnostic("HDR signal", video.hdr)
+            diagnostic("Decoded pixel format", video.pixelFormat)
+            diagnostic("Hardware or software decoder", nil)
+            diagnostic("Decoded video units", video.decoded.map { String($0) })
+            diagnostic("Displayed pictures", video.displayed.map { String($0) })
+            diagnostic("Dropped or lost frames", video.dropped.map { String($0) })
+            diagnostic("Last playback error", info.failures.last)
+            if !info.failures.isEmpty {
+                Text("Attempt history").font(.headline)
+                ForEach(Array(info.failures.enumerated()), id: \.offset) { _, attempt in
+                    Text(attempt).foregroundStyle(.secondary)
+                }
+            }
           }
         }
         .padding(44)
         .frame(maxWidth: 760, alignment: .leading)
+    }
+
+    private func diagnostic(_ label: String, _ value: String?) -> some View {
+        Text("\(label)  ·  \(value ?? "Unavailable")")
     }
 
     private func stateName(_ state: PlaybackState) -> String {

@@ -17,6 +17,7 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var av: AVPlayerPlaybackEngine?
     @Published private(set) var vlc: VLCPlaybackEngine?
     private var subscriptions = Set<AnyCancellable>()
+    private var priorFailures: [String] = []
     private var source: PlaybackSource
     private let progressStore: PlaybackProgressStore?
     private var progressID: String?
@@ -40,7 +41,11 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     var state: PlaybackState { vlc?.state ?? av?.state ?? .idle }
-    var diagnostics: PlaybackDiagnostics { vlc?.diagnostics ?? av?.diagnostics ?? PlaybackDiagnostics() }
+    var diagnostics: PlaybackDiagnostics {
+        var info = vlc?.diagnostics ?? av?.diagnostics ?? PlaybackDiagnostics()
+        info.failures = Array((priorFailures + info.failures).suffix(12))
+        return info
+    }
     var audioTracks: [String] { vlc?.audioTracks ?? av?.audioTracks ?? [] }
     var subtitleTracks: [String] { vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
     var engineName: String { vlc == nil ? "AVPlayer" : "VLC" }
@@ -78,6 +83,7 @@ final class PlaybackCoordinator: ObservableObject {
         let oldMode = mode
         mode = newMode
         if persist { UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey) }
+        if oldMode != newMode { priorFailures = [] }
         if newMode == .vlc {
             if vlc == nil { startVLC() }
         } else if av == nil || vlc != nil || oldMode != newMode {
@@ -90,7 +96,10 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func retry() {
-        if let vlc { vlc.selectCandidate(0) } else { av?.retry() }
+        priorFailures = []
+        if mode == .automatic, vlc != nil { startAV() }
+        else if let vlc { vlc.selectCandidate(0) }
+        else { av?.retry() }
     }
 
     func selectAudioTrack(at index: Int?) {
@@ -102,7 +111,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func load(_ item: PlaybackQueueItem) {
-        clearEngines()
+        priorFailures = []
         source = item.source
         progressID = item.progressID
         parentID = item.parentID
@@ -134,6 +143,7 @@ final class PlaybackCoordinator: ObservableObject {
             guard case .failed = state else { return }
             Task { @MainActor [weak self, weak engine] in
                 guard let self, let engine, self.av === engine, self.mode == .automatic else { return }
+                self.priorFailures = engine.diagnostics.failures
                 self.startVLC()
             }
         }.store(in: &subscriptions)
@@ -156,7 +166,7 @@ final class VLCPlaybackEngine: ObservableObject {
     @Published private(set) var audioTracks: [String] = []
     @Published private(set) var subtitleTracks: [String] = []
     let videoView = UIView(frame: .zero)
-    private let player: VLCMediaPlayer
+    private var player: VLCMediaPlayer!
     private let source: PlaybackSource
     private let progressStore: PlaybackProgressStore?
     private let progressID: String?
@@ -173,6 +183,8 @@ final class VLCPlaybackEngine: ObservableObject {
     private var lastTime: Double = 0
     private var lastSavedAt = Date.distantPast
     private var advanced = false
+    private var videoMonitor = PlaybackVideoMonitor()
+    private var lastDisplayed = 0
     private var resumed = false
     private var stopped = false
     private var audioIDs: [Int32] = []
@@ -187,24 +199,24 @@ final class VLCPlaybackEngine: ObservableObject {
         self.title = title
         self.kind = kind
         self.resumeEnabled = resumeEnabled
-        player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any"])
-        player.libraryInstance.loggers = nil
         videoView.backgroundColor = .black
-        player.drawable = videoView
         selectCandidate(0)
     }
 
-    var hasVideoOutput: Bool { player.hasVideoOut && player.videoSize.width > 0 }
+    var hasVideoOutput: Bool { diagnostics.video.readiness == .ready }
     var playbackSeconds: Double {
-        let time: VLCTime? = player.time
+        let time: VLCTime? = player?.time
         return (time?.value?.doubleValue ?? 0) / 1_000
     }
-    var isSeekable: Bool { player.isSeekable }
+    var isSeekable: Bool { player?.isSeekable ?? false }
 
     func selectCandidate(_ index: Int) {
         guard source.urls.indices.contains(index) else { return }
         pollTask?.cancel()
-        player.stop()
+        if player == nil {
+            player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any"])
+            player.libraryInstance.loggers = nil
+        }
         stopped = false
         order = [index] + source.urls.indices.filter { $0 != index }
         orderPosition = 0
@@ -221,16 +233,18 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     func togglePause() {
+        guard let player else { return }
         if state == .paused { player.play(); setState(.buffering, reason: "Resuming playback") }
         else { player.pause(); setState(.paused, reason: "Playback paused") }
     }
 
     func jump(seconds: Int32) {
-        guard player.isSeekable else { return }
+        guard let player, player.isSeekable else { return }
         if seconds > 0 { player.jumpForward(seconds) } else { player.jumpBackward(-seconds) }
     }
 
     func selectAudioTrack(at index: Int?) {
+        guard let player else { return }
         let id = index.flatMap { audioIDs.indices.contains($0) ? audioIDs[$0] : nil } ?? -1
         player.currentAudioTrackIndex = id
         if let scope = progressStore?.accountScope {
@@ -240,6 +254,7 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     func selectSubtitleTrack(at index: Int?) {
+        guard let player else { return }
         let id = index.flatMap { subtitleIDs.indices.contains($0) ? subtitleIDs[$0] : nil } ?? -1
         player.currentVideoSubTitleIndex = id
         if let scope = progressStore?.accountScope {
@@ -249,12 +264,16 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     func stop() {
+        guard player != nil else { return }
         stopped = true
         pollTask?.cancel()
         pollTask = nil
         saveProgress()
         player.stop()
         player.drawable = nil
+        // The pinned library joins its input worker when the native player is released.
+        // Release it here even if SwiftUI still retains this engine's view.
+        player = nil
         setState(.idle, reason: "Playback stopped")
         if let scope = progressStore?.accountScope {
             NotificationCenter.default.post(name: .streamOnePlaybackHistoryUpdated, object: scope)
@@ -265,13 +284,16 @@ final class VLCPlaybackEngine: ObservableObject {
         let index = order[orderPosition]
         attempts += 1
         advanced = false
+        videoMonitor = PlaybackVideoMonitor()
+        lastDisplayed = 0
         resumed = false
         lastTime = 0
         lastAdvance = Date()
         audioTracks = []
         subtitleTracks = []
+        let failures = attempts > 1 ? diagnostics.failures : []
         diagnostics = PlaybackDiagnostics(format: source.formats[index], attempts: attempts,
-                                          reason: "Connecting to stream")
+                                          reason: "Connecting to stream", failures: failures)
         setState(.preparing, reason: "Connecting to stream")
         player.drawable = videoView
         player.media = VLCMedia(url: source.urls[index])
@@ -283,6 +305,10 @@ final class VLCPlaybackEngine: ObservableObject {
         let rawState = player.state.rawValue
         if rawState == 4 { fail(reason: "VLC could not open the stream"); return }
         if rawState == 3, advanced {
+            if videoMonitor.layout == .video, !diagnostics.video.readiness.canPlay {
+                failVideo()
+                return
+            }
             saveProgress()
             setState(.finished, reason: "Playback finished")
             pollTask?.cancel()
@@ -290,15 +316,23 @@ final class VLCPlaybackEngine: ObservableObject {
         }
         if state == .paused { return }
         let time = playbackSeconds
-        if time > lastTime + 0.05 {
+        let advance = time - lastTime
+        lastTime = time
+        if advance > 0.05 {
             lastAdvance = Date()
             if !advanced {
                 advanced = true
-                diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
                 refreshTracks()
             }
-            setState(.playing, reason: "Playback is advancing")
-            if Date().timeIntervalSince(lastSavedAt) >= 15 {
+            inspectVideo(advance: advance)
+            if videoMonitor.timedOut { failVideo(); return }
+            if diagnostics.video.readiness.canPlay {
+                if diagnostics.startupSeconds == nil {
+                    diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
+                }
+                setState(.playing, reason: diagnostics.video.readiness.rawValue)
+            }
+            if diagnostics.video.readiness.canPlay, Date().timeIntervalSince(lastSavedAt) >= 15 {
                 saveProgress()
                 lastSavedAt = Date()
             }
@@ -309,7 +343,6 @@ final class VLCPlaybackEngine: ObservableObject {
                     hasAdvanced: advanced, secondsSinceAdvance: Date().timeIntervalSince(lastAdvance)) {
             setState(.buffering, reason: "Waiting for stream data")
         }
-        lastTime = time
         if advanced, !resumed {
             resumed = true
             if resumeEnabled, let progressID, let record = progressStore?.record(for: progressID),
@@ -319,9 +352,70 @@ final class VLCPlaybackEngine: ObservableObject {
         }
     }
 
+    private func inspectVideo(advance: TimeInterval) {
+        guard let media = player.media else { return }
+        let tracks = media.tracksInformation as? [[String: Any]] ?? []
+        let video = tracks.first { $0["type"] as? String == "video" }
+        let audio = tracks.first { $0["type"] as? String == "audio" }
+        let hasVideoTrack = video != nil || player.currentVideoTrackIndex >= 0
+        let hasUnknownTracks = tracks.contains { $0["type"] as? String == "unknown" }
+        let layout: PlaybackTrackLayout = hasVideoTrack ? .video :
+            (audio != nil && !hasUnknownTracks ? .audioOnly : .unknown)
+        var info = diagnostics.video
+        let size = player.videoSize
+        let hasOutput = player.hasVideoOut && size.width > 0 && size.height > 0
+        var presenting = false
+        // In this release VLC's statistics getter assumes the input has started.
+        // Read only when the active input is playing and its clock has advanced.
+        if player.isPlaying {
+            let stats = media.statistics
+            if stats.readBytes > 0 || stats.demuxReadBytes > 0 {
+                info.decoded = stats.decodedVideo >= 0 ? Int(stats.decodedVideo) : nil
+                info.displayed = stats.displayedPictures >= 0 ? Int(stats.displayedPictures) : nil
+                info.dropped = stats.lostPictures >= 0 ? Int(stats.lostPictures) : nil
+                if let displayed = info.displayed {
+                    presenting = hasOutput && displayed > lastDisplayed
+                    lastDisplayed = displayed
+                }
+            }
+        }
+        let readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
+        info.layout = videoMonitor.layout
+        if readiness != .waiting || info.readiness != .ready { info.readiness = readiness }
+        if let codec = video?["codec"] as? NSNumber {
+            info.videoCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
+        }
+        if let codec = audio?["codec"] as? NSNumber {
+            info.audioCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
+        }
+        if let numerator = video?["frame_rate_num"] as? NSNumber,
+           let denominator = video?["frame_rate_den"] as? NSNumber,
+           numerator.doubleValue > 0, denominator.doubleValue > 0 {
+            info.frameRate = numerator.doubleValue / denominator.doubleValue
+        }
+        if let profile = video?["profile"] as? NSNumber, info.videoCodec?.hasPrefix("HEVC") == true {
+            if profile.intValue == 1 { info.profile = "HEVC Main" }
+            else if profile.intValue == 2 { info.profile = "HEVC Main 10" }
+        }
+        if hasOutput {
+            info.resolution = "\(Int(size.width)) × \(Int(size.height))"
+        } else if let width = video?["width"] as? NSNumber, let height = video?["height"] as? NSNumber,
+                  width.intValue > 0, height.intValue > 0 {
+            info.resolution = "\(width.intValue) × \(height.intValue)"
+        }
+        if diagnostics.video != info { diagnostics.video = info }
+    }
+
+    private func failVideo() {
+        let failure = videoMonitor.failure(decoded: diagnostics.video.decoded.map { $0 > 0 })
+        diagnostics.video.readiness = failure
+        fail(reason: failure.rawValue)
+    }
+
     private func fail(reason: String) {
         player.stop()
         diagnostics.reason = reason
+        diagnostics.recordFailure(engine: "VLC", reason: reason)
         if orderPosition + 1 < order.count {
             orderPosition += 1
             install()
@@ -363,7 +457,7 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     private func saveProgress() {
-        guard advanced, let progressStore, let progressID else { return }
+        guard diagnostics.startupSeconds != nil, let progressStore, let progressID else { return }
         let remainingTime: VLCTime? = player.remainingTime
         let remaining = abs(remainingTime?.value?.doubleValue ?? 0) / 1_000
         let position = resumeEnabled ? playbackSeconds : 0

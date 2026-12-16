@@ -85,24 +85,72 @@ def generate(directory):
     )
     run("-i", str(movie), "-c", "copy", "-f", "mpegts", str(directory / "fixture.ts"))
     run("-i", str(movie), "-c", "copy", str(directory / "fixture.mkv"))
-    run(
-        "-f", "lavfi", "-i", "color=c=navy:size=3840x2160:rate=12",
-        "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000",
-        "-t", "4", "-c:v", "libx265", "-preset", "ultrafast",
-        "-x265-params", "pools=1:frame-threads=1:log-level=error",
-        "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-c:a", "aac",
-        "-movflags", "+faststart", str(directory / "fixture-4k.mp4"),
-    )
-    for path, codec in [(movie, "h264"), (directory / "fixture-4k.mp4", "hevc")]:
+    run("-i", str(movie), "-map", "0:a:0", "-c", "copy", str(directory / "fixture-audio.m4a"))
+    # Preserve the MP4 track and audio while replacing the H.264 sample data.
+    run("-i", str(movie), "-t", "20", "-c", "copy", "-bsf:v", "noise=amount=-1",
+        "-movflags", "+faststart", str(directory / "fixture-damaged.mp4"))
+
+    def generate_video(name, dimensions, codec, ten_bit=False, transfer=None):
+        parameters = ["-threads", "2", "-g", "24"]
+        if codec == "libx265":
+            x265 = "pools=1:frame-threads=1:log-level=error:keyint=24:min-keyint=24:scenecut=0"
+            if transfer == "smpte2084":
+                x265 += (":hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)"
+                         "WP(15635,16450)L(10000000,50):max-cll=1000,400")
+            parameters += ["-x265-params", x265, "-tag:v", "hvc1",
+                           "-profile:v", "main10" if ten_bit else "main"]
+        if transfer:
+            parameters += ["-color_primaries", "bt2020", "-colorspace", "bt2020nc", "-color_trc", transfer]
+        path = directory / name
+        run("-f", "lavfi", "-i", f"smptebars=size={dimensions}:rate=12",
+            "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000",
+            "-t", "8", "-c:v", codec, "-preset", "ultrafast", *parameters,
+            "-pix_fmt", "yuv420p10le" if ten_bit else "yuv420p", "-c:a", "aac",
+            "-movflags", "+faststart", str(path))
+        return path
+
+    generated = [(movie, "h264", 640, "yuv420p", None)]
+    for name, width, height in [("720p", 1280, 720), ("1080p", 1920, 1080)]:
+        path = generate_video(f"fixture-{name}.mp4", f"{width}x{height}", "libx264")
+        generated.append((path, "h264", width, "yuv420p", None))
+
+    hevc = [
+        ("fixture-1080p-hevc.mp4", 1920, 1080, False, None),
+        ("fixture-4k.mp4", 3840, 2160, False, None),
+        ("fixture-4k-main10.mp4", 3840, 2160, True, None),
+        ("fixture-4k-hdr10.mp4", 3840, 2160, True, "smpte2084"),
+        ("fixture-4k-hlg.mp4", 3840, 2160, True, "arib-std-b67"),
+    ]
+    for name, width, height, ten_bit, transfer in hevc:
+        path = generate_video(name, f"{width}x{height}", "libx265", ten_bit, transfer)
+        generated.append((path, "hevc", width, "yuv420p10le" if ten_bit else "yuv420p", transfer))
+    run("-i", str(directory / "fixture-4k-main10.mp4"), "-c", "copy",
+        "-f", "mpegts", str(directory / "fixture-4k-main10.ts"))
+    generated.append((directory / "fixture-4k-main10.ts", "hevc", 3840, "yuv420p10le", None))
+    run("-i", str(directory / "fixture-4k-hdr10.mp4"), "-c", "copy",
+        "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "hdr10-init.mp4",
+        "-hls_time", "2", "-hls_list_size", "0", "-hls_playlist_type", "vod",
+        "-hls_flags", "independent_segments", "-hls_segment_filename", str(directory / "hdr10_%03d.m4s"),
+        str(directory / "fixture-4k-hdr10.m3u8"))
+    generated.append((directory / "fixture-4k-hdr10.m3u8", "hevc", 3840, "yuv420p10le", "smpte2084"))
+
+    for path, codec, width, pixel_format, transfer in generated:
         result = subprocess.check_output([
-            ffprobe, "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height",
+            ffprobe, "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,pix_fmt,color_transfer,profile",
             "-of", "json", str(path),
         ])
         streams = json.loads(result)["streams"]
-        if not any(s.get("codec_name") == codec for s in streams) or not any(
+        video = next((s for s in streams if s.get("codec_type") == "video"), {})
+        expected = {"codec_name": codec, "width": width, "pix_fmt": pixel_format}
+        if codec == "hevc":
+            expected["profile"] = "Main 10" if pixel_format.endswith("10le") else "Main"
+        if transfer:
+            expected["color_transfer"] = transfer
+        if any(video.get(key) != value for key, value in expected.items()) or not any(
             s.get("codec_type") == "audio" and s.get("codec_name") == "aac" for s in streams
         ):
-            raise SystemExit(f"Generated fixture has unexpected codecs: {path.name}")
+            raise SystemExit(f"Generated fixture has unexpected media properties: {path.name}: {video}")
+        print(f"FIXTURE {path.name} {codec} {width} {pixel_format} {transfer or 'SDR'}", flush=True)
 
 
 class FixtureHandler(http.server.BaseHTTPRequestHandler):

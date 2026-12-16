@@ -5,6 +5,32 @@ import UIKit
 @testable import StreamOneTV
 
 final class PlaybackStateTests: XCTestCase {
+    func testVideoReadinessSeparatesAudioOnlySlowStartupAndMissingOutput() {
+        var undecoded = PlaybackVideoMonitor()
+        for _ in 0..<23 {
+            XCTAssertEqual(undecoded.observe(advance: 0.5, layout: .video, presenting: false), .waiting)
+            XCTAssertFalse(undecoded.timedOut)
+        }
+        XCTAssertEqual(undecoded.observe(advance: 0.5, layout: .audioOnly, presenting: false), .waiting)
+        XCTAssertTrue(undecoded.timedOut)
+        XCTAssertEqual(undecoded.failure(decoded: false), .notDecoded)
+        XCTAssertEqual(undecoded.failure(decoded: true), .notPresented)
+        XCTAssertEqual(undecoded.failure(decoded: nil), .missing)
+        XCTAssertEqual(undecoded.observe(advance: 0.5, layout: .video, presenting: true), .ready)
+        XCTAssertFalse(undecoded.timedOut)
+
+        var audio = PlaybackVideoMonitor()
+        for _ in 0..<5 {
+            XCTAssertEqual(audio.observe(advance: 0.5, layout: .audioOnly, presenting: false), .waiting)
+        }
+        XCTAssertEqual(audio.observe(advance: 0.5, layout: .audioOnly, presenting: false), .audioOnly)
+        XCTAssertFalse(audio.timedOut)
+        var unknown = PlaybackVideoMonitor()
+        _ = unknown.observe(advance: 120, layout: .unknown, presenting: false)
+        XCTAssertFalse(unknown.timedOut, "A seek must not exhaust the startup allowance")
+        XCTAssertEqual(unknown.failure(decoded: nil), .unconfirmed)
+    }
+
     func testPlaybackStateTransitionsAndRetryReset() {
         var state = PlaybackState.idle
         state = PlaybackStateMachine.transition(from: state, on: .prepare)
@@ -127,17 +153,20 @@ final class PlaybackStateTests: XCTestCase {
 
     @MainActor
     func testActualRawContainersAnd4KWithHLSFallback() async {
-        for name in ["fixture.ts", "fixture.mkv", "fixture-4k.mp4"] {
+        for name in ["fixture.ts", "fixture.mkv", "fixture-720p.mp4", "fixture-1080p.mp4",
+                     "fixture-1080p-hevc.mp4", "fixture-4k.mp4", "fixture-4k-main10.mp4",
+                     "fixture-4k-main10.ts", "fixture-4k-hdr10.mp4", "fixture-4k-hdr10.m3u8", "fixture-4k-hlg.mp4"] {
             let engine = AVPlayerPlaybackEngine(source: PlaybackSource(urls: [fixtureURL(name), fixtureURL("fixture.m3u8")]))
             let advanced = await waitForPlayback(engine, requireVideo: true, timeout: 70)
             XCTAssertTrue(advanced, "\(name) and its HLS fallback both failed.")
             let usedOriginal = engine.candidateIndex == 0
             let outcome = advanced ? (usedOriginal ? "original advanced" : "HLS fallback advanced") : "no playback advanced"
             print("PLAYBACK_PROBE \(name) \(outcome)")
-            if name == "fixture-4k.mp4", usedOriginal, let item = engine.player.currentItem {
-                let tracks = try? await item.asset.loadTracks(withMediaType: .video)
-                let size = try? await tracks?.first?.load(.naturalSize)
-                XCTAssertGreaterThanOrEqual(size?.width ?? 0, 3840)
+            if ["fixture-720p.mp4", "fixture-1080p.mp4"].contains(name) {
+                XCTAssertTrue(usedOriginal, "\(name) unexpectedly needed an alternate format")
+            }
+            if name.hasPrefix("fixture-4k"), usedOriginal {
+                XCTAssertEqual(engine.diagnostics.video.resolution, "3840 × 2160")
             }
             engine.stop()
         }
@@ -163,26 +192,96 @@ final class PlaybackStateTests: XCTestCase {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTAssertGreaterThan(vlc.playbackSeconds, 0.6, "VLC playback did not advance.")
-        XCTAssertTrue(vlc.hasVideoOutput, "VLC did not create a video output.")
+        XCTAssertTrue(vlc.hasVideoOutput, "VLC did not display a picture.")
+        XCTAssertGreaterThan(vlc.diagnostics.video.displayed ?? 0, 0)
         print("PLAYBACK_PROBE VLC MKV timeAdvanced=\(vlc.playbackSeconds > 0.6) videoOutput=\(vlc.hasVideoOutput)")
         coordinator.selectMode(.avPlayer, persist: false)
         XCTAssertNil(coordinator.vlc)
         XCTAssertNotNil(coordinator.av)
+        XCTAssertEqual(vlc.state, .idle)
+        XCTAssertEqual(vlc.playbackSeconds, 0)
     }
 
     @MainActor
-    func testAutomaticEngineSwitchesAfterAVPlayerFailure() async {
+    func testBothEnginesAcceptDeclaredAudioOnlyFixture() async {
+        let av = AVPlayerPlaybackEngine(streamURL: fixtureURL("fixture-audio.m4a"))
+        let played = await waitForPlayback(av, requireVideo: false)
+        XCTAssertTrue(played)
+        XCTAssertEqual(av.diagnostics.video.readiness, .audioOnly)
+        av.stop()
+
+        let vlc = VLCPlaybackEngine(source: PlaybackSource(url: fixtureURL("fixture-audio.m4a")),
+                                    progressStore: nil, progressID: nil, parentID: nil,
+                                    title: "Generated audio fixture", kind: "live", resumeEnabled: false)
+        defer { vlc.stop() }
+        let playedInVLC = await waitUntil(timeout: 20) { vlc.state == .playing }
+        XCTAssertTrue(playedInVLC, vlc.diagnostics.reason)
+        XCTAssertEqual(vlc.diagnostics.video.readiness, .audioOnly)
+    }
+
+    @MainActor
+    func testVLCDisplaysHEVCMainAndMain10TransportStream() async {
+        for name in ["fixture-1080p-hevc.mp4", "fixture-4k.mp4", "fixture-4k-main10.ts"] {
+            let vlc = VLCPlaybackEngine(source: PlaybackSource(url: fixtureURL(name)), progressStore: nil,
+                                        progressID: nil, parentID: nil, title: "Generated fixture", kind: "live",
+                                        resumeEnabled: false)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+            window.isHidden = false
+            vlc.videoView.frame = window.bounds
+            window.addSubview(vlc.videoView)
+            let shown = await waitUntil(timeout: 22) { vlc.hasVideoOutput }
+            XCTAssertTrue(shown, "\(name) · \(vlc.diagnostics.reason)")
+            XCTAssertGreaterThan(vlc.diagnostics.video.displayed ?? 0, 0)
+            print("PLAYBACK_PROBE VLC \(name) displayed=\(vlc.diagnostics.video.displayed ?? 0)")
+            vlc.stop()
+            window.isHidden = true
+        }
+    }
+
+    @MainActor
+    func testDamagedVideoDoesNotCountAsAudioOnlySuccess() async {
+        let av = AVPlayerPlaybackEngine(source: PlaybackSource(url: fixtureURL("fixture-damaged.mp4")),
+                                        automaticallyRetry: false)
+        defer { av.stop() }
+        let layer = AVPlayerLayer()
+        av.attachVideoLayer(layer)
+        var reportedPlaying = false
+        let failed = await waitUntil(timeout: 32) {
+            if av.state == .playing { reportedPlaying = true }
+            if case .failed = av.state { return true }
+            return false
+        }
+        XCTAssertFalse(reportedPlaying)
+        XCTAssertTrue(failed, av.diagnostics.reason)
+        XCTAssertFalse(av.diagnostics.failures.isEmpty)
+        print("PLAYBACK_PROBE damaged video \(av.diagnostics.reason)")
+    }
+
+    @MainActor
+    func testAutomaticEngineSwitchesWhenPlaybackClockAdvancesWithoutAVVideo() async {
         let coordinator = PlaybackCoordinator(
-            source: PlaybackSource(url: fixtureURL("missing")), progressStore: nil,
-            progressID: nil, parentID: nil, title: "Missing fixture", kind: "live", resumeEnabled: false,
+            source: PlaybackSource(url: fixtureURL("fixture.mp4")), progressStore: nil,
+            progressID: nil, parentID: nil, title: "Undisplayed fixture", kind: "live", resumeEnabled: false,
             initialMode: .automatic
         )
         defer { coordinator.stop() }
-        let deadline = Date().addingTimeInterval(40)
-        while coordinator.vlc == nil && Date() < deadline {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        XCTAssertNotNil(coordinator.vlc, "Automatic playback did not switch to VLC.")
+        guard let av = coordinator.av else { return XCTFail("Expected AVPlayer first") }
+        // Deliberately omit the AVPlayerLayer, then mount VLC's drawable after the switch.
+        let advanced = await waitUntil(timeout: 10) { av.player.currentTime().seconds > 1 }
+        XCTAssertTrue(advanced)
+        XCTAssertNotEqual(av.state, .playing)
+        let switched = await waitUntil(timeout: 24) { coordinator.vlc != nil }
+        XCTAssertTrue(switched)
+        XCTAssertNil(av.player.currentItem, "AVPlayer must release its item before VLC starts")
+        guard let vlc = coordinator.vlc else { return }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        vlc.videoView.frame = window.bounds
+        window.addSubview(vlc.videoView)
+        let rendered = await waitUntil(timeout: 18) { vlc.hasVideoOutput }
+        XCTAssertTrue(rendered, vlc.diagnostics.reason)
+        XCTAssertTrue(coordinator.diagnostics.failures.contains { $0.contains("AVPlayer") && $0.contains("Video output") })
     }
 
     private func fixtureURL(_ name: String) -> URL {
@@ -191,6 +290,13 @@ final class PlaybackStateTests: XCTestCase {
 
     @MainActor
     private func waitForPlayback(_ engine: AVPlayerPlaybackEngine, requireVideo: Bool, timeout: TimeInterval = 40) async -> Bool {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let layer = AVPlayerLayer()
+        layer.frame = window.bounds
+        window.layer.addSublayer(layer)
+        window.isHidden = false
+        engine.attachVideoLayer(layer)
+        defer { layer.player = nil; window.isHidden = true }
         let deadline = Date().addingTimeInterval(timeout)
         var attached: AVPlayerItem?
         var output: AVPlayerItemVideoOutput?
@@ -211,12 +317,23 @@ final class PlaybackStateTests: XCTestCase {
                    output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil {
                     sawFrame = true
                 }
-                if time.seconds.isFinite, time.seconds > 0.6, sawFrame || !requireVideo { return true }
+                if requireVideo, sawFrame, layer.isReadyForDisplay, engine.state == .playing { return true }
+                if !requireVideo, engine.state == .playing { return true }
             }
             if case .failed = engine.state { return false }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return false
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return condition()
     }
     #endif
 }
