@@ -232,8 +232,10 @@ private struct UITestXtreamService: XtreamServicing {
 
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
         [
-            LiveChannel(id: "test-1", name: "Test Channel One", logoURL: artwork(1), categoryID: "test-news", streamURL: fixtureURL),
-            LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL)
+            LiveChannel(id: "test-1", name: "Test Channel One", logoURL: artwork(1), categoryID: "test-news", streamURL: fixtureURL,
+                        addedAt: Date(timeIntervalSince1970: 1_700_000_000)),
+            LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL,
+                        addedAt: Date(timeIntervalSince1970: 1_700_000_100))
         ]
     }
 

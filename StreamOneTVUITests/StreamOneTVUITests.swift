@@ -117,8 +117,11 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
-        XCUIRemote.shared.press(.up)
-        XCUIRemote.shared.press(.down)
+        for _ in 0..<3 {
+            XCUIRemote.shared.press(.up)
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.menu)
@@ -154,6 +157,23 @@ final class StreamOneTVUITests: XCTestCase {
         focus(cinematic, with: .down)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(cinematic.isSelected)
+    }
+
+    func testNativeSearchFocusAndFilters() {
+        let app = showcase(section: "search", theme: "Cinematic")
+        let field = nativeSearchField(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        focus(field, with: .up)
+        XCTAssertTrue(field.hasFocus)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 20))
+        let movies = app.buttons["globalSearchFilter-Movies"]
+        XCTAssertTrue(movies.exists)
+        focus(movies, with: .down)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["searchResult-series:series-1"].exists)
     }
 
     func testVLCPlaybackOptions() {

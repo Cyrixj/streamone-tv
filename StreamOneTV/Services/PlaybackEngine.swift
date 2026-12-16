@@ -84,6 +84,13 @@ enum PlaybackRetryPolicy {
     }
 }
 
+enum PlaybackBufferingPolicy {
+    // A single waiting/stalled event can arrive while the playhead is still advancing.
+    static func shouldReport(hasAdvanced: Bool, secondsSinceAdvance: TimeInterval) -> Bool {
+        !hasAdvanced || secondsSinceAdvance >= 1.5
+    }
+}
+
 struct PlaybackDiagnostics: Equatable {
     var format: PlaybackFormat = .other
     var httpStatus: Int?
@@ -136,6 +143,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private var lastPosition: Double = 0
     private var lastSavedAt = Date.distantPast
     private var hasAdvanced = false
+    private var lastAdvanceAt = Date.distantPast
     private var requestedPause = false
     private var stopped = false
     private var retryTask: Task<Void, Never>?
@@ -268,6 +276,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             return
         }
         hasAdvanced = false
+        lastAdvanceAt = .distantPast
         lastPosition = 0
         audioGroup = nil
         subtitleGroup = nil
@@ -309,8 +318,10 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         observers.append(center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
-                self.transition(.buffering)
-                self.diagnostics.reason = "Waiting for stream data"
+                if self.shouldReportBuffering {
+                    self.transition(.buffering)
+                    self.diagnostics.reason = "Waiting for stream data"
+                }
                 self.startWatchdog(for: item, seconds: 15)
             }
         })
@@ -354,7 +365,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                         if !self.requestedPause { self.transition(.playing) }
                     case .waitingToPlayAtSpecifiedRate:
                         if !self.requestedPause {
-                            self.transition(.buffering)
+                            if self.shouldReportBuffering { self.transition(.buffering) }
                             if self.hasAdvanced, let item = self.player.currentItem {
                                 self.startWatchdog(for: item, seconds: 15)
                             }
@@ -379,6 +390,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private func observeProgress(_ position: Double) {
         guard !stopped, player.currentItem != nil, position.isFinite, !requestedPause else { return }
         if position > lastPosition + 0.05 {
+            lastAdvanceAt = Date()
             if state != .playing { transition(.playing) }
             if !hasAdvanced {
                 hasAdvanced = true
@@ -394,6 +406,11 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             }
         }
         lastPosition = position
+    }
+
+    private var shouldReportBuffering: Bool {
+        PlaybackBufferingPolicy.shouldReport(hasAdvanced: hasAdvanced,
+            secondsSinceAdvance: Date().timeIntervalSince(lastAdvanceAt))
     }
 
     private func startWatchdog(for item: AVPlayerItem, seconds: UInt64) {

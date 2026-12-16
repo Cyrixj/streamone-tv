@@ -46,6 +46,9 @@ final class PremiumUITests: XCTestCase {
         }
         XCTAssertTrue(PlaybackPresentation.showsMessage(for: .failed("Fixture failure")))
         XCTAssertTrue(PlaybackPresentation.showsMessage(for: .finished))
+        XCTAssertTrue(PlaybackBufferingPolicy.shouldReport(hasAdvanced: false, secondsSinceAdvance: 0))
+        XCTAssertFalse(PlaybackBufferingPolicy.shouldReport(hasAdvanced: true, secondsSinceAdvance: 0.5))
+        XCTAssertTrue(PlaybackBufferingPolicy.shouldReport(hasAdvanced: true, secondsSinceAdvance: 2))
     }
 
     func testLiveAddedDateAcceptsNumbersAndIgnoresMalformedValues() throws {

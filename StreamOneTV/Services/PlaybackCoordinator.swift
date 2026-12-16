@@ -305,7 +305,8 @@ final class VLCPlaybackEngine: ObservableObject {
         } else if Date().timeIntervalSince(lastAdvance) > (advanced ? 15 : 25) {
             fail(reason: advanced ? "Playback stopped advancing" : "Stream startup timed out")
             return
-        } else if rawState == 2 {
+        } else if rawState == 2 && PlaybackBufferingPolicy.shouldReport(
+                    hasAdvanced: advanced, secondsSinceAdvance: Date().timeIntervalSince(lastAdvance)) {
             setState(.buffering, reason: "Waiting for stream data")
         }
         lastTime = time
