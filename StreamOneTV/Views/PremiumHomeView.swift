@@ -155,7 +155,7 @@ struct PremiumHomeView: View {
                     StreamSectionHeading(title: "Custom Groups")
                     ScrollView(.horizontal) {
                         LazyHStack(spacing: 14) {
-                            ForEach(playlist.rules.groups.sorted { $0.order < $1.order }) { group in
+                            ForEach(playlist.rules.groups.sorted { $0.order < $1.order }, id: \.id) { group in
                                 Button(group.name) { open(.live, "custom-" + group.id, nil) }
                                     .buttonStyle(StreamFocusStyle())
                             }
