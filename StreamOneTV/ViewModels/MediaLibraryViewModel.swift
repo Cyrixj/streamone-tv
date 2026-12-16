@@ -243,8 +243,15 @@ final class MediaLibraryViewModel: ObservableObject {
         switch kind {
         case .movies:
             guard let movie = movieByID[item.id] else { return nil }
-            let details = selectedItem?.id == item.id ? selectedMovieDetails : nil
-            return try service.vodPlaybackSource(for: details ?? movie)
+            let original = try service.vodPlaybackSource(for: movie)?.urls ?? []
+            var urls: [URL] = []
+            if selectedItem?.id == item.id, let details = selectedMovieDetails, details.id == movie.id {
+                // Detail responses sometimes omit the container or direct URL.
+                // Keep the catalogue stream available as a sequential fallback.
+                urls += try service.vodPlaybackSource(for: details)?.urls ?? []
+            }
+            urls += original
+            return urls.isEmpty ? nil : PlaybackSource(urls: urls)
         case .series:
             guard let episode else { return nil }
             return try service.episodePlaybackSource(for: episode)

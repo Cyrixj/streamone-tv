@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Build StreamOneTV for tvOS Simulator
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -232,7 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! command -v ffmpeg >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 brew install ffmpeg
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 brew install --force-bottle ffmpeg
           fi
           python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/streamone-playback-fixtures"
 

@@ -193,6 +193,7 @@ jobs:
                   raise ValueError("Signing material found in app bundle: " + ", ".join(forbidden))
 
               macho_files = []
+              legacy_device_images = []
               for path in app.rglob("*"):
                   if not path.is_file():
                       continue
@@ -232,6 +233,7 @@ jobs:
                       if not uuid(load_commands) or uuid(load_commands) != uuid(run("xcrun", "otool", "-l", str(original))):
                           raise ValueError("Embedded TVVLCKit does not match the pinned device slice UUID.")
                       image_platforms = [3]
+                      legacy_device_images.append(relative)
                   if not image_platforms:
                       raise ValueError(f"No tvOS platform load command found in {path.relative_to(app)}")
                   if any(platform != 3 for platform in image_platforms):
@@ -289,7 +291,8 @@ jobs:
                   "HTTP provider URLs: ATS permits the connection; app requires an explicit unencrypted-HTTP confirmation",
                   f"Executable: {executable_name}",
                   "Architecture: arm64",
-                  "Mach-O platform: tvOS device (LC_BUILD_VERSION platform 3); simulator platform binaries: 0",
+                  "Mach-O platform: tvOS device; simulator platform binaries: 0",
+                  f"Legacy tvOS images matched to pinned device slice UUID: {len(legacy_device_images)}",
                   f"Mach-O images inspected: {len(macho_files)}",
                   f"Asset catalog: compile/link succeeded; {len(asset_payload)} file-backed asset payload file(s)",
                   "Compiled assets: Assets.car present and non-empty" if assets.is_file() else "Compiled assets: no Assets.car emitted because the source catalog has no file-backed asset payload",
