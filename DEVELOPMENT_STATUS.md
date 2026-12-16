@@ -19,7 +19,7 @@
 - Reducing card density, allowing longer channel/category names, and softening focus styling.
 - Persisting favourites under a hashed provider-account scope with an explicit clear action.
 - Adding generated 1,000, 10,000, and 30,000 channel fixtures, 300 categories, and XCTest clock/memory measurements.
-- Status: code and generated tests passed on GitHub Actions for the last validated revision. A follow-up decoder optimization is pending another run; Xcode and tvOS tools are unavailable on the current Windows host.
+- Status: code and generated tests passed on GitHub Actions at `68137b240ef17a3cc0f70073b434975f61422154`; the follow-up missing-key decoding optimization also passed.
 
 ### Phase B: playback
 
@@ -43,15 +43,15 @@
 - Live, movie, and series favourites, playback progress, recent live channels, movie/episode history, audio/subtitle preferences, last category choices, and recent searches are scoped to the hashed provider account.
 - Added Continue Watching and Recently Watched shelves, resume behavior, recently watched live channels, episode watched markers, and a clear-account-data action that leaves Keychain credentials intact.
 - Added debounced accent-insensitive global search across Live TV, VOD, and series with type/category filters and account-scoped recent searches. Large-library result/index construction now runs off the main actor.
-- Status: the simulator build and unit/UI tests passed on GitHub Actions. The brief explicitly allows a stable now/next EPG if the full time-grid guide is not reliable overnight; XMLTV and the full time-grid remain future work.
+- Status: simulator build, launch smoke check, unit tests, and UI tests passed on GitHub Actions. The brief explicitly allows a stable now/next EPG if the full time-grid guide is not reliable overnight; XMLTV and the full time-grid remain future work.
 - No provider credentials or copyrighted streams are used by the added tests.
 
 ## Verification and limitations
 
-- Commit `89afc8a181a203019c95a1f838f040279c2781a7` passed the [tvOS simulator workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49703849716) and [unsigned device IPA workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49703849962). The simulator workflow built and launched the app, captured a screenshot, and passed 27 unit tests plus 2 UI tests. The IPA workflow validated bundle identifier `com.streamone.tv`, arm64 architecture, and tvOS device platform; it found no simulator binaries, embedded frameworks, dylibs, certificates, or provisioning profiles.
-- XCTest's generated 30,000-channel decoder benchmark averaged 24.849 seconds on the GitHub-hosted simulator. The 30,000-channel index/search benchmark averaged 2.405 seconds. These are simulator test-process measurements, not physical Apple TV measurements; memory deltas were noisy. A follow-up change checks for optional JSON keys before attempting alias decoding to avoid generating missing-key errors. That optimization is awaiting CI verification.
-- The IPA's asset catalog compiled and linked without errors, but the source catalog contains no file-backed assets, so the built app has no `Assets.car`. This is an empty catalog result, not an asset compilation failure.
-- The current Windows host does not have `xcodebuild`, `xcrun`, or Swift; builds and tests run in GitHub Actions.
+- Commit `68137b240ef17a3cc0f70073b434975f61422154` passed the [tvOS simulator workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49706892246) and [unsigned device IPA workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49706892329). Xcode 26.6 with tvOS SDK 26.5 built the app; the simulator booted, installed, and launched it. XCTest passed 27 unit tests and 2 UI tests, and the workflow uploaded the screenshot and simulator app.
+- The generated 30,000-channel decode benchmark averaged 0.940 seconds after the missing-key optimization, versus 24.849 seconds before it on the earlier simulator run. The 30,000-channel index/search benchmark averaged 2.985 seconds. These are hosted simulator test-process measurements, not physical Apple TV measurements; memory deltas varied between iterations.
+- The device workflow produced and validated an unsigned 693,873-byte IPA with bundle identifier `com.streamone.tv`, arm64 architecture, and Mach-O tvOS device platform 3. It found zero simulator binaries, embedded frameworks, or dylibs and no certificates or provisioning profiles. The IPA's source asset catalog compiled and linked without errors, but has zero file-backed assets, so no `Assets.car` was emitted. FlareStore import/signing was not tested.
+- The current Windows host does not have `xcodebuild`, `xcrun`, or Swift; builds and tests run in GitHub Actions. Locally downloaded workflow artifacts are kept under the ignored `ci-artifacts/` directory.
 - Physical Apple TV performance and playback against an authorized provider stream have not been tested. No real IPTV credentials or copyrighted streams were used.
 - The optional VLCKit integration remains unevaluated for arm64 device and simulator slices, app-size impact, signing, and FlareStore compatibility.
 - The attached overnight brief ends mid-sentence in Phase G; requirements after “Ensure large libraries” were not present in the supplied file.

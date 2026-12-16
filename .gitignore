@@ -6,6 +6,7 @@
 # Xcode build products and local workspace state
 build/
 DerivedData/
+ci-artifacts/
 *.xcresult
 *.xcarchive
 *.app/
