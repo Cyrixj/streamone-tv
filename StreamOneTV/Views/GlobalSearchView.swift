@@ -5,6 +5,7 @@ struct GlobalSearchView: View {
     @State private var playbackRequest: SearchPlaybackRequest?
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
+    @State private var showingCategoryPicker = false
 
     init(service: any XtreamServicing) {
         _viewModel = StateObject(wrappedValue: GlobalSearchViewModel(service: service))
@@ -41,6 +42,12 @@ struct GlobalSearchView: View {
         } message: {
             Text(playbackErrorMessage)
         }
+        .confirmationDialog("Choose a Category", isPresented: $showingCategoryPicker, titleVisibility: .visible) {
+            Button("All Categories") { viewModel.selectCategory(nil) }
+            ForEach(viewModel.availableCategories) { category in
+                Button("\(category.kind.rawValue) · \(category.name)") { viewModel.selectCategory(category) }
+            }
+        }
         .fullScreenCover(item: $playbackRequest) { request in
             PlaybackScreen(
                 title: request.title,
@@ -51,8 +58,8 @@ struct GlobalSearchView: View {
                 progressKind: request.progressKind,
                 resumeEnabled: request.resumeEnabled,
                 queueCount: request.queueCount,
-                initialQueueIndex: request.queueIndex,
                 queueItemLabel: "Episode",
+                initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { index in
                     viewModel.playbackQueueItem(at: index, for: request.result)
                 }
@@ -85,11 +92,8 @@ struct GlobalSearchView: View {
                     .accessibilityIdentifier("globalSearchFilter-\(filter.rawValue)")
             }
             Spacer()
-            Menu {
-                Button("All Categories") { viewModel.selectCategory(nil) }
-                ForEach(viewModel.availableCategories) { category in
-                    Button("\(category.kind.rawValue) · \(category.name)") { viewModel.selectCategory(category) }
-                }
+            Button {
+                showingCategoryPicker = true
             } label: {
                 Label(selectedCategoryTitle, systemImage: "line.3.horizontal.decrease.circle")
             }

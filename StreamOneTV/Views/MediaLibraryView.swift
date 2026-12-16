@@ -7,6 +7,7 @@ struct MediaLibraryView: View {
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var showingClearFavorites = false
+    @State private var showingSeasonPicker = false
     @FocusState private var focusedCategory: String?
 
     init(kind: MediaLibraryKind, service: any XtreamServicing) {
@@ -52,6 +53,11 @@ struct MediaLibraryView: View {
         } message: {
             Text("Only favourites saved for this provider account and library will be removed.")
         }
+        .confirmationDialog("Choose a Season", isPresented: $showingSeasonPicker, titleVisibility: .visible) {
+            ForEach(viewModel.seriesDetails?.seasons ?? []) { season in
+                Button(season.name) { viewModel.selectSeason(season) }
+            }
+        }
         .fullScreenCover(item: $playbackRequest, onDismiss: { viewModel.refreshPlaybackHistory() }) { request in
             PlaybackScreen(
                 title: request.title,
@@ -62,8 +68,8 @@ struct MediaLibraryView: View {
                 progressKind: request.progressKind,
                 resumeEnabled: request.resumeEnabled,
                 queueCount: request.queueCount,
-                initialQueueIndex: request.queueIndex,
                 queueItemLabel: "Episode",
+                initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { index in
                     guard let parentID = request.parentID else { return nil }
                     return viewModel.playbackQueueItem(at: index, seriesID: parentID)
@@ -250,11 +256,10 @@ struct MediaLibraryView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 10) {
                         if (viewModel.seriesDetails?.seasons.count ?? 0) > 1 {
-                            Menu(season.name) {
-                                ForEach(viewModel.seriesDetails?.seasons ?? []) { season in
-                                    Button(season.name) { viewModel.selectSeason(season) }
-                                }
+                            Button(season.name) {
+                                showingSeasonPicker = true
                             }
+                            .accessibilityIdentifier("seasonPickerButton")
                         }
                         ForEach(season.episodes) { episode in
                             Button {
