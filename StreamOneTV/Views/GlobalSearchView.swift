@@ -30,6 +30,8 @@ struct GlobalSearchView: View {
             .padding(.horizontal, 58)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .defaultFocus($searchFocused, true)
+            .onAppear { searchFocused = true }
             .onSubmit { viewModel.recordSearch() }
             .navigationDestination(isPresented: $showingDetails) { resultDetails }
         }

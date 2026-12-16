@@ -288,10 +288,14 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     private func focusSearchField(_ field: XCUIElement, in app: XCUIApplication) {
-        let tab = app.buttons["navigation-search"]
-        focus(tab, with: .right)
-        XCUIRemote.shared.press(.select)
-        focus(field, with: .down)
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: field)
+        if XCTWaiter.wait(for: [focused], timeout: 3) == .completed { return }
+        if app.buttons["globalSearchCategoryFilter"].hasFocus {
+            XCUIRemote.shared.press(.up)
+        } else if app.buttons["navigation-search"].hasFocus {
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(field.hasFocus, "Search should focus the native text field. \(app.debugDescription)")
     }
 
     private func capture(_ app: XCUIApplication, name: String, wholeScreen: Bool = false) {
