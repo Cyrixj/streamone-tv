@@ -48,8 +48,10 @@
 
 ## Verification and limitations
 
-- No new build or test result has been recorded yet. The current host is Windows and does not have `xcodebuild`, `xcrun`, or Swift, so simulator tests and the physical-device IPA cannot be built here.
-- The GitHub CLI still reports an invalid token for `Cyrixj`; the private repository cannot yet be accessed to push or start Actions. The user said they would complete GitHub's official sign-in flow; access must be rechecked before attempting the push.
+- GitHub Actions was started for commit `d10815406cc50cb468f4df636959b4836480e849`. The [simulator run](https://github.com/Cyrixj/streamone-tv/actions/runs/49702587956) failed at destination discovery because the runner had only a generic tvOS Simulator placeholder and no installed tvOS simulator runtime. The [device IPA run](https://github.com/Cyrixj/streamone-tv/actions/runs/49702588019) reached Swift compilation, then failed on tvOS 16 API compatibility in the playback controls and an inferred optional return type in the logo loader. No IPA, simulator launch, screenshot, or test result was produced by that commit.
+- The workflow now conditionally downloads and imports Apple's tvOS simulator runtime when the runner exposes no concrete simulator. The tvOS 16 playback controls and logo-loader typing have been corrected; CI must rerun before they are considered verified.
+- No unit, UI, or simulator smoke test has passed yet. The current Windows host does not have `xcodebuild`, `xcrun`, or Swift, so validation depends on the rerun Actions workflows.
+- The local GitHub CLI token still reports invalid, but Git's credential manager successfully pushed commit `d108154` to `origin/main`; `git ls-remote` confirmed the remote branch SHA. The connected GitHub API account can read its profile but cannot access this private repository through the GitHub integration, which returns 404.
 - Physical-device performance has not been measured in this session.
 - Playback, resume, track selection, and switching have not been tested against an authorized provider stream or on the user's Apple TV in this session.
 - The optional VLCKit integration remains unevaluated for arm64 device and simulator slices, app-size impact, signing, and FlareStore compatibility.

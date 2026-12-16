@@ -205,7 +205,9 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private func beginPlaybackIfReady(_ item: AVPlayerItem) {
         guard player.currentItem === item, !hasStartedCurrentItem else { return }
         hasStartedCurrentItem = true
-        refreshMediaSelection()
+        Task { [weak self] in
+            await self?.refreshMediaSelection(for: item)
+        }
         if resumeEnabled,
            let progressID,
            let saved = progressStore?.record(for: progressID),
@@ -242,12 +244,22 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         preferencesStore?.saveSubtitle(trackIdentifier: option.map(Self.trackIdentifier))
     }
 
-    private func refreshMediaSelection() {
-        guard let asset = player.currentItem?.asset else { return }
-        audioGroup = asset.mediaSelectionGroup(forMediaCharacteristic: .audible)
-        subtitleGroup = asset.mediaSelectionGroup(forMediaCharacteristic: .legible)
-        audioOptions = audioGroup?.options ?? []
-        subtitleOptions = subtitleGroup?.options ?? []
+    private func refreshMediaSelection(for item: AVPlayerItem) async {
+        do {
+            let audioGroup = try await item.asset.loadMediaSelectionGroup(for: .audible)
+            let subtitleGroup = try await item.asset.loadMediaSelectionGroup(for: .legible)
+            guard player.currentItem === item else { return }
+            self.audioGroup = audioGroup
+            self.subtitleGroup = subtitleGroup
+            audioOptions = audioGroup?.options ?? []
+            subtitleOptions = subtitleGroup?.options ?? []
+        } catch {
+            guard player.currentItem === item else { return }
+            audioGroup = nil
+            subtitleGroup = nil
+            audioOptions = []
+            subtitleOptions = []
+        }
         audioTracks = audioOptions.map(\.displayName)
         subtitleTracks = subtitleOptions.map(\.displayName)
         let preferences = preferencesStore?.load() ?? .defaults

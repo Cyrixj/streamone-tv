@@ -87,6 +87,28 @@ jobs:
             -project StreamOneTV.xcodeproj \
             -scheme StreamOneTV | tee "$RUNNER_TEMP/tvos-destinations.txt"
 
+          # Some GitHub-hosted Xcode images include the tvOS SDK but omit its
+          # simulator runtime. In that case xcodebuild lists only the generic
+          # placeholder, so download and import Apple's current tvOS runtime.
+          if ! grep -Eq 'platform:tvOS Simulator,.*OS:[[:space:]]*[0-9.]+' "$RUNNER_TEMP/tvos-destinations.txt"; then
+            runtime_export="$RUNNER_TEMP/tvos-simulator-runtime"
+            mkdir -p "$runtime_export"
+            xcodebuild -downloadPlatform tvOS -exportPath "$runtime_export"
+
+            runtime_bundle="$(find "$runtime_export" -maxdepth 1 -name '*.exportedBundle' -print -quit)"
+            if [[ -z "$runtime_bundle" ]]; then
+              echo '::error::Xcode did not export a tvOS Simulator runtime bundle.'
+              ls -la "$runtime_export"
+              exit 1
+            fi
+
+            xcodebuild -importPlatform "$runtime_bundle"
+            xcrun simctl list runtimes
+            xcodebuild -showdestinations \
+              -project StreamOneTV.xcodeproj \
+              -scheme StreamOneTV | tee "$RUNNER_TEMP/tvos-destinations.txt"
+          fi
+
           python3 - "$RUNNER_TEMP/tvos-destinations.txt" "$GITHUB_OUTPUT" <<'PY'
           import pathlib
           import re

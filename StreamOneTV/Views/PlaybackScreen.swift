@@ -12,6 +12,7 @@ struct PlaybackScreen: View {
     @StateObject private var engine: AVPlayerPlaybackEngine
     @State private var currentTitle: String
     @State private var currentQueueIndex: Int
+    @State private var activeTrackPicker: TrackPicker?
 
     init(
         title: String,
@@ -57,19 +58,13 @@ struct PlaybackScreen: View {
                 HStack(spacing: 12) {
                     Button("Done", action: close).buttonStyle(.bordered)
                     if !engine.audioTracks.isEmpty {
-                        Menu("Audio") {
-                            Button("Auto") { engine.selectAudioTrack(at: nil) }
-                            ForEach(Array(engine.audioTracks.enumerated()), id: \.offset) { index, name in
-                                Button(name) { engine.selectAudioTrack(at: index) }
-                            }
+                        Button("Audio") {
+                            activeTrackPicker = .audio
                         }
                     }
                     if !engine.subtitleTracks.isEmpty {
-                        Menu("Subtitles") {
-                            Button("Off") { engine.selectSubtitleTrack(at: nil) }
-                            ForEach(Array(engine.subtitleTracks.enumerated()), id: \.offset) { index, name in
-                                Button(name) { engine.selectSubtitleTrack(at: index) }
-                            }
+                        Button("Subtitles") {
+                            activeTrackPicker = .subtitles
                         }
                     }
                 }
@@ -117,6 +112,26 @@ struct PlaybackScreen: View {
             guard case .finished = state, currentQueueIndex + 1 < queueCount else { return }
             selectQueueItem(at: currentQueueIndex + 1)
         }
+        .confirmationDialog(
+            activeTrackPicker == .audio ? "Select Audio Track" : "Select Subtitle Track",
+            isPresented: Binding(
+                get: { activeTrackPicker != nil },
+                set: { if !$0 { activeTrackPicker = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if activeTrackPicker == .audio {
+                Button("Auto") { engine.selectAudioTrack(at: nil) }
+                ForEach(Array(engine.audioTracks.enumerated()), id: \.offset) { index, name in
+                    Button(name) { engine.selectAudioTrack(at: index) }
+                }
+            } else if activeTrackPicker == .subtitles {
+                Button("Off") { engine.selectSubtitleTrack(at: nil) }
+                ForEach(Array(engine.subtitleTracks.enumerated()), id: \.offset) { index, name in
+                    Button(name) { engine.selectSubtitleTrack(at: index) }
+                }
+            }
+        }
     }
 
     private func selectQueueItem(at index: Int) {
@@ -126,4 +141,9 @@ struct PlaybackScreen: View {
         engine.load(item)
         onQueueItemChanged(item)
     }
+}
+
+private enum TrackPicker: Equatable {
+    case audio
+    case subtitles
 }

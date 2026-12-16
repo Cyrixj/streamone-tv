@@ -52,7 +52,7 @@ private actor ChannelLogoPipeline {
         if let task = inFlight[url] { return await task.value }
 
         let session = self.session
-        let task = Task.detached(priority: .utility) {
+        let task = Task.detached(priority: .utility) { () -> UIImage? in
             var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
             request.setValue("image/*", forHTTPHeaderField: "Accept")
             guard let (bytes, response) = try? await session.bytes(for: request),

@@ -71,7 +71,7 @@ private struct DiscardedJSON: Decodable {
             return
         }
         let value = try decoder.singleValueContainer()
-        if (try? value.decodeNil()) == true { return }
+        if value.decodeNil() { return }
         if (try? value.decode(String.self)) != nil { return }
         if (try? value.decode(Bool.self)) != nil { return }
         if (try? value.decode(Double.self)) != nil { return }
