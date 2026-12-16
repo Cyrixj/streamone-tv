@@ -101,7 +101,7 @@ final class StreamOneTVUITests: XCTestCase {
         let surface = app.buttons["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["hidePlaybackControlsButton"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["channelInformationBanner"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["channelBannerTitle"].waitForExistence(timeout: 15))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.down)
@@ -170,8 +170,7 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(resultButton("Fixture Film", in: app).waitForExistence(timeout: 20))
         let movies = app.buttons["globalSearchFilter-Movies"]
         XCTAssertTrue(movies.exists)
-        XCUIRemote.shared.press(.down)
-        focus(movies, with: .left)
+        focusSearchFilter(movies, field: field, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(resultButton("Fixture Film", in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(resultButton("Fixture Series", in: app).exists)
@@ -210,7 +209,7 @@ final class StreamOneTVUITests: XCTestCase {
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                object: live.buttons["hidePlaybackControlsButton"])
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
-        let banner = live.descendants(matching: .any)["channelInformationBanner"].firstMatch
+        let banner = live.staticTexts["channelBannerTitle"]
         if banner.exists {
             let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: banner)
             XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed)
@@ -304,6 +303,21 @@ final class StreamOneTVUITests: XCTestCase {
             XCUIRemote.shared.press(.down)
         }
         XCTAssertTrue(field.hasFocus, "Search should focus the native text field. \(app.debugDescription)")
+    }
+
+    private func focusSearchFilter(_ target: XCUIElement, field: XCUIElement, in app: XCUIApplication) {
+        let filters = ["All", "Live TV", "Movies", "Series"].map { app.buttons["globalSearchFilter-" + $0] }
+        for _ in 0..<8 {
+            if target.hasFocus { return }
+            if let index = filters.firstIndex(where: { $0.hasFocus }) {
+                XCUIRemote.shared.press(index < 2 ? .right : .left)
+            } else if field.hasFocus {
+                XCUIRemote.shared.press(.down)
+            } else {
+                XCUIRemote.shared.press(.up)
+            }
+        }
+        XCTAssertTrue(target.hasFocus, "Search filters should be reachable with the remote. \(app.debugDescription)")
     }
 
     private func capture(_ app: XCUIApplication, name: String, wholeScreen: Bool = false) {

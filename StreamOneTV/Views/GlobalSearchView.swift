@@ -100,9 +100,8 @@ struct GlobalSearchView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 24) {
+        VStack(alignment: .leading, spacing: 12) {
             StreamSectionHeading(title: "Search")
-            Spacer(minLength: 24)
             TextField("Search Live TV, movies and series", text: $viewModel.searchText)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
@@ -131,6 +130,7 @@ struct GlobalSearchView: View {
             .buttonStyle(StreamFocusStyle(compact: true))
             .accessibilityIdentifier("globalSearchCategoryFilter")
         }
+        .focusSection()
     }
 
     private var selectedCategoryTitle: String {

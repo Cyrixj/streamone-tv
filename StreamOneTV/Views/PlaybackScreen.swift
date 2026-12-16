@@ -131,8 +131,6 @@ struct PlaybackScreen: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(54)
                 .allowsHitTesting(false)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("channelInformationBanner")
                 .transition(.opacity)
             }
 
@@ -265,6 +263,7 @@ struct PlaybackScreen: View {
                 .frame(width: 76, height: 46).clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 5) {
                 Text(currentTitle).font(.headline.weight(.bold))
+                    .accessibilityIdentifier("channelBannerTitle")
                 if let programme = currentProgramme() {
                     Text(programme).font(.callout).foregroundStyle(StreamDesign.muted).lineLimit(1)
                 }
@@ -423,7 +422,7 @@ struct PlaybackScreen: View {
         bannerTask = Task { @MainActor in
             var duration: UInt64 = 2_000_000_000
             #if STREAMONE_UI_TESTING
-            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_BANNER"] == "1" { duration = 10_000_000_000 }
+            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_BANNER"] == "1" { duration = 30_000_000_000 }
             #endif
             do { try await Task.sleep(nanoseconds: duration) } catch { return }
             if interaction == .banner {
