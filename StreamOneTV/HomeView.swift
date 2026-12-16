@@ -30,6 +30,12 @@ struct HomeView: View {
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
     @StateObject private var themeArtwork = StreamThemeArtwork()
     private var palette: StreamPalette { .make(.resolve(appearance), tint: themeArtwork.tint) }
+    private var loginNotice: String? {
+        #if STREAMONE_UI_TESTING
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LOGIN"] == "1" { return nil }
+        #endif
+        return session.loginNotice
+    }
     @StateObject private var session = AppSessionViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedSection: HomeSection = .home
@@ -76,7 +82,7 @@ struct HomeView: View {
                 case .ready:
                     LoginView(viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in
                         session.beginSession(service: service, account: account)
-                    }, notice: session.loginNotice)
+                    }, notice: loginNotice)
                 }
             }
         }
@@ -87,6 +93,10 @@ struct HomeView: View {
         .onAppear(perform: configureUITestSession)
         .task {
             #if STREAMONE_UI_TESTING
+            if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LOGIN"] == "1" {
+                session.useManualLogin()
+                return
+            }
             if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1" { return }
             #endif
             await session.restoreSession()

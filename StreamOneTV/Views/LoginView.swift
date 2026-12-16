@@ -34,6 +34,7 @@ struct LoginView: View {
                 }
 
                 Toggle("Remember login securely on this Apple TV", isOn: $viewModel.rememberLogin)
+                    .toggleStyle(StreamToggleStyle())
                     .focused($focusedField, equals: .remember)
                     .accessibilityIdentifier("rememberLoginToggle")
 
@@ -63,7 +64,7 @@ struct LoginView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(StreamFocusStyle())
                 .disabled(viewModel.isConnecting)
                 .focused($focusedField, equals: .connect)
                 .accessibilityIdentifier("connectButton")

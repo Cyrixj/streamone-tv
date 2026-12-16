@@ -28,9 +28,9 @@ struct StreamSettingsView: View {
                     optionRow("Startup screen", selection: $startup,
                               values: StartupSection.allCases.map { ($0.rawValue, $0.title) })
                     Toggle("Compact channel rows", isOn: $compact)
-                        .toggleStyle(StreamSettingsToggleStyle())
+                        .toggleStyle(StreamToggleStyle())
                     Toggle("Channel grid layout", isOn: $grid)
-                        .toggleStyle(StreamSettingsToggleStyle())
+                        .toggleStyle(StreamToggleStyle())
                 }
                 section("Playback") {
                     optionRow("Playback engine", selection: $playback,
@@ -100,22 +100,6 @@ struct StreamSettingsView: View {
                 }
             }
         }
-    }
-}
-
-private struct StreamSettingsToggleStyle: ToggleStyle {
-    @Environment(\.streamPalette) private var palette
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack {
-                configuration.label
-                Spacer()
-                Text(configuration.isOn ? "On" : "Off")
-                    .foregroundStyle(configuration.isOn ? palette.accent : StreamDesign.muted)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(StreamFocusStyle(compact: true))
-        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }
 

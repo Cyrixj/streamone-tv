@@ -217,6 +217,22 @@ struct StreamSidebarStyle: ButtonStyle {
     }
 }
 
+struct StreamToggleStyle: ToggleStyle {
+    @Environment(\.streamPalette) private var palette
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Text(configuration.isOn ? "On" : "Off")
+                    .foregroundStyle(configuration.isOn ? palette.accent : StreamDesign.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(StreamFocusStyle(compact: true))
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+    }
+}
+
 struct StreamArtwork: View {
     let title: String
     let url: URL?
