@@ -1,6 +1,6 @@
 # StreamOne TV
 
-Native SwiftUI tvOS app for Apple TV 4K and later. Phase 1 connects to an Xtream Codes compatible provider and displays Live TV categories and channels.
+Native SwiftUI tvOS app for Apple TV 4K and later. It connects to an authorized Xtream Codes provider for Live TV, movies, series and programme information.
 
 ## Project setup
 
@@ -12,7 +12,7 @@ Native SwiftUI tvOS app for Apple TV 4K and later. Phase 1 connects to an Xtream
 - Deployment target: tvOS 16.0
 - Targeted device family: Apple TV (`3`)
 
-The app uses a native tvOS login and Live TV interface with Siri Remote focus navigation. Movies, series, EPG, and video playback are outside Phase 1.
+The app uses native tvOS views and Siri Remote focus navigation. AVPlayer is the default playback engine, with TVVLCKit available as a fallback or manual selection.
 
 ## Provider login and network security
 
@@ -22,7 +22,7 @@ HTTP addresses are supported when a provider does not offer HTTPS. The app warns
 
 ## Tests
 
-The shared `StreamOneTV` scheme includes parser and login-validation unit tests with generic JSON fixtures and tvOS UI tests for login fields and Siri Remote Live TV category navigation. The authenticated navigation test uses a debug-only in-app mock and does not contact a provider.
+The shared `StreamOneTV` scheme includes parser, library performance, playback and Siri Remote navigation tests. The simulator workflow generates original media for playback tests and uses a debug-only provider mock. No subscription is required.
 
 ## App icon asset
 
@@ -32,4 +32,6 @@ The tvOS target references `StreamOneTV/Assets.xcassets/AppIcon.brandassets` as 
 
 See [MAC_BUILD_GUIDE.md](MAC_BUILD_GUIDE.md) for Windows transfer, project inspection, simulator build, and physical-device signing steps.
 
-Open `StreamOneTV.xcodeproj` in Xcode and choose the shared `StreamOneTV` scheme. The scheme is checked in under `StreamOneTV.xcodeproj/xcshareddata/xcschemes/`. Choose an Apple TV simulator or connect a device. Device installation requires signing settings appropriate to the Mac's Apple developer setup.
+Before opening the project, run `bash scripts/setup-tvvlckit.sh` from the repository root on macOS. This downloads the pinned official TVVLCKit release and verifies its SHA-256. The framework is kept in the ignored `Vendor` directory. See [third-party notices](ThirdPartyNotices.md).
+
+Open `StreamOneTV.xcodeproj` in Xcode and choose the shared `StreamOneTV` scheme. The scheme is checked in under `StreamOneTV.xcodeproj/xcshareddata/xcschemes/`. The device workflow produces an unsigned IPA for external signing.

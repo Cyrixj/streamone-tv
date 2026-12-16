@@ -2,6 +2,7 @@
 
 import argparse
 import http.server
+import json
 import mimetypes
 import pathlib
 import re
@@ -14,6 +15,9 @@ def generate(directory):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise SystemExit("ffmpeg is required to generate playback fixtures")
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise SystemExit("ffprobe is required to validate playback fixtures")
     directory.mkdir(parents=True, exist_ok=True)
 
     def run(*arguments):
@@ -27,13 +31,24 @@ def generate(directory):
         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
         "-t", "8", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
-        "-pix_fmt", "yuv420p", "-g", "48", "-sc_threshold", "0",
+        "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-level:v", "3.0",
+        "-g", "48", "-sc_threshold", "0",
         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(movie),
     )
     run(
-        "-i", str(movie), "-c", "copy", "-hls_time", "2", "-hls_list_size", "0",
+        "-i", str(movie), "-map", "0:v:0", "-c", "copy", "-an", "-hls_time", "2", "-hls_list_size", "0",
         "-hls_flags", "independent_segments", "-hls_segment_filename",
-        str(directory / "segment_%03d.ts"), str(directory / "fixture.m3u8"),
+        str(directory / "video_%03d.ts"), str(directory / "fixture-video.m3u8"),
+    )
+    run(
+        "-i", str(movie), "-map", "0:a:0", "-c", "copy", "-vn", "-hls_time", "2", "-hls_list_size", "0",
+        "-hls_segment_filename", str(directory / "audio_%03d.ts"), str(directory / "fixture-audio.m3u8"),
+    )
+    (directory / "fixture.m3u8").write_text(
+        '#EXTM3U\n#EXT-X-VERSION:3\n'
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Tone",DEFAULT=YES,AUTOSELECT=YES,URI="fixture-audio.m3u8"\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=1000000,CODECS="avc1.42c01e,mp4a.40.2",AUDIO="audio"\n'
+        'fixture-video.m3u8\n', encoding="utf-8",
     )
     run("-i", str(movie), "-c", "copy", "-f", "mpegts", str(directory / "fixture.ts"))
     run("-i", str(movie), "-c", "copy", str(directory / "fixture.mkv"))
@@ -45,6 +60,16 @@ def generate(directory):
         "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-c:a", "aac",
         "-movflags", "+faststart", str(directory / "fixture-4k.mp4"),
     )
+    for path, codec in [(movie, "h264"), (directory / "fixture-4k.mp4", "hevc")]:
+        result = subprocess.check_output([
+            ffprobe, "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height",
+            "-of", "json", str(path),
+        ])
+        streams = json.loads(result)["streams"]
+        if not any(s.get("codec_name") == codec for s in streams) or not any(
+            s.get("codec_type") == "audio" and s.get("codec_name") == "aac" for s in streams
+        ):
+            raise SystemExit(f"Generated fixture has unexpected codecs: {path.name}")
 
 
 class FixtureHandler(http.server.BaseHTTPRequestHandler):

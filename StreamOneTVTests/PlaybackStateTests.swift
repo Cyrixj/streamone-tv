@@ -87,8 +87,20 @@ final class PlaybackStateTests: XCTestCase {
             let advanced = await waitForPlayback(engine, requireVideo: true)
             XCTAssertTrue(advanced, "\(name) did not advance with a video frame. \(engine.diagnostics.reason)")
             if let item = engine.player.currentItem {
-                let audio = try await item.asset.loadTracks(withMediaType: .audio)
-                XCTAssertFalse(audio.isEmpty, "\(name) has no audio track")
+                if name == "fixture.m3u8" {
+                    let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
+                    XCTAssertNotNil(group, "HLS has no selectable audio rendition")
+                    if let group {
+                        XCTAssertFalse(group.options.isEmpty)
+                        if let option = group.defaultOption ?? group.options.first {
+                            item.select(option, in: group)
+                            XCTAssertNotNil(item.currentMediaSelection.selectedMediaOption(in: group))
+                        }
+                    }
+                } else {
+                    let audio = try await item.asset.loadTracks(withMediaType: .audio)
+                    XCTAssertFalse(audio.isEmpty, "\(name) has no audio track")
+                }
             } else {
                 XCTFail("The player released the item before playback advanced.")
             }

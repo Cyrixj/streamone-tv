@@ -61,7 +61,7 @@ final class StreamOneTVUITests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let season = app.buttons["season-2"]
         XCTAssertTrue(season.waitForExistence(timeout: 10))
-        focus(season, with: .down)
+        focus(season, with: .right)
         XCUIRemote.shared.press(.select)
         let episode = app.buttons["episode-ep-2"]
         XCTAssertTrue(episode.waitForExistence(timeout: 5))

@@ -9,6 +9,7 @@ struct MediaLibraryView: View {
     @State private var playbackErrorMessage = ""
     @State private var showingClearFavorites = false
     @FocusState private var focusedItemID: String?
+    @FocusState private var focusedCategoryID: String?
 
     init(kind: MediaLibraryKind, service: any XtreamServicing) {
         _viewModel = StateObject(wrappedValue: MediaLibraryViewModel(kind: kind, service: service))
@@ -24,8 +25,10 @@ struct MediaLibraryView: View {
                     watchHistory
                 }
                 HStack(alignment: .top, spacing: 24) {
-                    categoryNavigation.frame(width: 310)
+                    categoryNavigation.frame(width: 310).focusSection()
+                        .defaultFocus($focusedCategoryID, "__all__")
                     mediaContent
+                        .focusSection()
                 }
             }
             .padding(.horizontal, 58)
@@ -40,6 +43,9 @@ struct MediaLibraryView: View {
         }
         .onChange(of: path.count) { count in
             if count == 0 { focusedItemID = lastOpenedID }
+        }
+        .onChange(of: viewModel.categories.count) { count in
+            if count > 0, path.isEmpty, lastOpenedID == nil { focusedCategoryID = "__all__" }
         }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
@@ -147,9 +153,11 @@ struct MediaLibraryView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .padding(.horizontal, 14)
-            .background(selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .background(focusedCategoryID == id ? Color.white.opacity(0.22) :
+                (selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06)), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
+        .focused($focusedCategoryID, equals: id)
         .accessibilityIdentifier("\(viewModel.kind.rawValue)-category-\(id)")
     }
 
@@ -170,12 +178,11 @@ struct MediaLibraryView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(viewModel.visibleItems) { item in
-                            MediaCardView(item: item, isFavorite: viewModel.isFavorite(item)) {
+                            MediaCardView(item: item, isFavorite: viewModel.isFavorite(item), focus: $focusedItemID) {
                                 lastOpenedID = item.id
                                 viewModel.select(item)
                                 path.append(item)
                             }
-                            .focused($focusedItemID, equals: item.id)
                             .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
                         }
                     }
@@ -246,6 +253,8 @@ private struct MediaDetailView: View {
     let item: MediaLibraryItem
     let playMovie: () -> Void
     let playEpisode: (SeriesEpisode) -> Void
+    @FocusState private var focusedControl: String?
+    @State private var initialFocusSet = false
 
     var body: some View {
         ScrollView {
@@ -263,6 +272,7 @@ private struct MediaDetailView: View {
                             if viewModel.kind == .movies {
                                 Button("Play Movie", action: playMovie)
                                     .accessibilityIdentifier("playMovieButton")
+                                    .focused($focusedControl, equals: "play")
                             }
                             Button(viewModel.isFavorite(item) ? "Remove Favourite" : "Add Favourite") {
                                 viewModel.toggleFavorite(item)
@@ -284,6 +294,7 @@ private struct MediaDetailView: View {
                                 Button(season.name) { viewModel.selectSeason(season) }
                                     .tint(viewModel.selectedSeasonNumber == season.number ? .blue : .gray)
                                     .accessibilityIdentifier("season-\(season.number)")
+                                    .focused($focusedControl, equals: "season-\(season.number)")
                             }
                         }
                     }
@@ -299,6 +310,7 @@ private struct MediaDetailView: View {
                                     }
                                 }
                                 .accessibilityIdentifier("episode-\(episode.id)")
+                                .focused($focusedControl, equals: "episode-\(episode.id)")
                             }
                         }
                     }
@@ -308,6 +320,19 @@ private struct MediaDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.black.gradient)
+        .onAppear { setInitialFocus() }
+        .onChange(of: viewModel.selectedSeasonNumber) { _ in setInitialFocus() }
+    }
+
+    private func setInitialFocus() {
+        guard !initialFocusSet else { return }
+        if viewModel.kind == .movies {
+            focusedControl = "play"
+            initialFocusSet = true
+        } else if let season = viewModel.selectedSeasonNumber {
+            focusedControl = "season-\(season)"
+            initialFocusSet = true
+        }
     }
 }
 
@@ -327,10 +352,11 @@ private struct MediaPlaybackRequest: Identifiable {
 private struct MediaCardView: View {
     let item: MediaLibraryItem
     let isFavorite: Bool
+    let focus: FocusState<String?>.Binding
     let select: () -> Void
-    @FocusState private var isFocused: Bool
 
     var body: some View {
+        let isFocused = focus.wrappedValue == item.id
         Button(action: select) {
             VStack(alignment: .leading, spacing: 10) {
                 ChannelLogoImage(url: item.posterURL)
@@ -351,6 +377,6 @@ private struct MediaCardView: View {
             }
         }
         .buttonStyle(.plain)
-        .focused($isFocused)
+        .focused(focus, equals: item.id)
     }
 }
