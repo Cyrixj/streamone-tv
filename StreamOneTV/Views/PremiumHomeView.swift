@@ -7,16 +7,17 @@ struct HomeShelfItem: Identifiable, Sendable {
     let title: String
     let artwork: URL?
     var progress: Double? = nil
+    var backdrop: URL? = nil
 }
 
 private struct HomeLibrarySlice: Sendable {
     var saved: [String: HomeShelfItem] = [:]
     var added: [HomeShelfItem] = []
 
-    mutating func consider(id: String, title: String, artwork: URL?, date: Date?,
+    mutating func consider(id: String, title: String, artwork: URL?, date: Date?, backdrop: URL? = nil,
                            kind: PlaylistKind, wanted: Set<String>, dated: inout [(Date, HomeShelfItem)]) {
         guard wanted.contains(id) || date != nil else { return }
-        let item = HomeShelfItem(id: kind.key(id), kind: kind, targetID: id, title: title, artwork: artwork)
+        let item = HomeShelfItem(id: kind.key(id), kind: kind, targetID: id, title: title, artwork: artwork, backdrop: backdrop)
         if wanted.contains(id) { saved[id] = item }
         if let date {
             dated.append((date, item))
@@ -37,13 +38,33 @@ final class HomeShelfModel: ObservableObject {
     @Published private(set) var favoriteSeries: [HomeShelfItem] = []
     @Published private(set) var addedMovies: [HomeShelfItem] = []
     @Published private(set) var addedSeries: [HomeShelfItem] = []
+    @Published private(set) var featuredBackdrop: URL?
     private let service: any XtreamServicing
     private let scope: String
     private var slices: [PlaylistKind: HomeLibrarySlice] = [:]
+    private var featureBackdrops: [String: URL] = [:]
 
     init(service: any XtreamServicing) {
         self.service = service
         scope = service.accountScope
+    }
+
+    func loadFeaturedBackdrop(_ item: HomeShelfItem?) async {
+        featuredBackdrop = nil
+        guard let item else { return }
+        if let url = item.backdrop ?? featureBackdrops[item.id] { featuredBackdrop = url; return }
+        let url: URL?
+        do {
+            switch item.kind {
+            case .movies: url = try await service.fetchVODDetails(movieID: item.targetID).backdropURL
+            case .series: url = try await service.fetchSeriesDetails(seriesID: item.targetID).backdropURL
+            case .live: return
+            }
+        } catch { return }
+        guard !Task.isCancelled, let url else { return }
+        if featureBackdrops.count >= 8 { featureBackdrops.removeAll() }
+        featureBackdrops[item.id] = url
+        featuredBackdrop = url
     }
 
     func load(_ kind: PlaylistKind) async {
@@ -74,7 +95,7 @@ final class HomeShelfModel: ObservableObject {
                     var result = HomeLibrarySlice()
                     var dated: [(Date, HomeShelfItem)] = []
                     for row in rows {
-                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt,
+                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt, backdrop: row.backdropURL,
                                         kind: kind, wanted: wanted, dated: &dated)
                     }
                     result.added = dated.sorted { $0.0 > $1.0 }.prefix(24).map { $0.1 }
@@ -118,7 +139,7 @@ final class HomeShelfModel: ObservableObject {
                     (record.mediaID.hasPrefix(prefix) ? String(record.mediaID.dropFirst(prefix.count)) : nil)
                 guard let target, let item = slices[kind]?.saved[target] else { return nil }
                 return HomeShelfItem(id: record.mediaID, kind: kind, targetID: target, title: record.title,
-                                     artwork: item.artwork, progress: record.position / record.duration)
+                                     artwork: item.artwork, progress: record.position / record.duration, backdrop: item.backdrop)
             }.prefix(24).map { $0 }
         } catch {
             // An unavailable shelf must never block navigation to the other sections.
@@ -177,18 +198,20 @@ struct PremiumHomeView: View {
 
     private var hero: some View {
         let feature = model.continuing.first ?? model.addedMovies.first ?? model.addedSeries.first
-        let selection = StreamArtworkSelection(url: feature?.artwork, appearance: appearance)
+        let artwork = model.featuredBackdrop ?? feature?.backdrop ?? feature?.artwork
+        let selection = StreamArtworkSelection(url: artwork, appearance: appearance)
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
                 LinearGradient(colors: [palette.surface, palette.glow.opacity(0.75)],
                                startPoint: .bottomLeading, endPoint: .topTrailing)
-                if let artwork = feature?.artwork {
+                if let artwork {
                     ChannelLogoImage(url: artwork, fill: true, showsPlaceholder: false, maximumPixelSize: 1200)
                         .frame(width: geo.size.width * 0.70, height: geo.size.height)
                         .clipped()
-                        .overlay {
-                            LinearGradient(colors: [palette.surface, palette.surface.opacity(0.7), .clear],
-                                           startPoint: .leading, endPoint: .trailing)
+                        .mask {
+                            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                .init(color: .clear, location: 0.04), .init(color: .black, location: 0.52)],
+                                startPoint: .leading, endPoint: .trailing)
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .allowsHitTesting(false)
@@ -219,6 +242,7 @@ struct PremiumHomeView: View {
             .clipShape(RoundedRectangle(cornerRadius: 26))
         }
         .frame(height: 340)
+        .task(id: feature?.id) { await model.loadFeaturedBackdrop(feature) }
         .task(id: selection) { await themeArtwork.update(url: selection.url, enabled: selection.adaptive) }
     }
 

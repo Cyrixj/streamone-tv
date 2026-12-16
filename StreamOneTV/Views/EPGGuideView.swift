@@ -84,7 +84,7 @@ struct EPGGuideView: View {
                                 Text(channel.name).lineLimit(2).multilineTextAlignment(.leading)
                                 Spacer(minLength: 8)
                                 if viewModel.selectedChannel?.id == channel.id {
-                                    Image(systemName: "chevron.right").foregroundStyle(.cyan)
+                        Image(systemName: "chevron.right").foregroundStyle(palette.accent)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)

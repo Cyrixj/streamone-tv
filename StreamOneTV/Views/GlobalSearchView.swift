@@ -9,6 +9,7 @@ struct GlobalSearchView: View {
     @State private var playbackErrorMessage = ""
     @State private var showingCategoryPicker = false
     @State private var showingDetails = false
+    @FocusState private var searchFocused: Bool
 
     init(service: any XtreamServicing) {
         _viewModel = StateObject(wrappedValue: GlobalSearchViewModel(service: service))
@@ -19,6 +20,7 @@ struct GlobalSearchView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 18) {
+                header
                 filters
                 if viewModel.searchText.isEmpty && !viewModel.recentSearches.isEmpty {
                     recentSearches
@@ -28,8 +30,6 @@ struct GlobalSearchView: View {
             .padding(.horizontal, 58)
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Search")
-            .searchable(text: $viewModel.searchText, placement: .automatic, prompt: "Search Live TV, movies and series")
             .onSubmit { viewModel.recordSearch() }
             .navigationDestination(isPresented: $showingDetails) { resultDetails }
         }
@@ -95,6 +95,19 @@ struct GlobalSearchView: View {
                 artwork: request.result.posterURL
             ) { playbackRequest = nil }
         }
+    }
+
+    private var header: some View {
+        HStack(spacing: 24) {
+            StreamSectionHeading(title: "Search")
+            Spacer(minLength: 24)
+            TextField("Search Live TV, movies and series", text: $viewModel.searchText)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .frame(width: 650)
+                .accessibilityIdentifier("globalSearchField")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var filters: some View {

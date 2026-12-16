@@ -163,17 +163,18 @@ final class StreamOneTVUITests: XCTestCase {
         let app = showcase(section: "search", theme: "Cinematic")
         let field = nativeSearchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 15))
-        focus(field, with: .up)
+        focusSearchField(field, in: app)
         XCTAssertTrue(field.hasFocus)
         XCUIRemote.shared.press(.select)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(app.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(resultButton("Fixture Film", in: app).waitForExistence(timeout: 20))
         let movies = app.buttons["globalSearchFilter-Movies"]
         XCTAssertTrue(movies.exists)
-        focus(movies, with: .down)
+        XCUIRemote.shared.press(.down)
+        focus(movies, with: .left)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["searchResult-series:series-1"].exists)
+        XCTAssertTrue(resultButton("Fixture Film", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(resultButton("Fixture Series", in: app).exists)
     }
 
     func testVLCPlaybackOptions() {
@@ -248,12 +249,12 @@ final class StreamOneTVUITests: XCTestCase {
         let search = showcase(section: "search", theme: theme)
         let field = nativeSearchField(search)
         XCTAssertTrue(field.waitForExistence(timeout: 15), search.debugDescription)
-        focus(field, with: .up)
+        XCTAssertTrue(resultButton("Fixture Film", in: search).waitForExistence(timeout: 20))
+        capture(search, name: theme + "-SearchResults")
+        focusSearchField(field, in: search)
         XCUIRemote.shared.press(.select)
         capture(search, name: theme + "-SearchKeyboard", wholeScreen: true)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(search.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 20), search.debugDescription)
-        capture(search, name: theme + "-SearchResults")
         search.terminate()
 
         let settings = showcase(section: "settings", theme: theme)
@@ -279,8 +280,18 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     private func nativeSearchField(_ app: XCUIApplication) -> XCUIElement {
-        if app.searchFields.firstMatch.exists { return app.searchFields.firstMatch }
-        return app.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] %@", "Search")).firstMatch
+        app.textFields["globalSearchField"]
+    }
+
+    private func resultButton(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+    }
+
+    private func focusSearchField(_ field: XCUIElement, in app: XCUIApplication) {
+        let tab = app.buttons["navigation-search"]
+        focus(tab, with: .right)
+        XCUIRemote.shared.press(.select)
+        focus(field, with: .down)
     }
 
     private func capture(_ app: XCUIApplication, name: String, wholeScreen: Bool = false) {

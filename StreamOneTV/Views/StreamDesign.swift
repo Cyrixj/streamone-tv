@@ -174,7 +174,7 @@ struct StreamFocusStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: compact ? 14 : StreamDesign.radius))
             .overlay {
                 RoundedRectangle(cornerRadius: compact ? 14 : StreamDesign.radius)
-                    .strokeBorder(focused ? palette.accent.opacity(0.75) : .clear, lineWidth: 2)
+                    .strokeBorder(focused ? palette.accent.opacity(0.75) : Color.white.opacity(0.06), lineWidth: focused ? 2 : 1)
             }
             .scaleEffect(focused && !reduceMotion ? 1.015 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)

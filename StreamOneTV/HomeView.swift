@@ -198,6 +198,7 @@ struct HomeView: View {
             let history = PlaybackProgressStore(accountScope: scope)
             history.save(mediaID: "live:test-1", title: "Test Channel One", kind: "live", position: 0, duration: 0)
             history.save(mediaID: "movies:movie-1", title: "Fixture Film", kind: "movies", position: 90, duration: 480)
+            session.liveViewModel?.refreshRecentlyWatched()
         }
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1",
            let manager = session.playlistManager {

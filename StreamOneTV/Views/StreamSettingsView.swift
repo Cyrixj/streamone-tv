@@ -94,7 +94,7 @@ struct StreamSettingsView: View {
                     Button { selection.wrappedValue = value } label: {
                         Text(label).foregroundStyle(selection.wrappedValue == value ? palette.accent : Color.white)
                     }
-                    .buttonStyle(StreamFocusStyle(compact: true))
+                    .buttonStyle(StreamNavigationStyle(selected: selection.wrappedValue == value))
                     .accessibilityIdentifier("settings-option-\(value)")
                     .accessibilityAddTraits(selection.wrappedValue == value ? .isSelected : [])
                 }

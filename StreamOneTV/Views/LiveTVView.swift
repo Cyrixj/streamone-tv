@@ -22,7 +22,7 @@ struct LiveTVView: View {
         VStack(alignment: .leading, spacing: 22) {
             header
             HStack(alignment: .top, spacing: 32) {
-                categories.frame(width: 275).focusSection()
+                categories.frame(width: 310).focusSection()
                 Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1)
                 channels.frame(maxWidth: .infinity).focusSection()
             }
@@ -186,6 +186,7 @@ struct LiveTVView: View {
                     HStack(spacing: 18) {
                         StreamArtwork(title: channel.name, url: channel.logoURL, localData: channel.customLogoData, fill: false)
                             .frame(width: compact ? 66 : 88, height: compact ? 38 : 50)
+                            .background(palette.raised.opacity(0.85))
                             .clipShape(RoundedRectangle(cornerRadius: 11))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(channel.name).font(.headline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
