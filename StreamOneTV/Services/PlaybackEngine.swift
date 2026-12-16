@@ -423,7 +423,13 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                 failVideo(item)
                 return
             }
-            guard diagnostics.video.readiness.canPlay else { return }
+            guard diagnostics.video.readiness.canPlay else {
+                if state == .playing {
+                    transition(.buffering)
+                    diagnostics.reason = diagnostics.video.readiness.rawValue
+                }
+                return
+            }
             if state != .playing { transition(.playing) }
             let reason = diagnostics.video.readiness.rawValue
             if diagnostics.reason != reason { diagnostics.reason = reason }
@@ -447,6 +453,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         let size = item.presentationSize
         let hasDimensions = size.width > 0 && size.height > 0
         let presenting = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
+        info.outputAvailable = presenting
         let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil ? .video :
             (audioTrack != nil && tracks.count == itemTracks.count ? .audioOnly : .unknown)
         info.readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)

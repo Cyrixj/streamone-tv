@@ -220,8 +220,8 @@ final class PlaybackStateTests: XCTestCase {
     }
 
     @MainActor
-    func testVLCDisplaysHEVCMainAndMain10TransportStream() async {
-        for name in ["fixture-1080p-hevc.mp4", "fixture-4k.mp4", "fixture-4k-main10.ts"] {
+    func testVLCDisplaysHLSHEVCMainAndMain10TransportStream() async {
+        for name in ["fixture.m3u8", "fixture-1080p-hevc.mp4", "fixture-4k.mp4", "fixture-4k-main10.ts"] {
             let vlc = VLCPlaybackEngine(source: PlaybackSource(url: fixtureURL(name)), progressStore: nil,
                                         progressID: nil, parentID: nil, title: "Generated fixture", kind: "live",
                                         resumeEnabled: false)
@@ -232,7 +232,11 @@ final class PlaybackStateTests: XCTestCase {
             let shown = await waitUntil(timeout: 22) { vlc.hasVideoOutput }
             XCTAssertTrue(shown, "\(name) · \(vlc.diagnostics.reason)")
             XCTAssertGreaterThan(vlc.diagnostics.video.displayed ?? 0, 0)
-            print("PLAYBACK_PROBE VLC \(name) displayed=\(vlc.diagnostics.video.displayed ?? 0)")
+            let video = vlc.diagnostics.video
+            print("PLAYBACK_PROBE VLC \(name) layout=\(video.layout.rawValue) "
+                  + "output=\(video.outputAvailable.map { $0 ? "yes" : "no" } ?? "unknown") "
+                  + "decoded=\(video.decoded ?? -1) displayed=\(video.displayed ?? -1) "
+                  + "reason=\(vlc.diagnostics.reason)")
             vlc.stop()
             window.isHidden = true
         }

@@ -61,6 +61,7 @@ struct PlaybackVideoDiagnostics: Equatable {
     var bitDepth: Int?
     var hdr: String?
     var pixelFormat: String?
+    var outputAvailable: Bool?
     var decoded: Int?
     var displayed: Int?
     var dropped: Int?

@@ -530,6 +530,7 @@ private struct PlaybackDiagnosticsView: View {
             }
             Text("Track availability  ·  \(video.layout.rawValue)")
             Text("Video readiness  ·  \(video.readiness.rawValue)")
+            diagnostic("Video output available", video.outputAvailable.map { $0 ? "Yes" : "No" })
             diagnostic("Video codec", video.videoCodec)
             diagnostic("Audio codec", video.audioCodec)
             diagnostic("Video resolution", video.resolution)

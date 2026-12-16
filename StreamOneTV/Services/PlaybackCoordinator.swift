@@ -40,7 +40,12 @@ final class PlaybackCoordinator: ObservableObject {
         if mode == .vlc { startVLC() } else { startAV() }
     }
 
-    var state: PlaybackState { vlc?.state ?? av?.state ?? .idle }
+    var state: PlaybackState {
+        if let vlc { return vlc.state }
+        guard let av else { return .idle }
+        if mode == .automatic, !source.urls.isEmpty, case .failed = av.state { return .preparing }
+        return av.state
+    }
     var diagnostics: PlaybackDiagnostics {
         var info = vlc?.diagnostics ?? av?.diagnostics ?? PlaybackDiagnostics()
         info.failures = Array((priorFailures + info.failures).suffix(12))
@@ -142,7 +147,8 @@ final class PlaybackCoordinator: ObservableObject {
         engine.$state.sink { [weak self, weak engine] state in
             guard case .failed = state else { return }
             Task { @MainActor [weak self, weak engine] in
-                guard let self, let engine, self.av === engine, self.mode == .automatic else { return }
+                guard let self, let engine, self.av === engine, self.mode == .automatic,
+                      !self.source.urls.isEmpty else { return }
                 self.priorFailures = engine.diagnostics.failures
                 self.startVLC()
             }
@@ -333,6 +339,8 @@ final class VLCPlaybackEngine: ObservableObject {
                     diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
                 }
                 setState(.playing, reason: diagnostics.video.readiness.rawValue)
+            } else if state == .playing {
+                setState(.buffering, reason: diagnostics.video.readiness.rawValue)
             }
             if diagnostics.video.readiness.canPlay, Date().timeIntervalSince(lastSavedAt) >= 15 {
                 saveProgress()
@@ -366,12 +374,16 @@ final class VLCPlaybackEngine: ObservableObject {
         var info = diagnostics.video
         let size = player.videoSize
         let hasOutput = player.hasVideoOut && size.width > 0 && size.height > 0
+        info.outputAvailable = hasOutput
         var presenting = false
         // In this release VLC's statistics getter assumes the input has started.
         // Read only when the active input is playing and its clock has advanced.
-        if player.isPlaying {
+        if player.isPlaying || hasOutput {
             let stats = media.statistics
-            if stats.readBytes > 0 || stats.demuxReadBytes > 0 {
+            // Adaptive demuxers need not update the parent media's byte counters.
+            // A frame or audio counter can independently confirm active statistics.
+            if stats.readBytes > 0 || stats.demuxReadBytes > 0 || stats.playedAudioBuffers > 0
+                || stats.decodedVideo > 0 || stats.displayedPictures > 0 {
                 info.decoded = stats.decodedVideo >= 0 ? Int(stats.decodedVideo) : nil
                 info.displayed = stats.displayedPictures >= 0 ? Int(stats.displayedPictures) : nil
                 info.dropped = stats.lostPictures >= 0 ? Int(stats.lostPictures) : nil
@@ -383,7 +395,9 @@ final class VLCPlaybackEngine: ObservableObject {
         }
         let readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
         info.layout = videoMonitor.layout
-        if readiness != .waiting || info.readiness != .ready { info.readiness = readiness }
+        if readiness != .waiting || info.readiness != .ready || videoMonitor.shouldProbeDecoder {
+            info.readiness = readiness
+        }
         if let codec = video?["codec"] as? NSNumber {
             info.videoCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
         }
