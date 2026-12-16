@@ -42,7 +42,13 @@ struct XtreamServerURL: Equatable {
         self.playerAPIURL = playerAPIURL
     }
 
-    func requestURL(username: String, password: String, action: String? = nil, categoryID: String? = nil) throws -> URL {
+    func requestURL(
+        username: String,
+        password: String,
+        action: String? = nil,
+        categoryID: String? = nil,
+        extraQuery: [String: String] = [:]
+    ) throws -> URL {
         guard var components = URLComponents(url: playerAPIURL, resolvingAgainstBaseURL: false) else {
             throw XtreamAPIError.invalidServerAddress
         }
@@ -52,7 +58,32 @@ struct XtreamServerURL: Equatable {
         ]
         if let action { queryItems.append(URLQueryItem(name: "action", value: action)) }
         if let categoryID { queryItems.append(URLQueryItem(name: "category_id", value: categoryID)) }
+        queryItems.append(contentsOf: extraQuery.keys.sorted().compactMap { key in
+            extraQuery[key].map { URLQueryItem(name: key, value: $0) }
+        })
         components.queryItems = queryItems
+        guard let url = components.url else { throw XtreamAPIError.invalidServerAddress }
+        return url
+    }
+
+    func streamURL(username: String, password: String, endpoint: String, identifier: String, fileExtension: String) throws -> URL {
+        guard ["live", "movie", "series"].contains(endpoint),
+              !identifier.isEmpty,
+              !fileExtension.isEmpty,
+              fileExtension.rangeOfCharacter(from: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789").inverted) == nil else {
+            throw XtreamAPIError.invalidServerAddress
+        }
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw XtreamAPIError.invalidServerAddress
+        }
+        let allowedPathCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let pathParts = [endpoint, username, password, "\(identifier).\(fileExtension)"]
+        let encodedParts = pathParts.compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowedPathCharacters) }
+        guard encodedParts.count == pathParts.count else { throw XtreamAPIError.invalidServerAddress }
+        let basePath = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let appendedPath = (basePath.isEmpty ? [] : [basePath]) + encodedParts
+        components.percentEncodedPath = "/" + appendedPath.joined(separator: "/")
+        components.queryItems = nil
         guard let url = components.url else { throw XtreamAPIError.invalidServerAddress }
         return url
     }

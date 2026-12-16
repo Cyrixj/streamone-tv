@@ -29,6 +29,23 @@
 		A10000000000000000000015 /* auth-active.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* auth-active.json */; };
 		A10000000000000000000016 /* live-categories.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* live-categories.json */; };
 		A10000000000000000000017 /* live-channels.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* live-channels.json */; };
+		A10000000000000000000018 /* LiveChannelIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A /* LiveChannelIndex.swift */; };
+		A10000000000000000000019 /* XtreamListDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001B /* XtreamListDecoder.swift */; };
+		A1000000000000000000001A /* FavoritesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001C /* FavoritesStore.swift */; };
+		A1000000000000000000001B /* ChannelLogoImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001D /* ChannelLogoImage.swift */; };
+		A1000000000000000000001C /* LiveLibraryPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001E /* LiveLibraryPerformanceTests.swift */; };
+		A1000000000000000000001D /* PlaybackEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001F /* PlaybackEngine.swift */; };
+		A1000000000000000000001E /* PlaybackScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* PlaybackScreen.swift */; };
+		A1000000000000000000001F /* PlaybackStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* PlaybackStateTests.swift */; };
+		A10000000000000000000020 /* EPGProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* EPGProgram.swift */; };
+		A10000000000000000000021 /* VODMovie.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* VODMovie.swift */; };
+		A10000000000000000000022 /* TVSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* TVSeries.swift */; };
+		A10000000000000000000023 /* MediaLibraryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* MediaLibraryViewModel.swift */; };
+		A10000000000000000000024 /* MediaLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* MediaLibraryView.swift */; };
+		A10000000000000000000025 /* EPGGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* EPGGuideView.swift */; };
+		A10000000000000000000026 /* GlobalSearchViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* GlobalSearchViewModel.swift */; };
+		A10000000000000000000027 /* GlobalSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* GlobalSearchView.swift */; };
+		A10000000000000000000028 /* PlaybackProgressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002A /* PlaybackProgressStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -57,6 +74,23 @@
 		B10000000000000000000016 /* auth-active.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = auth-active.json; sourceTree = "<group>"; };
 		B10000000000000000000017 /* live-categories.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = live-categories.json; sourceTree = "<group>"; };
 		B10000000000000000000018 /* live-channels.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = live-channels.json; sourceTree = "<group>"; };
+		B1000000000000000000001A /* LiveChannelIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveChannelIndex.swift; sourceTree = "<group>"; };
+		B1000000000000000000001B /* XtreamListDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamListDecoder.swift; sourceTree = "<group>"; };
+		B1000000000000000000001C /* FavoritesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesStore.swift; sourceTree = "<group>"; };
+		B1000000000000000000001D /* ChannelLogoImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelLogoImage.swift; sourceTree = "<group>"; };
+		B1000000000000000000001E /* LiveLibraryPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveLibraryPerformanceTests.swift; sourceTree = "<group>"; };
+		B1000000000000000000001F /* PlaybackEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000020 /* PlaybackScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackScreen.swift; sourceTree = "<group>"; };
+		B10000000000000000000021 /* PlaybackStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackStateTests.swift; sourceTree = "<group>"; };
+		B10000000000000000000022 /* EPGProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPGProgram.swift; sourceTree = "<group>"; };
+		B10000000000000000000023 /* VODMovie.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VODMovie.swift; sourceTree = "<group>"; };
+		B10000000000000000000024 /* TVSeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVSeries.swift; sourceTree = "<group>"; };
+		B10000000000000000000025 /* MediaLibraryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLibraryViewModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000026 /* MediaLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLibraryView.swift; sourceTree = "<group>"; };
+		B10000000000000000000027 /* EPGGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPGGuideView.swift; sourceTree = "<group>"; };
+		B10000000000000000000028 /* GlobalSearchViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchViewModel.swift; sourceTree = "<group>"; };
+		B10000000000000000000029 /* GlobalSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchView.swift; sourceTree = "<group>"; };
+		B1000000000000000000002A /* PlaybackProgressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackProgressStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,7 +98,7 @@
 		C10000000000000000000004 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000005 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000005 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000004 /* StreamOneTVUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000006 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		C10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013 /* XtreamParsingTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		C10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000013 /* XtreamParsingTests.swift in Sources */, A1000000000000000000001C /* LiveLibraryPerformanceTests.swift in Sources */, A1000000000000000000001F /* PlaybackStateTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000015 /* auth-active.json in Resources */, A10000000000000000000016 /* live-categories.json in Resources */, A10000000000000000000017 /* live-channels.json in Resources */,); runOnlyForDeploymentPostprocessing = 0; };
 		C10000000000000000000009 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000014 /* XCTest.framework in Frameworks */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
@@ -112,11 +146,11 @@
 			path = StreamOneTVUITests;
 			sourceTree = "<group>";
 		};
-		D10000000000000000000005 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000008 /* ProviderCredentials.swift */, B10000000000000000000009 /* XtreamAccount.swift */, B1000000000000000000000A /* LiveCategory.swift */, B1000000000000000000000B /* LiveChannel.swift */,); path = Models; sourceTree = "<group>"; };
-		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */,); path = Services; sourceTree = "<group>"; };
-		D10000000000000000000007 /* ViewModels */ = {isa = PBXGroup; children = (B10000000000000000000010 /* AppSessionViewModel.swift */, B10000000000000000000011 /* LoginViewModel.swift */, B10000000000000000000012 /* LiveTVViewModel.swift */,); path = ViewModels; sourceTree = "<group>"; };
-		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */,); path = Views; sourceTree = "<group>"; };
-		D10000000000000000000009 /* StreamOneTVTests */ = {isa = PBXGroup; children = (B10000000000000000000015 /* XtreamParsingTests.swift */, D1000000000000000000000A /* Fixtures */,); path = StreamOneTVTests; sourceTree = "<group>"; };
+		D10000000000000000000005 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000008 /* ProviderCredentials.swift */, B10000000000000000000009 /* XtreamAccount.swift */, B1000000000000000000000A /* LiveCategory.swift */, B1000000000000000000000B /* LiveChannel.swift */, B1000000000000000000001A /* LiveChannelIndex.swift */, B10000000000000000000022 /* EPGProgram.swift */, B10000000000000000000023 /* VODMovie.swift */, B10000000000000000000024 /* TVSeries.swift */,); path = Models; sourceTree = "<group>"; };
+		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */, B1000000000000000000001B /* XtreamListDecoder.swift */, B1000000000000000000001C /* FavoritesStore.swift */, B1000000000000000000001F /* PlaybackEngine.swift */, B1000000000000000000002A /* PlaybackProgressStore.swift */,); path = Services; sourceTree = "<group>"; };
+		D10000000000000000000007 /* ViewModels */ = {isa = PBXGroup; children = (B10000000000000000000010 /* AppSessionViewModel.swift */, B10000000000000000000011 /* LoginViewModel.swift */, B10000000000000000000012 /* LiveTVViewModel.swift */, B10000000000000000000025 /* MediaLibraryViewModel.swift */, B10000000000000000000028 /* GlobalSearchViewModel.swift */,); path = ViewModels; sourceTree = "<group>"; };
+		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */, B1000000000000000000001D /* ChannelLogoImage.swift */, B10000000000000000000020 /* PlaybackScreen.swift */, B10000000000000000000026 /* MediaLibraryView.swift */, B10000000000000000000027 /* EPGGuideView.swift */, B10000000000000000000029 /* GlobalSearchView.swift */,); path = Views; sourceTree = "<group>"; };
+		D10000000000000000000009 /* StreamOneTVTests */ = {isa = PBXGroup; children = (B10000000000000000000015 /* XtreamParsingTests.swift */, B1000000000000000000001E /* LiveLibraryPerformanceTests.swift */, B10000000000000000000021 /* PlaybackStateTests.swift */, D1000000000000000000000A /* Fixtures */,); path = StreamOneTVTests; sourceTree = "<group>"; };
 		D1000000000000000000000A /* Fixtures */ = {isa = PBXGroup; children = (B10000000000000000000016 /* auth-active.json */, B10000000000000000000017 /* live-categories.json */, B10000000000000000000018 /* live-channels.json */,); path = Fixtures; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
@@ -215,6 +249,21 @@
 				A10000000000000000000010 /* LiveTVViewModel.swift in Sources */,
 				A10000000000000000000011 /* LoginView.swift in Sources */,
 				A10000000000000000000012 /* LiveTVView.swift in Sources */,
+				A10000000000000000000018 /* LiveChannelIndex.swift in Sources */,
+				A10000000000000000000019 /* XtreamListDecoder.swift in Sources */,
+				A1000000000000000000001A /* FavoritesStore.swift in Sources */,
+				A1000000000000000000001B /* ChannelLogoImage.swift in Sources */,
+				A1000000000000000000001D /* PlaybackEngine.swift in Sources */,
+				A1000000000000000000001E /* PlaybackScreen.swift in Sources */,
+				A10000000000000000000020 /* EPGProgram.swift in Sources */,
+				A10000000000000000000021 /* VODMovie.swift in Sources */,
+				A10000000000000000000022 /* TVSeries.swift in Sources */,
+				A10000000000000000000023 /* MediaLibraryViewModel.swift in Sources */,
+				A10000000000000000000024 /* MediaLibraryView.swift in Sources */,
+				A10000000000000000000025 /* EPGGuideView.swift in Sources */,
+				A10000000000000000000026 /* GlobalSearchViewModel.swift in Sources */,
+				A10000000000000000000027 /* GlobalSearchView.swift in Sources */,
+				A10000000000000000000028 /* PlaybackProgressStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

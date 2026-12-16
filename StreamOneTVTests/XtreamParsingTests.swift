@@ -45,6 +45,174 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertEqual(channels[1].name, "Channel 43")
     }
 
+    func testXtreamListDecoderHandlesWrappedListsAndSkipsMalformedRows() throws {
+        let wrapped = Data(#"{"data":{"streams":[{"stream_id":1,"name":"One"},"invalid row",{"stream_id":2,"name":"Two"}]}}"#.utf8)
+        let channels = try XtreamListDecoder.decode(LiveChannel.self, from: wrapped, wrapperKeys: ["streams", "data"])
+        XCTAssertEqual(channels.map(\.id), ["1", "2"])
+    }
+
+    func testMovieAndSeriesModelsDecodeAlternateFieldsAndMissingOptionals() throws {
+        let moviesJSON = Data(#"[{"stream_id":12,"title":"A generated film","cover":"https://provider.example/poster.jpg","category_id":4,"container_extension":"mkv","plot":"A fixture plot","duration_secs":5400,"director":"Fixture director","cast":"Fixture cast"}]"#.utf8)
+        let movies = try XtreamListDecoder.decode(VODMovie.self, from: moviesJSON, wrapperKeys: ["streams"])
+        XCTAssertEqual(movies.first?.id, "12")
+        XCTAssertEqual(movies.first?.name, "A generated film")
+        XCTAssertEqual(movies.first?.containerExtension, "mkv")
+        XCTAssertNil(movies.first?.streamURL)
+        XCTAssertEqual(movies.first?.runtimeDisplay, "1h 30m")
+        XCTAssertEqual(movies.first?.director, "Fixture director")
+        XCTAssertEqual(movies.first?.cast, "Fixture cast")
+
+        let seriesJSON = Data(#"{"series":[{"series_id":"9","name":"Generated series","cover":"https://provider.example/series.jpg","category_id":"2"}]}"#.utf8)
+        let series = try XtreamListDecoder.decode(TVSeries.self, from: seriesJSON, wrapperKeys: ["series"])
+        XCTAssertEqual(series.first?.id, "9")
+        XCTAssertEqual(series.first?.name, "Generated series")
+        XCTAssertEqual(series.first?.categoryID, "2")
+    }
+
+    func testSeriesInfoParsesSeasonDictionariesAndFlatEpisodeArrays() throws {
+        let dictionaryFormat = Data(#"{"info":{"name":"Generated show","plot":"Fixture"},"seasons":[{"season_number":1,"name":"Season One"}],"episodes":{"1":[{"id":101,"title":"Pilot","season":1,"episode_num":1,"container_extension":"mp4"}]}}"#.utf8)
+        let dictionaryInfo = try XtreamSeriesInfoParser.parse(dictionaryFormat)
+        XCTAssertEqual(dictionaryInfo.name, "Generated show")
+        XCTAssertEqual(dictionaryInfo.seasons.first?.name, "Season One")
+        XCTAssertEqual(dictionaryInfo.seasons.first?.episodes.first?.id, "101")
+
+        let flatFormat = Data(#"{"episodes":[{"id":"202","name":"Next","season_number":"2","episode_num":"3"}]}"#.utf8)
+        let flatInfo = try XtreamSeriesInfoParser.parse(flatFormat)
+        XCTAssertEqual(flatInfo.seasons.first?.number, "2")
+        XCTAssertEqual(flatInfo.seasons.first?.episodes.first?.title, "Next")
+    }
+
+    func testEPGProgramDecodesEpochAndOptionalTextFields() throws {
+        let data = Data(#"[{"id":"fixture-1","title":"Generated programme","start_timestamp":"1760000000","stop_timestamp":"1760003600","description":"Fixture description"}]"#.utf8)
+        let programmes = try XtreamListDecoder.decode(EPGProgram.self, from: data, wrapperKeys: ["epg_listings"])
+        XCTAssertEqual(programmes.first?.title, "Generated programme")
+        XCTAssertEqual(programmes.first?.startDate, Date(timeIntervalSince1970: 1_760_000_000))
+        XCTAssertEqual(programmes.first?.summary, "Fixture description")
+    }
+
+    func testGlobalSearchCombinesContentFiltersAndAccentInsensitiveNames() async throws {
+        let service = SearchFixtureService(accountScope: UUID().uuidString)
+        let viewModel = await MainActor.run { GlobalSearchViewModel(service: service) }
+        await viewModel.load()
+        await MainActor.run {
+            viewModel.searchText = "cafe"
+            viewModel.selectedFilter = .liveTV
+        }
+        try await Task.sleep(nanoseconds: 400_000_000)
+
+        let results = await MainActor.run { viewModel.visibleResults }
+        XCTAssertEqual(results.map(\.title), ["Café Sports"])
+        XCTAssertEqual(results.first?.kind, .liveTV)
+    }
+
+    func testFavoritesAreStoredInSeparateAccountScopes() {
+        let suiteName = "StreamOneTV.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let first = FavoritesStore(accountScope: "first", defaults: defaults)
+        let second = FavoritesStore(accountScope: "second", defaults: defaults)
+        first.save(["channel-1", "channel-2"])
+
+        XCTAssertEqual(first.load(), ["channel-1", "channel-2"])
+        XCTAssertTrue(second.load().isEmpty)
+        first.delete()
+        XCTAssertTrue(first.load().isEmpty)
+    }
+
+    func testPlaybackProgressIsAccountScopedAndCanBeCleared() async {
+        let suiteName = "StreamOneTV.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let result = await MainActor.run { () -> (PlaybackProgressRecord?, PlaybackProgressRecord?, PlaybackProgressRecord?) in
+            let first = PlaybackProgressStore(accountScope: "first", defaults: defaults)
+            let second = PlaybackProgressStore(accountScope: "second", defaults: defaults)
+            first.save(mediaID: "movies:42", title: "Fixture film", kind: "movies", position: 48, duration: 120)
+            let saved = first.record(for: "movies:42")
+            let isolated = second.record(for: "movies:42")
+            first.remove(mediaID: "movies:42")
+            first.save(mediaID: "series:episode-9", parentID: "series-2", title: "Fixture episode", kind: "series", position: 100, duration: 100)
+            first.clear()
+            return (saved, isolated, first.record(for: "series:episode-9"))
+        }
+
+        XCTAssertEqual(result.0?.position, 48)
+        XCTAssertEqual(result.0?.parentID, nil)
+        XCTAssertNil(result.1)
+        XCTAssertNil(result.2)
+    }
+
+    func testPlaybackPreferencesAreAccountScoped() async {
+        let suiteName = "StreamOneTV.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let result = await MainActor.run { () -> (PlaybackPreferences, PlaybackPreferences) in
+            let first = PlaybackPreferencesStore(accountScope: "first", defaults: defaults)
+            let second = PlaybackPreferencesStore(accountScope: "second", defaults: defaults)
+            first.save(audioTrackIdentifier: "en|English")
+            first.saveSubtitle(trackIdentifier: nil)
+            return (first.load(), second.load())
+        }
+
+        XCTAssertEqual(result.0.audioTrackIdentifier, "en|English")
+        XCTAssertTrue(result.0.subtitlesDisabled)
+        XCTAssertNil(result.1.audioTrackIdentifier)
+        XCTAssertFalse(result.1.subtitlesDisabled)
+    }
+
+    func testAccountDataClearRemovesFavoritesHistorySearchesAndCategoryChoices() async {
+        let scope = UUID().uuidString
+        let defaults = UserDefaults.standard
+        let keys = [
+            "StreamOneTV.live.lastCategory.v1.\(scope)",
+            "StreamOneTV.movies.lastCategory.v1.\(scope)",
+            "StreamOneTV.series.lastCategory.v1.\(scope)",
+            "StreamOneTV.recentSearches.v1.\(scope)",
+            "StreamOneTV.playbackProgress.v1.\(scope)",
+            "StreamOneTV.playbackPreferences.v1.\(scope)",
+            "StreamOneTV.favorites.v1.\(scope)",
+            "StreamOneTV.movies.favorites.v1.\(scope)",
+            "StreamOneTV.series.favorites.v1.\(scope)"
+        ]
+        defer { keys.forEach { defaults.removeObject(forKey: $0) } }
+
+        await MainActor.run {
+            defaults.set("12", forKey: keys[0])
+            defaults.set("20", forKey: keys[1])
+            defaults.set("30", forKey: keys[2])
+            defaults.set(["fixture search"], forKey: keys[3])
+            FavoritesStore(accountScope: scope).save(["live-1"])
+            FavoritesStore(accountScope: scope, namespace: "movies").save(["movie-1"])
+            FavoritesStore(accountScope: scope, namespace: "series").save(["series-1"])
+            PlaybackProgressStore(accountScope: scope).save(mediaID: "live:live-1", title: "Fixture channel", kind: "live", position: 0, duration: 0)
+            PlaybackPreferencesStore(accountScope: scope).save(audioTrackIdentifier: "en|English")
+
+            let viewModel = LiveTVViewModel(service: SearchFixtureService(accountScope: scope))
+            XCTAssertEqual(viewModel.selectedCategoryID, "12")
+            XCTAssertEqual(viewModel.recentlyWatchedChannelIDs, ["live-1"])
+            viewModel.clearSavedLocalData()
+            XCTAssertTrue(keys.allSatisfy { defaults.object(forKey: $0) == nil })
+            XCTAssertTrue(viewModel.favoriteIDs.isEmpty)
+            XCTAssertTrue(viewModel.recentlyWatchedChannelIDs.isEmpty)
+        }
+    }
+
+    func testChannelIndexFiltersCategoriesFavoritesAndAccentInsensitiveSearch() {
+        let channels = [
+            LiveChannel(id: "one", name: "Café Sports", categoryID: "sports"),
+            LiveChannel(id: "two", name: "World News", categoryID: "news"),
+            LiveChannel(id: "three", name: "Sports Extra", categoryID: "sports")
+        ]
+        let index = LiveChannelIndex(channels: channels)
+
+        XCTAssertEqual(index.matching(categoryID: "sports", favoriteIDs: nil).map(\.id), ["one", "three"])
+        XCTAssertEqual(index.matching(categoryID: nil, favoriteIDs: ["two"], query: "WORLD").map(\.id), ["two"])
+        XCTAssertEqual(index.matching(categoryID: nil, favoriteIDs: nil, query: "cafe").map(\.id), ["one"])
+        XCTAssertTrue(index.matching(categoryID: "missing", favoriteIDs: nil).isEmpty)
+    }
+
     func testServerURLNormalizationAvoidsDuplicatedPlayerPath() throws {
         let server = try XtreamServerURL("HTTP://provider.example//portal/player_api.php/")
         XCTAssertEqual(server.baseURL.absoluteString, "http://provider.example/portal")
@@ -58,8 +226,33 @@ final class XtreamParsingTests: XCTestCase {
     }
 
     func testServerURLRejectsEmbeddedCredentialsAndQuery() {
-        XCTAssertThrowsError(try XtreamServerURL("https://user:secret@provider.example"))
+        var embeddedCredentials = URLComponents()
+        embeddedCredentials.scheme = "https"
+        embeddedCredentials.user = "fixture-user"
+        embeddedCredentials.password = "fixture-password"
+        embeddedCredentials.host = "provider.example"
+        XCTAssertThrowsError(try XtreamServerURL(embeddedCredentials.string ?? ""))
         XCTAssertThrowsError(try XtreamServerURL("https://provider.example?token=secret"))
+    }
+
+    func testProviderRequestErrorsDoNotExposeCredentialBearingURLs() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FailingRequestURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let service = try XtreamAPIService(
+            serverURL: "https://provider.example/portal",
+            credentials: ProviderCredentials(serverURL: "https://provider.example/portal", username: "fixture-user", password: "fixture-password"),
+            session: session
+        )
+
+        do {
+            _ = try await service.fetchLiveStreams(categoryID: nil)
+            XCTFail("The mock provider request should fail.")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, XtreamAPIError.connectionFailed.localizedDescription)
+            XCTAssertFalse(error.localizedDescription.contains("fixture-user"))
+            XCTAssertFalse(error.localizedDescription.contains("fixture-password"))
+        }
     }
 
     func testLoginValidationReportsMissingFieldsWithoutNetworkAccess() async {
@@ -86,4 +279,38 @@ private struct EmptyCredentialStore: CredentialStoring {
     func load() throws -> ProviderCredentials? { nil }
     func save(_ credentials: ProviderCredentials) throws { }
     func delete() throws { }
+}
+
+private struct SearchFixtureService: XtreamServicing {
+    let accountScope: String
+
+    func authenticate() async throws -> XtreamAccount {
+        XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
+    }
+
+    func fetchLiveCategories() async throws -> [LiveCategory] {
+        [LiveCategory(id: "12", name: "Sports")]
+    }
+
+    func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
+        [LiveChannel(id: "fixture-1", name: "Café Sports", categoryID: "12")]
+    }
+}
+
+private final class FailingRequestURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let requestAddress = request.url?.absoluteString ?? "provider request"
+        let error = NSError(
+            domain: "StreamOneTV.fixture",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Fixture network failure for \(requestAddress)"]
+        )
+        client?.urlProtocol(self, didFailWithError: error)
+    }
+
+    override func stopLoading() { }
 }

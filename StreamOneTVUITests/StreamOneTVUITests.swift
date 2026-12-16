@@ -17,6 +17,7 @@ final class StreamOneTVUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.staticTexts["Live TV"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["channelSearchField"].exists)
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
         let sportsCategory = app.buttons["category-test-sports"]
         XCTAssertTrue(sportsCategory.waitForExistence(timeout: 5))

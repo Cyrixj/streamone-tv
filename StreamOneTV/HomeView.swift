@@ -6,7 +6,18 @@ struct HomeView: View {
     var body: some View {
         Group {
             if let service = session.service, let account = session.account {
-                LiveTVView(service: service, account: account, onDisconnect: session.disconnect)
+                TabView {
+                    LiveTVView(service: service, account: account, onDisconnect: session.disconnect)
+                        .tabItem { Label("Live TV", systemImage: "tv") }
+                    MediaLibraryView(kind: .movies, service: service)
+                        .tabItem { Label("Movies", systemImage: "film") }
+                    MediaLibraryView(kind: .series, service: service)
+                        .tabItem { Label("Series", systemImage: "rectangle.stack") }
+                    EPGGuideView(service: service)
+                        .tabItem { Label("Guide", systemImage: "list.bullet.rectangle") }
+                    GlobalSearchView(service: service)
+                        .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                }
             } else {
                 LoginView(
                     viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in

@@ -1,6 +1,6 @@
 import Foundation
 
-struct LiveChannel: Decodable, Identifiable, Hashable {
+struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let logoURL: URL?

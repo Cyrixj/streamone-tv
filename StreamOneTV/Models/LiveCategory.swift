@@ -1,6 +1,6 @@
 import Foundation
 
-struct LiveCategory: Decodable, Identifiable, Hashable {
+struct LiveCategory: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let parentID: String?
