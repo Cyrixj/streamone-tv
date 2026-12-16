@@ -244,6 +244,29 @@ async function openItems() {
   itemResult = await api("/api/items/" + profile + "/" + category.kind + "/" + encodeURIComponent(category.id) +
     "?q=" + encodeURIComponent(itemQuery) + "&offset=" + (itemPage * itemSize) + "&limit=" + itemSize);
 }
+function chooseLogo(kind, id) {
+  const file = element("input");
+  file.type = "file";
+  file.accept = "image/png,image/jpeg,image/webp";
+  file.onchange = guarded(async () => {
+    const imageFile = file.files[0];
+    if (!imageFile) return;
+    if (imageFile.size > 2 * 1024 * 1024) throw Error("Choose an image smaller than 2 MB.");
+    const bitmap = await createImageBitmap(imageFile);
+    try {
+      if (bitmap.width > 8192 || bitmap.height > 8192) throw Error("Image dimensions are too large.");
+      const canvas = element("canvas"), scale = Math.min(1, 192 / bitmap.width, 192 / bitmap.height);
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const png = canvas.toDataURL("image/png").split(",")[1];
+      if (png.length > 270000) throw Error("The resized logo is too large.");
+      changeItem(kind, id, { logoPNG: png }); draw();
+      notice("Local logo added to the draft.");
+    } finally { bitmap.close(); }
+  });
+  file.click();
+}
 function drawItems(root) {
   const c = category, p = panel("Contents · " + (categoryRule(c).name || c.name));
   const bar = element("div", undefined, "toolbar");
@@ -304,6 +327,10 @@ function drawItems(root) {
       select.value = rule.groupID || "";
       select.onchange = () => changeItem(c.kind, i.id, { groupID: select.value || null });
       row.append(select);
+    }
+    if (c.kind === "live") {
+      row.append(button("Logo", () => chooseLogo(c.kind, i.id)));
+      if (rule.logoPNG) row.append(button("Restore logo", () => { changeItem(c.kind, i.id, { logoPNG: null }); draw(); }));
     }
     rows.append(row);
   }
@@ -381,6 +408,9 @@ function drawSettings(root) {
   });
   backup.append(button("Export backup", () => {
     const saved = copy(rules); saved.version = 0;
+    for (const k of data.favorites || []) {
+      if (saved.items[k]?.favorite === undefined) saved.items[k] = { ...saved.items[k], favorite: true };
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], { type: "application/json" }));
     const link = element("a"); link.href = url; link.download = "streamone-playlist-v1.json"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -465,6 +495,13 @@ $("nav").onclick = event => {
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
 (async () => {
   try {
+    const key = location.hash.slice(1);
+    if (key) {
+      history.replaceState(null, "", location.pathname);
+      const login = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }) });
+      if (!login.ok) throw Error("The local browser sign-in expired. Open the URL shown in the companion window.");
+    }
     session = await api("/api/session"); await refreshOverview();
     if (profile) await loadProfile(profile); else draw();
     setInterval(guarded(async () => {
@@ -474,5 +511,5 @@ window.addEventListener("beforeunload", event => { if (dirty) { event.preventDef
       await refreshStatus();
       if (section === "sync" && !dirty) draw();
     }), 10000);
-  } catch (error) { notice(error.message); }
+  } catch (error) { notice(error.message + " Open the URL shown in the companion window to sign in."); }
 })();

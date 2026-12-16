@@ -31,6 +31,8 @@ var fingerprint = CertificateStore.Fingerprint(cert);
 var store = new Store(dataDir, protector);
 var pairing = new Pairing();
 var csrf = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+var browserKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+var browserSession = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
 builder.WebHost.ConfigureKestrel(options =>
@@ -56,7 +58,12 @@ app.Use(async (ctx, next) =>
         { ctx.Response.StatusCode = 403; return; }
         if (ctx.Request.Headers.TryGetValue("Origin", out var origin) && origin != "http://" + host)
         { ctx.Response.StatusCode = 403; return; }
-        if (ctx.Request.Method != "GET" && ctx.Request.Method != "HEAD" &&
+        var publicFile = path is "/" or "/app.js" or "/style.css";
+        var login = path == "/api/login" && ctx.Request.Method == "POST";
+        if (!publicFile && !login &&
+            !Store.Equal(ctx.Request.Cookies["StreamOneLocal"] ?? "", browserSession))
+        { ctx.Response.StatusCode = 403; return; }
+        if (!login && ctx.Request.Method != "GET" && ctx.Request.Method != "HEAD" &&
             !Store.Equal(ctx.Request.Headers["X-StreamOne-CSRF"].ToString(), csrf))
         { ctx.Response.StatusCode = 403; return; }
         if (path.StartsWith("/v1/", StringComparison.Ordinal)) { ctx.Response.StatusCode = 404; return; }
@@ -99,6 +106,18 @@ string Resource(string name)
 app.MapGet("/", () => Results.Text(Resource("index.html"), "text/html"));
 app.MapGet("/app.js", () => Results.Text(Resource("app.js"), "text/javascript"));
 app.MapGet("/style.css", () => Results.Text(Resource("style.css"), "text/css"));
+app.MapPost("/api/login", async (HttpContext ctx) =>
+{
+    if (!pairing.Allow("browser-login", DateTimeOffset.UtcNow, 20, TimeSpan.FromMinutes(1)))
+        return Results.StatusCode(429);
+    var request = await Read<BrowserLogin>(ctx);
+    if (!Store.Equal(request.Key ?? "", browserKey)) return Results.Unauthorized();
+    ctx.Response.Cookies.Append("StreamOneLocal", browserSession, new CookieOptions
+    {
+        HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/", IsEssential = true
+    });
+    return Results.Ok();
+});
 app.MapGet("/api/session", () => Reply(new { csrf, fingerprint, addresses = addresses.Select(a => "https://" + a + ":" + lanPort), port = lanPort }));
 app.MapGet("/api/overview", () => Reply(new { state = store.Overview(), pairing = pairing.List(DateTimeOffset.UtcNow) }));
 app.MapGet("/api/profile/{id}", (string id) => ProfileID(id) ? Reply(store.Read(id)) : Results.BadRequest());
@@ -196,12 +215,13 @@ app.MapPost("/v1/unpair", (HttpContext ctx) =>
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     Console.WriteLine("StreamOneTV Playlist Manager");
-    Console.WriteLine("Open http://127.0.0.1:" + adminPort);
+    var browserUrl = "http://127.0.0.1:" + adminPort + "/#" + browserKey;
+    Console.WriteLine("Open " + browserUrl);
     Console.WriteLine("Keep this window open while synchronizing. Press Ctrl+C to stop.");
     Console.WriteLine("LAN TLS fingerprint: " + fingerprint);
     if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("STREAMONETV_NO_BROWSER") != "1")
     {
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("http://127.0.0.1:" + adminPort) { UseShellExecute = true }); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(browserUrl) { UseShellExecute = true }); }
         catch (Exception) { }
     }
 });

@@ -4,6 +4,7 @@ import CryptoKit
 protocol XtreamServicing {
     var accountScope: String { get }
     func isSensitivePlaylistLabel(_ value: String) -> Bool
+    func allowsPlaylistEPG(for channel: LiveChannel) async -> Bool
     func authenticate() async throws -> XtreamAccount
     func fetchLiveCategories() async throws -> [LiveCategory]
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel]
@@ -62,6 +63,7 @@ private actor XtreamCatalogueCache {
 
 extension XtreamServicing {
     var accountScope: String { "default" }
+    func allowsPlaylistEPG(for channel: LiveChannel) async -> Bool { true }
     func isSensitivePlaylistLabel(_ value: String) -> Bool {
         value.contains("://") || value.range(of: #"(?i)(username|password|token)="#, options: .regularExpression) != nil
     }
@@ -280,6 +282,8 @@ struct XtreamAPIService: XtreamServicing {
         request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
+        await PlaylistNetworkMetrics.shared.begin()
+        defer { Task { await PlaylistNetworkMetrics.shared.end() } }
         do {
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {

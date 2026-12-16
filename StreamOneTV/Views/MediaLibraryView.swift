@@ -61,6 +61,10 @@ struct MediaLibraryView: View {
             if playbackRequest != nil { pendingPlaylistReload = true }
             else { Task { await reloadPlaylist() } }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistFavoritesChanged)) { notification in
+            guard notification.object as? String == viewModel.accountScope else { return }
+            viewModel.refreshFavorites()
+        }
         .task { await viewModel.load() }
         .alert("Playback unavailable", isPresented: $showingPlaybackError) {
             Button("OK", role: .cancel) { }

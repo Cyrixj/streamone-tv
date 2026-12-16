@@ -42,6 +42,9 @@ struct HomeView: View {
         .onReceive(session.$playlistManager) { manager in
             manager?.setActive(scenePhase == .active)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistPlaybackEnded)) { _ in
+            session.playlistManager?.playbackEnded()
+        }
     }
 
     private func configureUITestSession() {
@@ -55,6 +58,14 @@ struct HomeView: View {
             service: UITestXtreamService(),
             account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
         )
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1",
+           let manager = session.playlistManager {
+            Task {
+                let address = "https://127.0.0.1:18766"
+                await manager.probe(address)
+                await manager.requestPairing(address)
+            }
+        }
         #endif
     }
 }
@@ -65,6 +76,10 @@ private enum HomeSection: String, Hashable {
 
 #if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
+    var accountScope: String {
+        ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1"
+            ? "ui-playlist-sync-fixture" : "ui-playback-fixture"
+    }
     func authenticate() async throws -> XtreamAccount {
         XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
     }

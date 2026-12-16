@@ -257,12 +257,24 @@ jobs:
           derived_data="$RUNNER_TEMP/StreamOneTVDerivedData"
           python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/streamone-playback-fixtures" &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          openssl req -x509 -newkey rsa:3072 -sha256 -days 1 -nodes \
+            -keyout "$RUNNER_TEMP/playlist-fixture.key" -out "$RUNNER_TEMP/playlist-fixture.crt" \
+            -subj "/CN=StreamOneTV Test Fixture" >/dev/null 2>&1
+          python3 scripts/playlist_sync_fixture.py --cert "$RUNNER_TEMP/playlist-fixture.crt" \
+            --key "$RUNNER_TEMP/playlist-fixture.key" &
+          playlist_pid=$!
+          trap 'kill "$server_pid" "$playlist_pid" 2>/dev/null || true; rm -f "$RUNNER_TEMP/playlist-fixture.key" "$RUNNER_TEMP/playlist-fixture.crt"' EXIT
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:18769/health >/dev/null; then break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:18769/health >/dev/null
+          for attempt in {1..30}; do
+            if curl -kfsS https://127.0.0.1:18766/v1/hello >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -kfsS https://127.0.0.1:18766/v1/hello >/dev/null
+          export TEST_RUNNER_STREAMONE_PLAYLIST_SYNC=1
           xcodebuild \
             -project StreamOneTV.xcodeproj \
             -scheme StreamOneTV \

@@ -17,6 +17,7 @@ struct PlaylistItemRule: Codable, Equatable, Sendable {
     var order: Int?
     var groupID: String?
     var favorite: Bool?
+    var logoPNG: String?
 }
 
 struct PlaylistGroup: Codable, Equatable, Sendable {
@@ -44,6 +45,19 @@ struct PlaylistRules: Codable, Equatable, Sendable {
         fullLibrary || (categoryVisible(category, kind: kind) && items[kind.key(id)]?.visible != false)
     }
 
+    func hasSameLibrary(as other: PlaylistRules) -> Bool {
+        guard fullLibrary == other.fullLibrary, newCategoryPolicy == other.newCategoryPolicy,
+              categories == other.categories, groups == other.groups else { return false }
+        func structural(_ value: PlaylistItemRule?) -> PlaylistItemRule {
+            var result = value ?? PlaylistItemRule()
+            result.favorite = nil
+            return result
+        }
+        for (key, rule) in items where structural(rule) != structural(other.items[key]) { return false }
+        for (key, rule) in other.items where items[key] == nil && structural(rule) != structural(nil) { return false }
+        return true
+    }
+
     func validated() -> Bool {
         func validID(_ s: String) -> Bool {
             !s.isEmpty && s.utf8.count <= 128 && s.utf8.allSatisfy {
@@ -63,10 +77,23 @@ struct PlaylistRules: Codable, Equatable, Sendable {
               Set(groups.map(\.id)).count == groups.count,
               groups.allSatisfy({ validID($0.id) && validName($0.name) && $0.order >= 0 }) else { return false }
         let groupIDs = Set(groups.map(\.id))
+        func validLogo(_ value: String) -> Bool {
+            guard value.utf8.count <= 270000, let data = Data(base64Encoded: value),
+                  (24...200000).contains(data.count) else { return false }
+            let bytes = [UInt8](data.prefix(24))
+            guard Array(bytes[0..<8]) == [137, 80, 78, 71, 13, 10, 26, 10],
+                  Array(bytes[12..<16]) == [73, 72, 68, 82] else { return false }
+            func dimension(_ start: Int) -> Int {
+                bytes[start..<(start + 4)].reduce(0) { ($0 << 8) | Int($1) }
+            }
+            return (1...256).contains(dimension(16)) && (1...256).contains(dimension(20))
+        }
+        guard items.values.filter({ $0.logoPNG != nil }).count <= 100 else { return false }
         return categories.allSatisfy { validKey($0.key) && validName($0.value.name) && ($0.value.order ?? 0) >= 0 }
             && items.allSatisfy { key, rule in
                 validKey(key) && validName(rule.name) && (rule.order ?? 0) >= 0 &&
-                (rule.groupID == nil || (key.hasPrefix("live:") && groupIDs.contains(rule.groupID!)))
+                (rule.groupID == nil || (key.hasPrefix("live:") && groupIDs.contains(rule.groupID!))) &&
+                (rule.logoPNG == nil || (key.hasPrefix("live:") && validLogo(rule.logoPNG!)))
             }
     }
 
@@ -97,15 +124,25 @@ enum PlaylistFiltering {
     static func apply<T: PlaylistEntry>(_ source: [T], rules: PlaylistRules, kind: PlaylistKind) -> [T] {
         var seen = Set<String>()
         var result: [(Int, T, Int?)] = []
-        result.reserveCapacity(source.count)
+        result.reserveCapacity(rules.fullLibrary ? source.count : min(source.count, 10_000))
         for (position, original) in source.enumerated() {
             guard !Task.isCancelled else { return [] }
-            guard seen.insert(original.id).inserted,
-                  rules.itemVisible(original.id, category: original.categoryID, kind: kind) else { continue }
+            guard rules.itemVisible(original.id, category: original.categoryID, kind: kind),
+                  seen.insert(original.id).inserted else { continue }
             let rule = rules.items[kind.key(original.id)]
             var item = original
             if let name = rule?.name { item.name = name }
-            if kind == .live, let group = rule?.groupID { item.categoryID = "custom-" + group }
+            if kind == .live, let group = rule?.groupID {
+                if var channel = item as? LiveChannel {
+                    channel.playlistSourceCategoryID = channel.categoryID
+                    channel.categoryID = "custom-" + group
+                    if let updated = channel as? T { item = updated }
+                }
+            }
+            if kind == .live, let logo = rule?.logoPNG, var channel = item as? LiveChannel {
+                channel.customLogoData = Data(base64Encoded: logo)
+                if let updated = channel as? T { item = updated }
+            }
             result.append((position, item, rule?.order))
         }
         if result.contains(where: { $0.2 != nil }) {

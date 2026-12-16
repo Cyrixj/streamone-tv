@@ -47,6 +47,12 @@ final class PlaylistRulesTests: XCTestCase {
         XCTAssertEqual(result[0].categoryID, "custom-group1")
         XCTAssertFalse(r.itemVisible("40", category: "1", kind: .movies))
         XCTAssertFalse(r.itemVisible("50", category: "1", kind: .series))
+        r.categories["movies:1"] = .init(visible: true)
+        r.categories["series:1"] = .init(visible: true)
+        XCTAssertFalse(r.itemVisible("40", category: "1", kind: .movies))
+        XCTAssertFalse(r.itemVisible("50", category: "1", kind: .series))
+        XCTAssertTrue(r.itemVisible("41", category: "1", kind: .movies))
+        XCTAssertTrue(r.itemVisible("51", category: "1", kind: .series))
         XCTAssertFalse(r.categoryVisible("new", kind: .live))
         r.newCategoryPolicy = "enable"
         XCTAssertTrue(r.categoryVisible("new", kind: .live))
@@ -75,6 +81,12 @@ final class PlaylistRulesTests: XCTestCase {
             _ = try await service.fetchLiveStreams(categoryID: nil)
             let cached = await calls.all()
             XCTAssertEqual(cached, requests)
+            let visible = await service.allowsPlaylistEPG(for: LiveChannel(id: "10", name: "News", categoryID: "1"))
+            let hidden = await service.allowsPlaylistEPG(for: LiveChannel(id: "20", name: "Sport", categoryID: "2"))
+            XCTAssertTrue(visible)
+            XCTAssertFalse(hidden)
+            let index = LiveChannelIndex(channels: rows)
+            XCTAssertTrue(index.matchingPositions(categoryID: nil, favoriteIDs: nil, query: "Sport").isEmpty)
         }
     }
 
@@ -94,5 +106,24 @@ final class PlaylistRulesTests: XCTestCase {
                 print("Playlist benchmark total=\(total) active=\(active) filter+index=\(Date().timeIntervalSince(start))s")
             }
         }
+    }
+
+    func testGeneratedMovieAndSeriesLibraries() throws {
+        let count = 30_000
+        let movieJSON = "[" + (0..<count).map {
+            #"{"stream_id":"\#($0)","name":"Movie \#($0)","category_id":"\#($0 < 1000 ? 1 : 2)"}"#
+        }.joined(separator: ",") + "]"
+        let seriesJSON = "[" + (0..<count).map {
+            #"{"series_id":"\#($0)","name":"Series \#($0)","category_id":"\#($0 < 1000 ? 1 : 2)"}"#
+        }.joined(separator: ",") + "]"
+        var rules = PlaylistRules()
+        rules.fullLibrary = false
+        rules.categories = ["movies:1": .init(visible: true), "series:1": .init(visible: true)]
+        let start = Date()
+        let movies = try JSONDecoder().decode([VODMovie].self, from: Data(movieJSON.utf8))
+        let series = try JSONDecoder().decode([TVSeries].self, from: Data(seriesJSON.utf8))
+        XCTAssertEqual(PlaylistFiltering.apply(movies, rules: rules, kind: .movies).count, 1000)
+        XCTAssertEqual(PlaylistFiltering.apply(series, rules: rules, kind: .series).count, 1000)
+        print("Generated movies+series decode and filter \(Date().timeIntervalSince(start))s")
     }
 }

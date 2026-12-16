@@ -1,14 +1,24 @@
 import Foundation
 import Security
 import Combine
+import Darwin
 
-private struct PlaylistState: Codable {
+actor PlaylistNetworkMetrics {
+    static let shared = PlaylistNetworkMetrics()
+    private var active = 0
+    func begin() { active += 1 }
+    func end() { active = max(0, active - 1) }
+    func count() -> Int { active }
+}
+
+private struct PlaylistState: Codable, Sendable {
     var accountID = UUID().uuidString.lowercased()
     var rules = PlaylistRules()
     var hasSynced = false
+    var favoriteBaseline: [String: Bool]? = nil
 }
 
-private struct PlaylistDisk {
+private struct PlaylistDisk: Sendable {
     let scope: String
     private var url: URL {
         get throws {
@@ -27,6 +37,34 @@ private struct PlaylistDisk {
     }
     func save(_ state: PlaylistState) throws {
         try JSONEncoder().encode(state).write(to: url, options: .atomic)
+    }
+}
+
+private struct PlaylistFavoriteChange: Sendable {
+    let kind: PlaylistKind
+    let id: String
+    let favorite: Bool
+}
+
+private struct PlaylistMetadataSanitizer: @unchecked Sendable {
+    let base: any XtreamServicing
+    func id(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 128 && id.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 95].contains($0)
+        }
+    }
+    func name(_ name: String, fallback: String) -> String {
+        guard !base.isSensitivePlaylistLabel(name), name.rangeOfCharacter(from: .controlCharacters) == nil else { return fallback }
+        let result = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
+        return result.isEmpty ? fallback : result
+    }
+    func items<T: PlaylistEntry>(_ rows: [T], category: String) -> [PlaylistSyncItem] {
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard !Task.isCancelled, id(row.id), seen.insert(row.id).inserted,
+                  row.categoryID == nil || row.categoryID == category else { return nil }
+            return PlaylistSyncItem(id: row.id, name: name(row.name, fallback: "Item " + row.id), categoryID: category)
+        }
     }
 }
 
@@ -60,6 +98,13 @@ private struct PlaylistKeychain {
 
 extension Notification.Name {
     static let streamOnePlaylistChanged = Notification.Name("StreamOneTV.playlist.changed")
+    static let streamOnePlaylistFavoritesChanged = Notification.Name("StreamOneTV.playlist.favoritesChanged")
+    static let streamOnePlaylistPlaybackEnded = Notification.Name("StreamOneTV.playlist.playbackEnded")
+}
+
+@MainActor
+enum PlaylistPlaybackGate {
+    static var active = false
 }
 
 @MainActor
@@ -74,6 +119,9 @@ final class PlaylistManager: ObservableObject {
     @Published private(set) var lastSync: Date?
     @Published private(set) var syncSeconds: Double?
     @Published private(set) var timings: [String: String] = [:]
+    @Published private(set) var libraryCounts: [String: String] = [:]
+    @Published private(set) var diagnosticsSummary = "Diagnostics have not been sampled."
+    @Published private(set) var epgEntries = 0
     private let scope: String
     private let base: any XtreamServicing
     private let disk: PlaylistDisk
@@ -86,6 +134,8 @@ final class PlaylistManager: ObservableObject {
     private var sendCatalog = true
     private var sendInitial = true
     private var lastCatalogDate: Date?
+    private var notificationPending = false
+    private var favoritesPending = false
 
     init(service: any XtreamServicing, initialRules: PlaylistRules? = nil) {
         base = service
@@ -191,14 +241,10 @@ final class PlaylistManager: ObservableObject {
     }
 
     private func safeID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 128 && id.utf8.allSatisfy {
-            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 95].contains($0)
-        }
+        PlaylistMetadataSanitizer(base: base).id(id)
     }
     private func safeName(_ name: String, fallback: String) -> String {
-        guard !base.isSensitivePlaylistLabel(name), name.rangeOfCharacter(from: .controlCharacters) == nil else { return fallback }
-        let result = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
-        return result.isEmpty ? fallback : result
+        PlaylistMetadataSanitizer(base: base).name(name, fallback: fallback)
     }
     private func catalogCategories() async throws -> [PlaylistSyncCategory] {
         var result: [PlaylistSyncCategory] = []
@@ -219,19 +265,18 @@ final class PlaylistManager: ObservableObject {
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2, let kind = PlaylistKind(rawValue: parts[0]), safeID(parts[1]) else { return nil }
         let category = parts[1]
-        func map<T: PlaylistEntry>(_ rows: [T]) -> [PlaylistSyncItem] {
-            var seen = Set<String>()
-            return rows.compactMap { row in
-                guard safeID(row.id), seen.insert(row.id).inserted,
-                      row.categoryID == nil || row.categoryID == category else { return nil }
-                return PlaylistSyncItem(id: row.id, name: safeName(row.name, fallback: "Item " + row.id), categoryID: category)
-            }
-        }
+        let sanitizer = PlaylistMetadataSanitizer(base: base)
         let items: [PlaylistSyncItem]
         switch kind {
-        case .live: items = map(try await base.fetchLiveStreams(categoryID: category))
-        case .movies: items = map(try await base.fetchVODMovies(categoryID: category))
-        case .series: items = map(try await base.fetchSeries(categoryID: category))
+        case .live:
+            let rows = try await base.fetchLiveStreams(categoryID: category)
+            items = await Task.detached(priority: .utility) { sanitizer.items(rows, category: category) }.value
+        case .movies:
+            let rows = try await base.fetchVODMovies(categoryID: category)
+            items = await Task.detached(priority: .utility) { sanitizer.items(rows, category: category) }.value
+        case .series:
+            let rows = try await base.fetchSeries(categoryID: category)
+            items = await Task.detached(priority: .utility) { sanitizer.items(rows, category: category) }.value
         }
         guard items.count <= 150000 else { throw PlaylistConnectionError.invalid }
         return (kind.rawValue, category, items)
@@ -253,18 +298,47 @@ final class PlaylistManager: ObservableObject {
                 favorites: favorites(), initialRules: sendInitial && state.hasSynced ? rules : nil)
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             if let next = response.0 {
-                guard next.validated() else { throw PlaylistConnectionError.invalid }
-                var updated = state
-                updated.rules = next
-                updated.hasSynced = true
-                try disk.save(updated)
                 let previous = rules
+                let priorState = state
+                let favoriteIDs = Dictionary(uniqueKeysWithValues: PlaylistKind.allCases.map {
+                    ($0, FavoritesStore(accountScope: scope, namespace: $0.rawValue).load())
+                })
+                let disk = self.disk
+                let (updated, sameLibrary, favoriteChanges) = try await Task.detached(priority: .utility) {
+                    guard next.validated() else { throw PlaylistConnectionError.invalid }
+                    let same = previous.hasSameLibrary(as: next)
+                    var updated = priorState
+                    updated.rules = next
+                    updated.hasSynced = true
+                    var baseline = updated.favoriteBaseline ?? [:]
+                    var changes: [PlaylistFavoriteChange] = []
+                    for key in Set(previous.items.keys).union(next.items.keys) {
+                        let before = previous.items[key]?.favorite, after = next.items[key]?.favorite
+                        guard before != after else { continue }
+                        let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+                        guard parts.count == 2, let kind = PlaylistKind(rawValue: parts[0]) else { continue }
+                        if let after {
+                            if before == nil { baseline[key] = favoriteIDs[kind]?.contains(parts[1]) ?? false }
+                            changes.append(PlaylistFavoriteChange(kind: kind, id: parts[1], favorite: after))
+                        } else if let original = baseline.removeValue(forKey: key) {
+                            changes.append(PlaylistFavoriteChange(kind: kind, id: parts[1], favorite: original))
+                        }
+                    }
+                    updated.favoriteBaseline = baseline
+                    try disk.save(updated)
+                    return (updated, same, changes)
+                }.value
                 state = updated
                 rules = next
-                if previous != next {
-                    applyFavorites(previous: previous, next: next)
+                let favoritesChanged = applyFavorites(favoriteChanges)
+                if !sameLibrary {
                     revision += 1
-                    NotificationCenter.default.post(name: .streamOnePlaylistChanged, object: scope)
+                    if PlaylistPlaybackGate.active { notificationPending = true }
+                    else { notifyLibraryChanged() }
+                }
+                if favoritesChanged {
+                    if PlaylistPlaybackGate.active { favoritesPending = true }
+                    else { notifyFavoritesChanged() }
                 }
             }
             devices = response.2
@@ -288,26 +362,58 @@ final class PlaylistManager: ObservableObject {
             status = safeError(error)
         }
     }
-    private func applyFavorites(previous: PlaylistRules, next: PlaylistRules) {
+    private func notifyLibraryChanged() {
+        notificationPending = false
+        NotificationCenter.default.post(name: .streamOnePlaylistChanged, object: scope)
+    }
+    private func notifyFavoritesChanged() {
+        favoritesPending = false
+        NotificationCenter.default.post(name: .streamOnePlaylistFavoritesChanged, object: scope)
+    }
+    func playbackEnded() {
+        if notificationPending { notifyLibraryChanged() }
+        if favoritesPending { notifyFavoritesChanged() }
+    }
+    private func applyFavorites(_ changes: [PlaylistFavoriteChange]) -> Bool {
+        var changed = false
         for kind in PlaylistKind.allCases {
             let store = FavoritesStore(accountScope: scope, namespace: kind.rawValue)
             var ids = store.load()
-            let prefix = kind.rawValue + ":"
-            for (key, rule) in next.items where key.hasPrefix(prefix) && rule.favorite != previous.items[key]?.favorite {
-                guard let favorite = rule.favorite else { continue }
-                let id = String(key.dropFirst(prefix.count))
-                if favorite { ids.insert(id) } else { ids.remove(id) }
+            let original = ids
+            for change in changes where change.kind == kind {
+                if change.favorite { ids.insert(change.id) } else { ids.remove(change.id) }
             }
-            store.save(ids)
+            if ids != original { store.save(ids); changed = true }
         }
+        return changed
     }
     func refresh() {
         sendCatalog = true
         revision += 1
-        NotificationCenter.default.post(name: .streamOnePlaylistChanged, object: scope)
+        notifyLibraryChanged()
         if active { setActive(true) }
     }
-    func recordLoad(_ kind: PlaylistKind, seconds: Double, categorySeconds: Double) {
+    func recordLoad(_ kind: PlaylistKind, seconds: Double, categorySeconds: Double, active: Int, total: Int?) {
         timings[kind.rawValue] = String(format: "Load %.2fs · categories %.2fs", seconds, categorySeconds)
+        libraryCounts[kind.rawValue] = "Active " + String(active) + " · provider " + (total.map { String($0) } ?? "unknown")
+    }
+    func recordIndex(_ kind: PlaylistKind, seconds: Double) {
+        timings[kind.rawValue, default: ""] += String(format: " · index %.2fs", seconds)
+    }
+    func recordEPGEntries(_ count: Int) { epgEntries = count }
+    func sampleDiagnostics() async {
+        let art = await ArtworkDiagnostics.snapshot()
+        let network = await PlaylistNetworkMetrics.shared.count()
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        let memory = result == KERN_SUCCESS ? String(info.resident_size / 1024 / 1024) + " MB" : "unavailable"
+        diagnosticsSummary = "Memory " + memory + " · image cache hits " + String(art.hits) +
+            " · misses " + String(art.misses) + " · pending " + String(art.pending) +
+            " · provider requests " + String(network)
     }
 }

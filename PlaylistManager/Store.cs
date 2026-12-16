@@ -222,6 +222,22 @@ public sealed class Store
             }
             if (request.Favorites is not null && !p.Favorites.SequenceEqual(request.Favorites))
             {
+                // Accept TV favourite changes only after it has applied the current
+                // PC version. Concurrent PC edits retain their version priority.
+                if (request.AppliedVersion == p.Rules.Version && d.LastSeen is not null)
+                {
+                    var before = p.Favorites.ToHashSet();
+                    var after = request.Favorites.ToHashSet();
+                    var updated = false;
+                    foreach (var key in before.Union(after))
+                    {
+                        if (before.Contains(key) == after.Contains(key) ||
+                            !p.Rules.Items.TryGetValue(key, out var rule) || rule.Favorite is null) continue;
+                        p.Rules.Items[key] = rule with { Favorite = after.Contains(key) };
+                        updated = true;
+                    }
+                    if (updated) { p.Rules.Version = checked(p.Rules.Version + 1); statsCache.Clear(); }
+                }
                 p.Favorites = request.Favorites;
                 changed = true;
             }

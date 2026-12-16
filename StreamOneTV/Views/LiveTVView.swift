@@ -52,6 +52,10 @@ struct LiveTVView: View {
             guard notification.object as? String == viewModel.accountScope else { return }
             Task { await viewModel.reloadPlaylist() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistFavoritesChanged)) { notification in
+            guard notification.object as? String == viewModel.accountScope else { return }
+            viewModel.refreshFavorites()
+        }
         .task { await viewModel.load() }
         .sheet(isPresented: $showingPlaylistSettings) {
             PlaylistSettingsView(manager: playlistManager)
@@ -326,7 +330,7 @@ private struct ChannelCardView: View {
     var body: some View {
         Button(action: select) {
             HStack(spacing: 14) {
-                ChannelLogoImage(url: channel.logoURL)
+                ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData)
                     .frame(width: 52, height: 48)
                 Text(channel.name).font(.headline).lineLimit(2)
                 Spacer(minLength: 8)

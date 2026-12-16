@@ -83,7 +83,8 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
                     case .invalidResponse, .providerUnavailable:
                         let all = try await fetch(nil)
                         let result = PlaylistFiltering.apply(all, rules: rules, kind: kind)
-                        await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime)
+                        await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime,
+                                                 active: result.count, total: all.count)
                         return result
                     default: throw error
                     }
@@ -105,7 +106,8 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
                 // Do not trust a possibly partial response from an unsupported endpoint.
                 let all = try await fetch(nil)
                 let result = PlaylistFiltering.apply(all, rules: rules, kind: kind)
-                await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime)
+                await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime,
+                                         active: result.count, total: all.count)
                 return result
             }
         } else {
@@ -113,7 +115,9 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
         }
         try Task.checkCancellation()
         let result = PlaylistFiltering.apply(source, rules: rules, kind: kind)
-        await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime)
+        let total = rules.fullLibrary || enabled.count == catalog.count ? source.count : nil
+        await manager.recordLoad(kind, seconds: Date().timeIntervalSince(started), categorySeconds: categoryTime,
+                                 active: result.count, total: total)
         return result
     }
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
@@ -143,6 +147,11 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
         let hidden = await MainActor.run { manager.rules.items[PlaylistKind.live.key(streamID)]?.visible == false && !manager.rules.fullLibrary }
         guard !hidden else { return [] }
         return try await base.fetchShortEPG(streamID: streamID, limit: limit)
+    }
+    func allowsPlaylistEPG(for channel: LiveChannel) async -> Bool {
+        await MainActor.run {
+            manager.rules.itemVisible(channel.id, category: channel.playlistSourceCategoryID ?? channel.categoryID, kind: .live)
+        }
     }
     func liveStreamURL(for channel: LiveChannel) throws -> URL? { try base.liveStreamURL(for: channel) }
     func vodStreamURL(for movie: VODMovie) throws -> URL? { try base.vodStreamURL(for: movie) }

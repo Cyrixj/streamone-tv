@@ -7,6 +7,8 @@ struct LiveChannel: Decodable, Identifiable, Hashable, Sendable {
     var categoryID: String?
     let streamURL: URL?
     let channelNumber: String?
+    var customLogoData: Data? = nil
+    var playlistSourceCategoryID: String? = nil
 
     init(id: String, name: String, logoURL: URL? = nil, categoryID: String? = nil, streamURL: URL? = nil, channelNumber: String? = nil) {
         self.id = id

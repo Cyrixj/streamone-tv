@@ -1,6 +1,23 @@
 import XCTest
 
 final class StreamOneTVUITests: XCTestCase {
+    func testPlaylistSynchronizationFiltersTheActiveLibrary() throws {
+        guard ProcessInfo.processInfo.environment["STREAMONE_PLAYLIST_SYNC"] == "1" else {
+            throw XCTSkip("The loopback playlist synchronization fixture is not running.")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] = "1"
+        app.launch()
+        let news = app.buttons["category-test-news"]
+        let renamed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND label CONTAINS %@", "Synced News"), object: news)
+        wait(for: [renamed], timeout: 45)
+        XCTAssertFalse(app.buttons["category-test-sports"].exists)
+        XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["channel-test-2"].exists)
+    }
+
     func testLoginFormShowsCredentialFields() {
         let app = XCUIApplication()
         app.launch()

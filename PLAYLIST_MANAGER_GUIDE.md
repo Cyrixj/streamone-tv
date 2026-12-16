@@ -2,7 +2,7 @@
 
 ## Start the Windows companion
 
-Download the `StreamOneTV-PlaylistManager-Windows-x64` artifact from the Windows workflow, extract it, and run `StreamOneTV-PlaylistManager.exe`. Keep its window open while synchronizing. The browser opens at `http://127.0.0.1:18765`. If it does not, enter that address in Edge or Chrome.
+Download the `StreamOneTV-PlaylistManager-Windows-x64` artifact from the Windows workflow, extract it, and run `StreamOneTV-PlaylistManager.exe`. Keep its window open while synchronizing. The browser opens automatically. If it does not, copy the full local sign-in URL shown in the companion window into Edge or Chrome. Keep that URL private.
 
 The companion accepts local-network connections on TCP 18766. If Windows Firewall asks, allow access on **private networks only**. Do not forward ports or expose this service to the internet. Your PC and Apple TV must be on the same trusted network.
 
@@ -19,7 +19,7 @@ The companion accepts local-network connections on TCP 18766. If Windows Firewal
 
 Choose Live TV, Movies or Series in the browser. Search categories, toggle individual categories, or select and deselect the matching categories in bulk. Rename and reorder categories with the arrow buttons. Turn off full-library mode to use visibility rules. Settings controls how newly discovered categories are handled.
 
-Open a category and choose **Load / refresh from TV** to request its item metadata. Keep the app open until it arrives, then reopen the category. Search and edit the loaded items, use the selection controls to hide or restore them, and mark favourites with the star. Create custom groups under **Custom groups**, then assign live channels to them. **Find duplicates** suggests matching names for manual review. The provider is never modified.
+Open a category and choose **Load / refresh from TV** to request its item metadata. Keep the app open until it arrives, then reopen the category. Search and edit the loaded items, use the selection controls to hide or restore them, and mark favourites with the star. Create custom groups under **Custom groups**, then assign live channels to them. **Logo** accepts a local image for a live channel and **Restore logo** returns to the provider image. **Find duplicates** suggests matching names for manual review. The provider is never modified.
 
 Use **Request all category metadata** only when needed. It can generate substantial provider traffic. Requests are processed sequentially while StreamOne TV is active. Counts and search cover cached categories until all requested metadata has arrived.
 

@@ -245,6 +245,11 @@ final class MediaLibraryViewModel: ObservableObject {
         if showingFavorites { select(visibleItems.first) }
     }
 
+    func refreshFavorites() {
+        favoriteIDs = favoritesStore.load()
+        if showingFavorites { updateVisibleItems() }
+    }
+
     func reloadSavedLocalData() {
         favoriteIDs = favoritesStore.load()
         refreshPlaybackHistory()

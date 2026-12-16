@@ -126,8 +126,13 @@ struct PlaybackScreen: View {
             .padding(36)
         }
         .background(.black)
+        .onAppear { PlaylistPlaybackGate.active = true }
         .onDisappear {
-            if !showingDiagnostics { engine.stop() }
+            if !showingDiagnostics {
+                engine.stop()
+                PlaylistPlaybackGate.active = false
+                NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
+            }
         }
         .sheet(isPresented: $showingDiagnostics) {
             PlaybackDiagnosticsView(engine: engine) { showingDiagnostics = false }

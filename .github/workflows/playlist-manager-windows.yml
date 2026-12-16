@@ -32,6 +32,13 @@ jobs:
         env:
           REQUIRE_BROWSER: '1'
         run: node PlaylistManager/tests/integration.cjs
+      - name: Run companion unit checks
+        shell: pwsh
+        run: |
+          dotnet restore PlaylistManagerTests/PlaylistManagerTests.csproj --configfile PlaylistManagerTests/NuGet.Config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project PlaylistManagerTests/PlaylistManagerTests.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish self-contained Windows launcher
         shell: pwsh
         run: |

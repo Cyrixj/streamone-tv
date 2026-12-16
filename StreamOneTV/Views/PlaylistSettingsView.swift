@@ -48,7 +48,11 @@ struct PlaylistSettingsView: View {
                     if diagnostics {
                         ForEach(PlaylistKind.allCases, id: \.self) { kind in
                             Text(kind.rawValue.capitalized + " · " + (manager.timings[kind.rawValue] ?? "Not loaded"))
+                            if let count = manager.libraryCounts[kind.rawValue] { Text(count).foregroundStyle(.secondary) }
                         }
+                        Text(manager.diagnosticsSummary).foregroundStyle(.secondary)
+                        Text("EPG cache entries · " + String(manager.epgEntries))
+                        Text("Playback · " + (PlaylistPlaybackGate.active ? "Active" : "Idle"))
                         if let seconds = manager.syncSeconds {
                             Text(String(format: "Last synchronization %.2fs", seconds))
                         }
@@ -64,6 +68,13 @@ struct PlaylistSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Saved playlist customizations will remain on this Apple TV.")
+            }
+        }
+        .task(id: diagnostics) {
+            guard diagnostics else { return }
+            while !Task.isCancelled {
+                await manager.sampleDiagnostics()
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
             }
         }
     }

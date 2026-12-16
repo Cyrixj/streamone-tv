@@ -5,7 +5,12 @@ import UIKit
 
 struct ChannelLogoImage: View {
     let url: URL?
+    var localData: Data? = nil
     @State private var image: UIImage?
+    private struct ArtworkKey: Hashable {
+        let url: URL?
+        let localData: Data?
+    }
 
     var body: some View {
         Group {
@@ -16,14 +21,24 @@ struct ChannelLogoImage: View {
                     .padding(12).foregroundStyle(.secondary)
             }
         }
-        .task(id: url) {
+        .task(id: ArtworkKey(url: url, localData: localData)) {
             image = nil
+            if let localData, let local = UIImage(data: localData) {
+                image = local
+                return
+            }
             guard let url else { return }
             let loaded = await ArtworkPipeline.shared.image(for: url)
             guard !Task.isCancelled else { return }
             image = loaded
         }
         .accessibilityHidden(true)
+    }
+}
+
+enum ArtworkDiagnostics {
+    static func snapshot() async -> (hits: Int, misses: Int, pending: Int) {
+        await ArtworkPipeline.shared.statistics()
     }
 }
 
@@ -59,6 +74,8 @@ private actor ArtworkPipeline {
     private let directory: URL
     private var requests: [URL: Request] = [:]
     private var writes = 0
+    private var hits = 0
+    private var misses = 0
     private let diskLimit = 128 * 1024 * 1024
 
     private init() {
@@ -75,7 +92,8 @@ private actor ArtworkPipeline {
 
     func image(for url: URL) async -> UIImage? {
         let key = url as NSURL
-        if let cached = cache.object(forKey: key) { return cached }
+        if let cached = cache.object(forKey: key) { hits += 1; return cached }
+        misses += 1
         let subscriber = UUID()
         let requestID: UUID
         let task: Task<UIImage?, Never>
@@ -114,6 +132,8 @@ private actor ArtworkPipeline {
         release(url: url, requestID: requestID, subscriber: subscriber)
         return Task.isCancelled ? nil : loaded
     }
+
+    func statistics() -> (hits: Int, misses: Int, pending: Int) { (hits, misses, requests.count) }
 
     private func release(url: URL, requestID: UUID, subscriber: UUID) {
         guard var request = requests[url], request.id == requestID else { return }

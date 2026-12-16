@@ -11,7 +11,7 @@ const { spawn } = require("node:child_process");
 
 const dll = path.resolve(process.argv[2] || "PlaylistManager/bin/Release/net10.0/StreamOneTV-PlaylistManager.dll");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "streamone-playlist-test-"));
-let server, browser, cdp;
+let server, browser, cdp, browserKey, cookie;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, timeout = 20000) {
   const end = Date.now() + timeout;
@@ -34,6 +34,13 @@ async function start(adminPort, lanPort) {
   server.stderr.on("data", b => output += b);
   await until(() => { if (server.exitCode !== null) throw Error(output); return output.includes("LAN TLS fingerprint:"); });
   if (!output.includes("LAN TLS fingerprint:")) throw Error(output);
+  browserKey = output.match(/Open http:\/\/127\.0\.0\.1:\d+\/#([A-F0-9]+)/)?.[1];
+  assert.ok(browserKey, "Missing local browser sign-in key");
+  const login = await fetch("http://127.0.0.1:" + adminPort + "/api/login", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: browserKey })
+  });
+  assert.equal(login.status, 200);
+  cookie = login.headers.get("set-cookie").split(";")[0];
 }
 async function stop() {
   if (!server || server.exitCode !== null) return;
@@ -71,7 +78,8 @@ async function browserTest(adminPort) {
     const f = path.join(dir, "DevToolsActivePort");
     return fs.existsSync(f) && Number(fs.readFileSync(f, "utf8").split("\n")[0]);
   });
-  const target = await fetch("http://127.0.0.1:" + port + "/json/new?http://127.0.0.1:" + adminPort, { method: "PUT" }).then(r => r.json());
+  const url = "http://127.0.0.1:" + adminPort + "/#" + browserKey;
+  const target = await fetch("http://127.0.0.1:" + port + "/json/new?" + encodeURIComponent(url), { method: "PUT" }).then(r => r.json());
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let seq = 0; const pending = new Map();
@@ -105,10 +113,10 @@ async function browserTest(adminPort) {
   const adminPort = await freePort(), lanPort = await freePort();
   await start(adminPort, lanPort);
   const base = "http://127.0.0.1:" + adminPort;
-  const session = await fetch(base + "/api/session").then(r => r.json());
+  const session = await fetch(base + "/api/session", { headers: { Cookie: cookie } }).then(r => r.json());
   const admin = async (route, body, headers = {}) => {
-    const res = await fetch(base + route, body === undefined ? { headers } : {
-      method: "POST", headers: { "Content-Type": "application/json", "X-StreamOne-CSRF": session.csrf, ...headers }, body: JSON.stringify(body) });
+    const res = await fetch(base + route, body === undefined ? { headers: { Cookie: cookie, ...headers } } : {
+      method: "POST", headers: { Cookie: cookie, "Content-Type": "application/json", "X-StreamOne-CSRF": session.csrf, ...headers }, body: JSON.stringify(body) });
     const text = await res.text(); return { status: res.status, data: text ? JSON.parse(text) : null };
   };
   assert.equal((await fetch(base + "/api/save/x", { method: "POST", body: "{}" })).status, 403);
@@ -151,7 +159,7 @@ async function browserTest(adminPort) {
   assert.equal((await tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: 1 }, token)).data.rules, undefined);
   await browserTest(adminPort);
   await stop(); await start(adminPort, lanPort);
-  session.csrf = (await fetch(base + "/api/session").then(r => r.json())).csrf;
+  session.csrf = (await fetch(base + "/api/session", { headers: { Cookie: cookie } }).then(r => r.json())).csrf;
   const restored = await tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: -1 }, token);
   assert.equal(restored.data.rules.version, 3);
   assert.equal((await admin("/api/profile/" + accountID)).data.catalogCounts[0].count, 100000);

@@ -62,8 +62,12 @@ final class LiveTVViewModel: ObservableObject {
                 UserDefaults.standard.removeObject(forKey: lastCategoryKey)
             }
             let channels = try await service.fetchLiveStreams(categoryID: nil)
+            let indexStarted = Date()
             let work = Task.detached(priority: .userInitiated) { LiveChannelIndex(channels: channels) }
             channelIndex = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            if let playlist = service as? PlaylistAwareService {
+                playlist.manager.recordIndex(.live, seconds: Date().timeIntervalSince(indexStarted))
+            }
             guard !Task.isCancelled else { return }
             hasLoaded = true
             updateVisibleChannels(selectFirst: preferredChannelID == nil)
@@ -153,6 +157,10 @@ final class LiveTVViewModel: ObservableObject {
         isLoadingProgrammes = true
         programmeTask = Task { [weak self] in
             guard let self else { return }
+            guard await self.service.allowsPlaylistEPG(for: channel) else {
+                self.isLoadingProgrammes = false
+                return
+            }
             do {
                 let programmes = try await self.service.fetchShortEPG(streamID: channel.id, limit: 4)
                 guard !Task.isCancelled, self.selectedChannel?.id == channel.id else { return }
@@ -163,6 +171,9 @@ final class LiveTVViewModel: ObservableObject {
                 self.programmeCacheOrder.append(channel.id)
                 if self.programmeCacheOrder.count > 20 {
                     self.programmeCache[self.programmeCacheOrder.removeFirst()] = nil
+                }
+                if let playlist = self.service as? PlaylistAwareService {
+                    playlist.manager.recordEPGEntries(self.programmeCache.count)
                 }
             } catch {
                 // Keep browsing and playback available when the guide fails.
@@ -251,6 +262,11 @@ final class LiveTVViewModel: ObservableObject {
         favoritesStore.delete()
         favoriteIDs.removeAll()
         updateVisibleChannels(selectFirst: showingFavorites)
+    }
+
+    func refreshFavorites() {
+        favoriteIDs = favoritesStore.load()
+        if showingFavorites { updateVisibleChannels(selectFirst: true) }
     }
 
     func clearSavedLocalData() {
