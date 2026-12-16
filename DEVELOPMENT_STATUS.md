@@ -5,7 +5,8 @@
 - Baseline `bd9c407` is preserved by `checkpoint/playlist-manager-bd9c407`.
 - Development is on `feature/playlist-manager`. The stabilization IPA remains untouched.
 - Implemented a Windows loopback browser companion, pinned TLS pairing, versioned synchronization, account-scoped rules and active-library filtering.
-- Windows build and generated-data browser tests are being validated. tvOS compilation, simulator tests and device IPA validation require the GitHub macOS workflows.
+- Windows build and generated-data browser tests passed. The device IPA passed structural validation at `f663224`. The simulator built and launched, and 44 unit tests passed, but the new synchronization UI test failed.
+- Follow-up Actions jobs could not start because GitHub reported a billing or spending-limit problem. No billing settings were changed. See the report for run links, measurements, artifacts and remaining tests. The development branch has not been merged.
 - See [Playlist Manager report](PLAYLIST_MANAGER_REPORT.md) for architecture and limitations.
 
 ## Baseline and recovery
