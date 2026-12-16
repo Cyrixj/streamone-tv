@@ -94,17 +94,25 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     func testLiveRemoteSwitchingAndOverlay() {
-        let app = launch(section: "live")
+        let app = launch(section: "live", extendedBanner: true)
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
         openFirstLiveChannel(app)
         let surface = app.buttons["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["hidePlaybackControlsButton"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["channelInformationBanner"].firstMatch.waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed, app.debugDescription)
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
-                                                object: app.buttons["hidePlaybackControlsButton"])
-        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["hidePlaybackControlsButton"].waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(app.staticTexts["Test Channel One"].exists)
+        XCUIRemote.shared.press(.menu)
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.down)
@@ -114,12 +122,38 @@ final class StreamOneTVUITests: XCTestCase {
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 6))
         XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
+        XCUIRemote.shared.press(.down)
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(app.staticTexts["Programme information unavailable."].waitForExistence(timeout: 6)
             || app.staticTexts["Now Show"].waitForExistence(timeout: 2))
         XCUIRemote.shared.press(.menu)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(channel.waitForExistence(timeout: 10))
+    }
+
+    func testThemeSelectionPersistsAndNavigationOrder() {
+        let app = launch(section: "settings")
+        let cinematic = app.buttons["settings-option-cinematic"]
+        let adaptive = app.buttons["settings-option-adaptive"]
+        XCTAssertTrue(cinematic.waitForExistence(timeout: 15))
+        let tabs = ["home", "live", "movies", "series", "guide", "search", "settings"].map { app.buttons["navigation-" + $0] }
+        XCTAssertTrue(tabs.allSatisfy { $0.exists })
+        let positions = tabs.map { $0.frame.midX }
+        XCTAssertEqual(positions, positions.sorted())
+        focus(cinematic, with: .down)
+        XCUIRemote.shared.press(.select)
+        focus(adaptive, with: .right)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(adaptive.isSelected)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(adaptive.waitForExistence(timeout: 15))
+        XCTAssertTrue(adaptive.isSelected)
+        focus(cinematic, with: .down)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(cinematic.isSelected)
     }
 
     func testVLCPlaybackOptions() {
@@ -138,15 +172,16 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     func testPremiumScreenshots() {
-        let home = showcase(section: "home")
+      for theme in ["Cinematic", "Adaptive"] {
+        let home = showcase(section: "home", theme: theme)
         XCTAssertTrue(home.staticTexts["STREAMONE TV"].waitForExistence(timeout: 15))
-        capture(home, name: "Home")
+        capture(home, name: theme + "-Home")
         home.terminate()
 
-        let live = showcase(section: "live")
+        let live = showcase(section: "live", theme: theme)
         let channel = live.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
-        capture(live, name: "LiveTV")
+        capture(live, name: theme + "-LiveTV")
         openFirstLiveChannel(live)
         let surface = live.buttons["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
@@ -154,18 +189,26 @@ final class StreamOneTVUITests: XCTestCase {
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                                object: live.buttons["hidePlaybackControlsButton"])
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
-        capture(live, name: "FullscreenPlayback")
+        let banner = live.descendants(matching: .any)["channelInformationBanner"].firstMatch
+        if banner.exists {
+            let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: banner)
+            XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed)
+        }
+        capture(live, name: theme + "-FullscreenPlayback")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(live.buttons["playbackOptionsButton"].waitForExistence(timeout: 8))
+        capture(live, name: theme + "-PlaybackControls")
         live.terminate()
 
         for (section, title, itemID, detailName) in [
             ("movies", "Movies", "movies-item-movie-1", "MovieDetails"),
             ("series", "Series", "series-item-series-1", "SeriesDetails")
         ] {
-            let app = showcase(section: section)
+            let app = showcase(section: section, theme: theme)
             let recentID = section == "movies" ? "movies-recent-movie-1" : "series-recent-series-1"
             let item = app.buttons[recentID]
             XCTAssertTrue(item.waitForExistence(timeout: 15))
-            capture(app, name: title)
+            capture(app, name: theme + "-" + title)
             let category = app.buttons[section == "movies" ? "movies-category-test-films" : "series-category-test-shows"]
             focus(category, with: .down)
             XCUIRemote.shared.press(.select)
@@ -174,23 +217,39 @@ final class StreamOneTVUITests: XCTestCase {
             focus(gridItem, with: .right)
             XCUIRemote.shared.press(.select)
             XCTAssertTrue(app.staticTexts["mediaDetailTitle"].waitForExistence(timeout: 10))
-            capture(app, name: detailName)
+            capture(app, name: theme + "-" + detailName)
             app.terminate()
         }
-        for (section, title, marker) in [
-            ("guide", "TVGuide", "guideSelectedChannel"),
-            ("search", "Search", "globalSearchField"),
-            ("settings", "Settings", "Settings")
-        ] {
-            let app = showcase(section: section)
-            XCTAssertTrue(app.descendants(matching: .any)[marker].firstMatch.waitForExistence(timeout: 15))
-            capture(app, name: title)
-            app.terminate()
-        }
+        let guide = showcase(section: "guide", theme: theme)
+        XCTAssertTrue(guide.descendants(matching: .any)["guideSelectedChannel"].firstMatch.waitForExistence(timeout: 15))
+        capture(guide, name: theme + "-TVGuide")
+        guide.terminate()
+
+        let search = showcase(section: "search", theme: theme)
+        let field = nativeSearchField(search)
+        XCTAssertTrue(field.waitForExistence(timeout: 15), search.debugDescription)
+        focus(field, with: .up)
+        XCUIRemote.shared.press(.select)
+        capture(search, name: theme + "-SearchKeyboard", wholeScreen: true)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(search.buttons["searchResult-movie:movie-1"].waitForExistence(timeout: 20), search.debugDescription)
+        capture(search, name: theme + "-SearchResults")
+        search.terminate()
+
+        let settings = showcase(section: "settings", theme: theme)
+        let option = settings.buttons["settings-option-" + theme.lowercased()]
+        XCTAssertTrue(option.waitForExistence(timeout: 15))
+        capture(settings, name: theme + "-Settings")
+        if theme == "Adaptive" { focus(settings.buttons["settings-option-cinematic"], with: .down); XCUIRemote.shared.press(.right) }
+        else { focus(option, with: .down) }
+        capture(settings, name: theme + "-ThemeSelection")
+        settings.terminate()
+      }
     }
 
-    private func showcase(section: String) -> XCUIApplication {
+    private func showcase(section: String, theme: String) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments += ["-StreamOneTV.appearance", theme.lowercased()]
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_SHOWCASE"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = section
@@ -199,9 +258,14 @@ final class StreamOneTVUITests: XCTestCase {
         return app
     }
 
-    private func capture(_ app: XCUIApplication, name: String) {
+    private func nativeSearchField(_ app: XCUIApplication) -> XCUIElement {
+        if app.searchFields.firstMatch.exists { return app.searchFields.firstMatch }
+        return app.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS[c] %@", "Search")).firstMatch
+    }
+
+    private func capture(_ app: XCUIApplication, name: String, wholeScreen: Bool = false) {
         Thread.sleep(forTimeInterval: 1)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: wholeScreen ? XCUIScreen.main.screenshot() : app.screenshot())
         attachment.name = "StreamOneTV-" + name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -213,8 +277,9 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(options.waitForExistence(timeout: 10))
     }
 
-    private func launch(section: String) -> XCUIApplication {
+    private func launch(section: String, extendedBanner: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
+        if extendedBanner { app.launchEnvironment["STREAMONE_UI_TESTING_BANNER"] = "1" }
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = section
         app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString

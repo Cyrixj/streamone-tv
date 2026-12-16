@@ -6,6 +6,7 @@ on:
       - main
       - feature/playlist-manager
       - feature/premium-ui
+      - feature/premium-refinement
   workflow_dispatch:
 
 permissions:

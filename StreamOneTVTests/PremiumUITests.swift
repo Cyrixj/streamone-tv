@@ -21,6 +21,41 @@ private struct SessionFixture: XtreamServicing {
 }
 
 final class PremiumUITests: XCTestCase {
+    func testGlassAppearanceDefaultsAndPersistence() throws {
+        let suite = "StreamOneTV.test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(StreamAppearance.resolve(defaults.string(forKey: StreamAppearance.storageKey)), .cinematic)
+        defaults.set(StreamAppearance.adaptive.rawValue, forKey: StreamAppearance.storageKey)
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertEqual(StreamAppearance.resolve(reopened.string(forKey: StreamAppearance.storageKey)), .adaptive)
+        XCTAssertEqual(StreamAppearance.resolve("unknown"), .cinematic)
+        XCTAssertNotEqual(StreamPalette.make(.cinematic), StreamPalette.make(.adaptive))
+        XCTAssertNotEqual(StreamPalette.make(.adaptive), StreamPalette.make(.adaptive, tint: StreamRGB(1, 0, 0)))
+    }
+
+    func testNavigationOrderAndPlaybackPresentation() {
+        XCTAssertEqual(HomeSection.allCases.map(\.title), ["Home", "Live TV", "Movies", "Series", "Guide", "Search", "Settings"])
+        XCTAssertTrue(PlaybackInteraction.fullscreen.allowsChannelSwitch)
+        XCTAssertTrue(PlaybackInteraction.banner.allowsChannelSwitch)
+        for mode in [PlaybackInteraction.controls, .channels, .programme, .audio, .subtitles, .diagnostics] {
+            XCTAssertFalse(mode.allowsChannelSwitch)
+        }
+        for state in [PlaybackState.idle, .preparing, .buffering, .playing, .paused] {
+            XCTAssertFalse(PlaybackPresentation.showsMessage(for: state))
+        }
+        XCTAssertTrue(PlaybackPresentation.showsMessage(for: .failed("Fixture failure")))
+        XCTAssertTrue(PlaybackPresentation.showsMessage(for: .finished))
+    }
+
+    func testLiveAddedDateAcceptsNumbersAndIgnoresMalformedValues() throws {
+        let decoder = JSONDecoder()
+        let channel = try decoder.decode(LiveChannel.self, from: Data(#"{"stream_id":1,"name":"Fixture","added":1700000000}"#.utf8))
+        XCTAssertEqual(channel.addedAt, Date(timeIntervalSince1970: 1_700_000_000))
+        let malformed = try decoder.decode(LiveChannel.self, from: Data(#"{"stream_id":2,"added":"invalid"}"#.utf8))
+        XCTAssertNil(malformed.addedAt)
+    }
+
     @MainActor
     func testSavedLoginRestoresWithoutInteraction() async {
         let store = MemoryCredentials("https://provider.example")
