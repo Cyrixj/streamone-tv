@@ -1,15 +1,34 @@
 # StreamOne TV Development Status
 
+## Stable release v0.3.0-glass-stable
+
+The user tested the device IPA built from commit `822090378f88edfec9a7cc7fb92f71056a4b5ab2` on an Apple TV 4K (3rd generation). The release tag points to that exact commit.
+
+Physical testing confirmed:
+
+- Cinematic Glass and Adaptive Glass
+- Live TV layout
+- Fullscreen playback without routine buffering notifications
+- Immediate Up/Down channel switching
+- Search interface
+- Browsing and playback performance
+- FlareStore signing and installation
+
+Directional navigation inside interactive playback menus still awaits physical testing. The simulator covered live switching, overlay navigation and return to fullscreen. [Simulator build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/49897576870)
+
+The exact unsigned IPA is preserved in the original workspace at `ci-artifacts/premium-refinement-8220903/device/StreamOneTV-tvOS-unsigned.ipa`. Its SHA-256 is `cbb89fb1c1a531c813cda878921205c505d19e84be0a6db34256b512fde9436f`. [Device build and package validation](https://github.com/Cyrixj/streamone-tv/actions/runs/49897576855)
+
+`main` incorporates the tested commit, the report and screenshots from `0aadb38`, and this status update. The application, tests and build configuration match the tested commit, so the existing CI results apply to the integrated source. [Premium refinement report](PREMIUM_REFINEMENT_REPORT.md)
+
 ## Playlist Manager development
 
 - Baseline `bd9c407` is preserved by `checkpoint/playlist-manager-bd9c407`.
-- Development is on `feature/playlist-manager`. The stabilization IPA remains untouched.
+- `feature/playlist-manager` remains at `ac995ed`. Its history and the Windows companion are included in `main` through the tested release ancestry. The stabilization IPA remains available.
 - Implemented a Windows loopback browser companion, pinned TLS pairing, versioned synchronization, account-scoped rules and active-library filtering.
-- Windows build and generated-data browser tests passed. The device IPA passed structural validation at `f663224`. The simulator built and launched, and 44 unit tests passed, but the new synchronization UI test failed.
-- Follow-up Actions jobs could not start because GitHub reported a billing or spending-limit problem. No billing settings were changed. See the report for run links, measurements, artifacts and remaining tests. The development branch has not been merged.
-- See [Playlist Manager report](PLAYLIST_MANAGER_REPORT.md) for architecture and limitations.
+- The Windows build and generated-data browser tests passed. The original playlist synchronization UI test failed at `f663224`. The loopback synchronization UI test passed in the full simulator suite at `8220903`.
+- Pairing and synchronization between the Windows companion and a physical Apple TV still await testing. [Playlist Manager report](PLAYLIST_MANAGER_REPORT.md)
 
-## Baseline and recovery
+## Historical stabilization baseline and recovery
 
 - Starting branch: `main`
 - Last known clean and remotely synchronized commit: `beb0d06785a9dfa34e80747726866731953e00f5`
@@ -17,7 +36,7 @@
 - Bundle identifier remains `com.streamone.tv`; deployment target remains tvOS 16.0.
 - Existing simulator, UI-test, and unsigned physical-device IPA workflows are retained.
 
-## Current work
+## Historical implementation phases
 
 ### Phase A: live-library responsiveness
 
@@ -55,7 +74,7 @@
 - Status: simulator build, launch smoke check, unit tests, and UI tests passed on GitHub Actions. The brief explicitly allows a stable now/next EPG if the full time-grid guide is not reliable overnight; XMLTV and the full time-grid remain future work.
 - No provider credentials or copyrighted streams are used by the added tests.
 
-## Verification and limitations
+## Historical stabilization verification and limitations
 
 - Commit `68137b240ef17a3cc0f70073b434975f61422154` passed the [tvOS simulator workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49706892246) and [unsigned device IPA workflow](https://github.com/Cyrixj/streamone-tv/actions/runs/49706892329). Xcode 26.6 with tvOS SDK 26.5 built the app; the simulator booted, installed, and launched it. XCTest passed 27 unit tests and 2 UI tests, and the workflow uploaded the screenshot and simulator app.
 - The generated 30,000-channel decode benchmark averaged 0.940 seconds after the missing-key optimization, versus 24.849 seconds before it on the earlier simulator run. The 30,000-channel index/search benchmark averaged 2.985 seconds. These are hosted simulator test-process measurements, not physical Apple TV measurements; memory deltas varied between iterations.
