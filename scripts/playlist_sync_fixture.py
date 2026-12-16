@@ -37,12 +37,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        print("Playlist fixture GET", self.path.split("?", 1)[0], flush=True)
         if self.path == "/v1/hello":
             self.reply(200, {"protocol": 1, "fingerprint": fingerprint})
         else:
             self.reply(404, {})
 
     def do_POST(self):
+        print("Playlist fixture POST", self.path.split("?", 1)[0], flush=True)
         size = int(self.headers.get("Content-Length", "0"))
         if size > 1024 * 1024:
             self.reply(413, {})

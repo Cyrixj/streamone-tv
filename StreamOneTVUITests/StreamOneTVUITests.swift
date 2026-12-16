@@ -12,7 +12,8 @@ final class StreamOneTVUITests: XCTestCase {
         let news = app.buttons["category-test-news"]
         let renamed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND label CONTAINS %@", "Synced News"), object: news)
-        wait(for: [renamed], timeout: 45)
+        let result = XCTWaiter.wait(for: [renamed], timeout: 45)
+        XCTAssertEqual(result, .completed, app.debugDescription)
         XCTAssertFalse(app.buttons["category-test-sports"].exists)
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["channel-test-2"].exists)

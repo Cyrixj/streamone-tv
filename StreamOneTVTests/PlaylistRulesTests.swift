@@ -99,11 +99,22 @@ final class PlaylistRulesTests: XCTestCase {
                 var rules = PlaylistRules()
                 rules.fullLibrary = false
                 rules.categories = ["live:1": .init(visible: true), "live:2": .init(visible: false)]
-                let start = Date()
+                let clock = ProcessInfo.processInfo
+                let baseline = autoreleasepool { () -> (Double, Double) in
+                    let start = clock.systemUptime
+                    let index = LiveChannelIndex(channels: rows)
+                    let built = clock.systemUptime
+                    XCTAssertFalse(index.matchingPositions(categoryID: nil, favoriteIDs: nil, query: "Channel 42").isEmpty)
+                    return (built - start, clock.systemUptime - built)
+                }
+                let start = clock.systemUptime
                 let filtered = PlaylistFiltering.apply(rows, rules: rules, kind: .live)
                 let index = LiveChannelIndex(channels: filtered)
+                let built = clock.systemUptime
+                XCTAssertFalse(index.matchingPositions(categoryID: nil, favoriteIDs: nil, query: "Channel 42").isEmpty)
                 XCTAssertEqual(index.count, active)
-                print("Playlist benchmark total=\(total) active=\(active) filter+index=\(Date().timeIntervalSince(start))s")
+                print(String(format: "Playlist benchmark total=%d active=%d fullIndex=%.3fs fullSearch=%.3fs filter+index=%.3fs activeSearch=%.3fs",
+                             total, active, baseline.0, baseline.1, built - start, clock.systemUptime - built))
             }
         }
     }

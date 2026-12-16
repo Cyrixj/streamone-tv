@@ -64,6 +64,15 @@ struct HomeView: View {
                 let address = "https://127.0.0.1:18766"
                 await manager.probe(address)
                 await manager.requestPairing(address)
+                // Report only fixed, sanitized status messages from the fixture.
+                var previous = ""
+                for _ in 0..<100 {
+                    if manager.status != previous {
+                        previous = manager.status
+                        print("Playlist fixture status: \(previous)")
+                    }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
         }
         #endif

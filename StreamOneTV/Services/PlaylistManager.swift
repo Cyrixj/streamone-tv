@@ -162,8 +162,10 @@ final class PlaylistManager: ObservableObject {
         guard value else { return }
         loop = Task { [weak self] in
             while let self, !Task.isCancelled, self.active {
-                if self.pending != nil { await self.pollPairing() }
+                let wasPairing = self.pending != nil
+                if wasPairing { await self.pollPairing() }
                 else if self.pairing != nil { await self.synchronize() }
+                if wasPairing && self.pairing != nil { continue }
                 do { try await Task.sleep(nanoseconds: self.pending != nil ? 3_000_000_000 : 20_000_000_000) }
                 catch { return }
             }

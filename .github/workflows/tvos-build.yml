@@ -296,6 +296,17 @@ jobs:
           path: ${{ steps.smoke.outputs.screenshot_path }}
           if-no-files-found: ignore
 
+      - name: Upload failed test diagnostics
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamOneTV-failed-test-diagnostics
+          path: |
+            ${{ runner.temp }}/StreamOneTVUITests.xcresult
+            ${{ runner.temp }}/xcodebuild-ui-tests.log
+          retention-days: 3
+          if-no-files-found: ignore
+
       - name: Upload StreamOneTV.app artifact
         if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
