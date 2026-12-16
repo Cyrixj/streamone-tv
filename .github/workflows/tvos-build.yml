@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Build StreamOneTV for tvOS Simulator
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -231,9 +231,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v ffmpeg >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 brew install --force-bottle ffmpeg
-          fi
+          # The Intel runner has no current Homebrew FFmpeg bottle. Use pinned
+          # static test tools so the job never compiles FFmpeg from source.
+          tools="$RUNNER_TEMP/streamone-ffmpeg"
+          mkdir -p "$tools"
+          base="https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1"
+          curl -fsSL --retry 3 "$base/ffmpeg-darwin-x64.gz" -o "$tools/ffmpeg.gz"
+          curl -fsSL --retry 3 "$base/ffprobe-darwin-x64.gz" -o "$tools/ffprobe.gz"
+          printf '%s  %s\n' '929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106' "$tools/ffmpeg.gz" \
+            'd4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186' "$tools/ffprobe.gz" | shasum -a 256 -c -
+          gzip -dc "$tools/ffmpeg.gz" > "$tools/ffmpeg"
+          gzip -dc "$tools/ffprobe.gz" > "$tools/ffprobe"
+          chmod +x "$tools/ffmpeg" "$tools/ffprobe"
+          export PATH="$tools:$PATH"
           python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/streamone-playback-fixtures"
 
       - name: Run playback, navigation, and performance tests
