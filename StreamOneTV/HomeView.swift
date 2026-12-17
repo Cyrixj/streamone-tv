@@ -3,6 +3,7 @@ import SwiftUI
 enum HomeSection: String, CaseIterable, Identifiable {
     case home, live, movies, series, guide, search, settings
     var id: String { rawValue }
+    static let streamNitNavigationOrder: [Self] = [.search, .home, .live, .movies, .series, .guide, .settings]
     var title: String {
         switch self {
         case .home: return "Home"
@@ -140,11 +141,10 @@ struct HomeView: View {
     }
 
     private var streamNitNavigation: some View {
-        let order: [HomeSection] = [.search, .home, .live, .movies, .series, .guide, .settings]
-        return ZStack(alignment: .leading) {
+        ZStack(alignment: .leading) {
             StreamNitLogo().padding(.leading, selectedSection == .home ? 90 : 60)
             HStack(spacing: 4) {
-                ForEach(order) { section in
+                ForEach(HomeSection.streamNitNavigationOrder) { section in
                     Button { openSection(section) } label: {
                         Group {
                             switch section {
@@ -294,12 +294,19 @@ private struct UITestXtreamService: XtreamServicing {
     }
 
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
-        [
+        var channels = [
             LiveChannel(id: "test-1", name: "Test Channel One", logoURL: artwork(1), categoryID: "test-news", streamURL: fixtureURL,
                         addedAt: Date(timeIntervalSince1970: 1_700_000_000)),
             LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL,
                         addedAt: Date(timeIntervalSince1970: 1_700_000_100))
         ]
+        if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LARGE_LIBRARY"] == "1" {
+            channels += (2..<57_000).map { index in
+                LiveChannel(id: "generated-\(index)", name: "Test Live \(index)",
+                    categoryID: index.isMultiple(of: 2) ? "test-news" : "test-sports")
+            }
+        }
+        return channels
     }
 
     private var fixtureURL: URL {

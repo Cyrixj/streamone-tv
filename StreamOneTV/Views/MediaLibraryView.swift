@@ -26,7 +26,8 @@ struct MediaLibraryView: View {
             VStack(spacing: 18) {
                 header
                 HStack(alignment: .top, spacing: 24) {
-                    categoryNavigation.frame(width: 260).focusSection()
+                    categoryNavigation.streamNitPanel(palette.isStreamNit).frame(width: palette.isStreamNit ? 330 : 260)
+                        .focusSection()
                     mediaContent.focusSection()
                 }
             }
@@ -326,7 +327,8 @@ private struct MediaDetailView: View {
                         .frame(width: 220, height: 320).background(palette.raised)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(item.title).font(.largeTitle.weight(.bold)).accessibilityIdentifier("mediaDetailTitle")
+                        Text(item.title).font(palette.isStreamNit ? StreamNitStyle.font(50, bold: true) : .largeTitle.weight(.bold))
+                            .accessibilityIdentifier("mediaDetailTitle")
                         if !metadata.isEmpty { Text(metadata).font(.callout.weight(.medium)).foregroundStyle(palette.accent) }
                         Text(viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "No description available.")
                             .font(.callout).foregroundStyle(StreamDesign.muted).lineLimit(5)
@@ -349,13 +351,14 @@ private struct MediaDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .streamNitPanel(palette.isStreamNit)
                 if viewModel.isLoadingDetails { ProgressView("Loading details…") }
                 else if let error = viewModel.detailsError {
                     Text(error).foregroundStyle(StreamDesign.muted)
                     Button("Retry Details") { viewModel.select(item) }.buttonStyle(StreamFocusStyle())
                 }
                 if viewModel.kind == .series, let details = viewModel.seriesDetails {
-                    Text("Seasons").font(.headline)
+                    Text("Seasons").font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .headline)
                     ScrollView(.horizontal) {
                         LazyHStack {
                             ForEach(details.seasons) { season in
@@ -367,7 +370,7 @@ private struct MediaDetailView: View {
                         }.padding(6)
                     }
                     if let season = viewModel.selectedSeason {
-                        Text("Episodes").font(.headline)
+                        Text("Episodes").font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .headline)
                         LazyVStack(alignment: .leading, spacing: 10) {
                             ForEach(season.episodes) { episode in
                                 Button { playEpisode(episode) } label: {

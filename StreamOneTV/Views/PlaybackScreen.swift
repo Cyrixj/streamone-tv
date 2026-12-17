@@ -78,6 +78,7 @@ struct PlaybackScreen: View {
          queueItemAtIndex: @escaping (Int) -> PlaybackQueueItem? = { _ in nil },
          onQueueItemChanged: @escaping (PlaybackQueueItem) -> Void = { _ in },
          artwork: URL? = nil, channelGroupTitle: String? = nil, currentProgramme: @escaping () -> String? = { nil },
+         existingCoordinator: PlaybackCoordinator? = nil,
          close: @escaping () -> Void) {
         self.title = title
         self.close = close
@@ -90,7 +91,7 @@ struct PlaybackScreen: View {
         _currentTitle = State(initialValue: title)
         _currentQueueIndex = State(initialValue: initialQueueIndex)
         _currentArtwork = State(initialValue: artwork)
-        _engine = StateObject(wrappedValue: PlaybackCoordinator(
+        _engine = StateObject(wrappedValue: existingCoordinator ?? PlaybackCoordinator(
             source: source, progressStore: progressStore, progressID: progressID,
             parentID: progressParentID, title: title, kind: progressKind, resumeEnabled: resumeEnabled))
         isLive = progressKind == "live" && queueItemLabel == "Channel"
@@ -551,23 +552,77 @@ private struct StreamPlayerSurface: UIViewRepresentable {
     static func dismantleUIView(_ view: StreamPlayerLayerView, coordinator: ()) { view.playerLayer.player = nil }
 }
 
+struct StreamNitPreviewVideo: View {
+    @ObservedObject var coordinator: PlaybackCoordinator
+    @Binding var state: PlaybackState
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let vlc = coordinator.vlc {
+                StreamNitVLCPreview(engine: vlc)
+            } else if let av = coordinator.av {
+                StreamPlayerSurface(engine: av)
+            }
+            switch coordinator.state {
+            case .idle, .preparing:
+                ProgressView()
+            case .failed:
+                Text("Preview unavailable").font(StreamNitStyle.font(25))
+            default: EmptyView()
+            }
+        }
+        .onAppear { state = coordinator.state }
+        .onChange(of: coordinator.state) { state = $0 }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct StreamNitVLCPreview: UIViewRepresentable {
+    let engine: VLCPlaybackEngine
+
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
+        container.clipsToBounds = true
+        container.backgroundColor = .black
+        return container
+    }
+
+    func updateUIView(_ container: UIView, context: Context) {
+        let video = engine.videoView
+        if video.superview !== container {
+            video.frame = container.bounds
+            video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.addSubview(video)
+        }
+    }
+}
+
 private struct PlaybackDiagnosticsView: View {
     @ObservedObject var engine: PlaybackCoordinator
     let palette: StreamPalette
     let close: () -> Void
     @FocusState private var doneFocused: Bool
+    @FocusState private var focusedMode: PlaybackEngineMode?
 
     var body: some View {
         let info = engine.diagnostics
         let video = info.video
-        VStack(alignment: .leading, spacing: 28) {
+        ScrollViewReader { scroll in
+          VStack(alignment: .leading, spacing: 28) {
             HStack {
-                Text("Playback Diagnostics").font(.title2.weight(.bold))
+                Text("Playback Diagnostics").font(palette.isStreamNit ? StreamNitStyle.font(42, bold: true) : .title2.weight(.bold))
                 Spacer()
+                if !info.failures.isEmpty {
+                    Button("Attempt History") { scroll.scrollTo("diagnosticsHistory", anchor: .top) }
+                        .buttonStyle(StreamFocusStyle(compact: true))
+                        .accessibilityIdentifier("jumpToPlaybackAttempts")
+                }
                 Button("Done", action: close)
                     .buttonStyle(StreamFocusStyle(compact: true))
                     .focused($doneFocused)
                     .accessibilityIdentifier("closePlaybackDiagnostics")
+                    .onMoveCommand { if $0 == .down { focusedMode = engine.mode } }
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -577,6 +632,7 @@ private struct PlaybackDiagnosticsView: View {
                                 engine.selectMode(mode)
                                 close()
                             }
+                            .focused($focusedMode, equals: mode)
                         }
                     }
                     .buttonStyle(StreamFocusStyle(compact: true))
@@ -614,22 +670,30 @@ private struct PlaybackDiagnosticsView: View {
                         nativeDetails(native, attempt: attempt, previous: info.native == nil)
                     }
                     if !info.failures.isEmpty {
-                        Text("Attempt history").font(.headline)
-                        ForEach(Array(info.failures.enumerated()), id: \.offset) { index, attempt in
-                            diagnostic("Attempt \(index + 1)", attempt)
-                                .accessibilityIdentifier("diagnosticsAttempt-\(index)")
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Attempt history").font(.headline)
+                            ForEach(Array(info.failures.enumerated()), id: \.offset) { index, attempt in
+                                diagnostic("Attempt \(index + 1)", attempt)
+                                    .accessibilityIdentifier("diagnosticsAttempt-\(index)")
+                            }
                         }
+                        .id("diagnosticsHistory")
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 28)
             }
+          }
         }
         .frame(maxWidth: 1380)
+        .padding(palette.isStreamNit ? 32 : 0)
+        .background {
+            if palette.isStreamNit { StreamNitPanel(playback: true) }
+        }
         .padding(.horizontal, 72)
         .padding(.vertical, 46)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(palette.background.ignoresSafeArea())
+        .background((palette.isStreamNit ? Color.black.opacity(0.78) : palette.background).ignoresSafeArea())
         .onAppear { doneFocused = true }
     }
 
@@ -664,7 +728,7 @@ private struct PlaybackDiagnosticsView: View {
 
     private func diagnostic(_ label: String, _ value: String?) -> some View {
         Text("\(label)  ·  \(value ?? "Unavailable")")
-            .font(.callout)
+            .font(palette.isStreamNit ? StreamNitStyle.font(24) : .callout)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)

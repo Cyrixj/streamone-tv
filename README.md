@@ -28,7 +28,7 @@ The shared `StreamOneTV` scheme includes parser, library performance, playback a
 
 ## App icon asset
 
-The tvOS target references `StreamOneTV/Assets.xcassets/AppIcon.brandassets` as its `AppIcon` source. The catalog has layered Home screen and App Store icon slots but contains no image artwork. See [APPICON_REQUIREMENTS.md](APPICON_REQUIREMENTS.md) for required layer dimensions and how to populate the slots with original or properly licensed images.
+The tvOS target uses the StreamNit layered icon and bundled handoff artwork. See [APPICON_REQUIREMENTS.md](APPICON_REQUIREMENTS.md) for the layer dimensions and [the Quicksand license](StreamOneTV/Resources/Quicksand-OFL.txt) for the bundled typeface.
 
 ## Open and build on a Mac
 

@@ -254,8 +254,7 @@ struct PremiumHomeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 30))
                         }
                     }
-                    .buttonStyle(StreamNitButtonStyle())
-                    .overlay { StreamNitShelfFocus(radius: item.kind == .live ? 34 : 30) }
+                    .buttonStyle(StreamNitButtonStyle(radius: item.kind == .live ? 34 : 30, outline: true))
                     .accessibilityLabel(item.kind == .live ? StreamNitStyle.displayName(item.title) : item.title)
                     .accessibilityIdentifier("home-item-" + item.id)
                 }
@@ -375,16 +374,5 @@ struct PremiumHomeView: View {
                 }
             }
         }
-    }
-}
-
-private struct StreamNitShelfFocus: View {
-    @Environment(\.isFocused) private var focused
-    let radius: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: radius)
-            .strokeBorder(.white.opacity(focused ? 0.70 : 0), lineWidth: 4)
-            .allowsHitTesting(false)
     }
 }

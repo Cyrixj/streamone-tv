@@ -155,14 +155,37 @@ final class StreamOneTVUITests: XCTestCase {
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["playbackFailure"].exists)
+        let history = app.buttons["jumpToPlaybackAttempts"]
+        XCTAssertTrue(history.waitForExistence(timeout: 10))
+        focus(history, with: .left)
+        XCUIRemote.shared.press(.select)
         let lastAttempt = app.descendants(matching: .any)["diagnosticsAttempt-0"].firstMatch
-        for _ in 0..<45 {
-            if lastAttempt.exists && lastAttempt.isHittable { break }
-            XCUIRemote.shared.press(.down)
-        }
-        XCTAssertTrue(lastAttempt.exists && lastAttempt.isHittable)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: lastAttempt)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, app.debugDescription)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+    }
+
+    func testStreamNitLiveNavigationWithFiftySevenThousandChannels() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-StreamOneTV.appearance", "streamnit"]
+        app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "live"
+        app.launchEnvironment["STREAMONE_UI_TESTING_LARGE_LIBRARY"] = "1"
+        app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
+        app.launch()
+
+        let all = app.buttons["category-__all__"]
+        let generated = app.buttons["channel-generated-2"]
+        XCTAssertTrue(generated.waitForExistence(timeout: 20))
+        focus(all, with: .down)
+        let sport = app.buttons["category-test-sports"]
+        focus(sport, with: .down)
+        XCUIRemote.shared.press(.select)
+        let firstSport = app.buttons["channel-test-2"]
+        XCTAssertTrue(firstSport.waitForExistence(timeout: 10))
+        focus(firstSport, with: .right)
+        XCTAssertTrue(firstSport.hasFocus)
     }
 
     func testThemeSelectionPersistsAndNavigationOrder() {
@@ -263,7 +286,7 @@ final class StreamOneTVUITests: XCTestCase {
         let home = showcase(section: "home", theme: theme)
         if newTheme {
             XCTAssertTrue(home.buttons["home-item-live:test-1"].waitForExistence(timeout: 15))
-            XCTAssertTrue(home.buttons["home-item-movies:movie-1"].waitForExistence(timeout: 15))
+            XCTAssertTrue(home.buttons["home-item-movies:movie-1"].firstMatch.waitForExistence(timeout: 15))
         } else {
             XCTAssertTrue(home.staticTexts["STREAMNIT"].waitForExistence(timeout: 15))
         }
@@ -283,7 +306,18 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertTrue(channel.hasFocus)
         }
         capture(live, name: theme + "-LiveTV")
-        openFirstLiveChannel(live)
+        if newTheme {
+            let preview = live.buttons["streamNitPreviewPlay"]
+            focus(preview, with: .right)
+            XCTAssertTrue(preview.hasFocus)
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(live.buttons["Stop Preview"].waitForExistence(timeout: 10))
+            let previewPlaying = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Playing"), object: preview)
+            XCTAssertEqual(XCTWaiter.wait(for: [previewPlaying], timeout: 20), .completed)
+            XCUIRemote.shared.press(.select)
+        } else {
+            openFirstLiveChannel(live)
+        }
         let surface = live.buttons["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed)

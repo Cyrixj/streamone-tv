@@ -25,7 +25,7 @@ struct GlobalSearchView: View {
                 if viewModel.searchText.isEmpty && !viewModel.recentSearches.isEmpty {
                     recentSearches
                 }
-                resultsArea
+                resultsArea.streamNitPanel(palette.isStreamNit)
             }
             .padding(.horizontal, 58)
             .padding(.vertical, 24)
@@ -170,7 +170,9 @@ struct GlobalSearchView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 18) {
                         ForEach(GlobalSearchKind.allCases, id: \.self) { kind in
-                            let results = viewModel.visibleResults.filter { $0.kind == kind }
+                            let results = viewModel.visibleResults.filter {
+                                $0.kind == kind && (!palette.isStreamNit || kind != .liveTV || !StreamNitStyle.isSeparator($0.title))
+                            }
                             if !results.isEmpty {
                                 Section {
                                     ForEach(results) { result in
@@ -211,7 +213,7 @@ struct GlobalSearchView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let result = viewModel.selectedResult {
                         Text(result.kind.rawValue).font(.caption.weight(.bold)).foregroundStyle(palette.accent)
-                        Text(result.title).font(.title.weight(.semibold))
+                        Text(result.title).font(palette.isStreamNit ? StreamNitStyle.font(44, bold: true) : .title.weight(.semibold))
                         Text(viewModel.selectedMovieDetails?.plot ?? viewModel.selectedSeriesDetails?.plot ?? result.synopsis ?? "Provider details are unavailable.")
                             .font(.callout).foregroundStyle(StreamDesign.muted)
                     }
@@ -339,10 +341,18 @@ private struct SearchResultCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                 Text(result.kind.rawValue.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(palette.accent)
-                Text(result.title).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(palette.isStreamNit && result.kind == .liveTV ? StreamNitStyle.displayName(result.title) : result.title)
+                    .font(palette.isStreamNit ? StreamNitStyle.font(26, bold: true) : .headline)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(isFocused || isSelected ? 0.12 : 0.055)))
+            .background {
+                if palette.isStreamNit {
+                    StreamNitHighlight(radius: 16, intensity: isFocused ? .focused : (isSelected ? .selected : .idle))
+                } else {
+                    RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(isFocused || isSelected ? 0.12 : 0.055))
+                }
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
                     .strokeBorder(Color.white.opacity(isFocused || isSelected ? 0.4 : 0.08), lineWidth: isFocused || isSelected ? 2 : 1)

@@ -25,17 +25,21 @@ final class PremiumUITests: XCTestCase {
         let suite = "StreamOneTV.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(StreamAppearance.resolve(defaults.string(forKey: StreamAppearance.storageKey)), .cinematic)
+        XCTAssertEqual(StreamAppearance.resolve(defaults.string(forKey: StreamAppearance.storageKey)), .streamNit)
         defaults.set(StreamAppearance.adaptive.rawValue, forKey: StreamAppearance.storageKey)
         let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
         XCTAssertEqual(StreamAppearance.resolve(reopened.string(forKey: StreamAppearance.storageKey)), .adaptive)
-        XCTAssertEqual(StreamAppearance.resolve("unknown"), .cinematic)
+        XCTAssertEqual(StreamAppearance.resolve("unknown"), .streamNit)
+        XCTAssertEqual(StreamAppearance.resolve("cinematic"), .cinematic)
+        XCTAssertEqual(StreamAppearance.storageKey, "StreamOneTV.appearance")
+        XCTAssertTrue(StreamPalette.make(.streamNit).isStreamNit)
         XCTAssertNotEqual(StreamPalette.make(.cinematic), StreamPalette.make(.adaptive))
         XCTAssertNotEqual(StreamPalette.make(.adaptive), StreamPalette.make(.adaptive, tint: StreamRGB(1, 0, 0)))
     }
 
     func testNavigationOrderAndPlaybackPresentation() {
         XCTAssertEqual(HomeSection.allCases.map(\.title), ["Home", "Live TV", "Movies", "Series", "Guide", "Search", "Settings"])
+        XCTAssertEqual(HomeSection.streamNitNavigationOrder, [.search, .home, .live, .movies, .series, .guide, .settings])
         XCTAssertTrue(PlaybackInteraction.fullscreen.allowsChannelSwitch)
         XCTAssertTrue(PlaybackInteraction.banner.allowsChannelSwitch)
         for mode in [PlaybackInteraction.controls, .channels, .programme, .audio, .subtitles, .diagnostics] {
@@ -49,6 +53,18 @@ final class PremiumUITests: XCTestCase {
         XCTAssertTrue(PlaybackBufferingPolicy.shouldReport(hasAdvanced: false, secondsSinceAdvance: 0))
         XCTAssertFalse(PlaybackBufferingPolicy.shouldReport(hasAdvanced: true, secondsSinceAdvance: 0.5))
         XCTAssertTrue(PlaybackBufferingPolicy.shouldReport(hasAdvanced: true, secondsSinceAdvance: 2))
+    }
+
+    func testStreamNitChannelLabelsPreserveProviderNamesAndIDs() {
+        for name in ["AL: News", "AL|News", " GB| News "] {
+            let channel = LiveChannel(id: "original", name: name, logoURL: nil, categoryID: "news", streamURL: nil)
+            XCTAssertEqual(StreamNitStyle.displayName(channel.name), "News")
+            XCTAssertEqual(channel.name, name)
+            XCTAssertEqual(channel.id, "original")
+        }
+        XCTAssertTrue(StreamNitStyle.isSeparator("  ###### GROUP ######  "))
+        XCTAssertFalse(StreamNitStyle.isSeparator("Studio ######"))
+        XCTAssertEqual(StreamNitStyle.displayName("TV Guide: Live"), "TV Guide: Live")
     }
 
     func testLiveAddedDateAcceptsNumbersAndIgnoresMalformedValues() throws {

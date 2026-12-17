@@ -405,6 +405,7 @@ struct StreamNitButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var radius: CGFloat = 30
     var selected = false
+    var outline = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -414,8 +415,24 @@ struct StreamNitButtonStyle: ButtonStyle {
                     StreamNitHighlight(radius: radius, intensity: focused ? .focused : .selected)
                 }
             }
+            .overlay {
+                if outline && focused {
+                    RoundedRectangle(cornerRadius: radius)
+                        .strokeBorder(.white.opacity(0.70), lineWidth: 4)
+                        .allowsHitTesting(false)
+                }
+            }
             .opacity(configuration.isPressed ? 0.80 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
+    }
+}
+
+extension View {
+    func streamNitPanel(_ enabled: Bool) -> some View {
+        padding(enabled ? 24 : 0)
+            .background {
+                if enabled { StreamNitPanel() }
+            }
     }
 }
 

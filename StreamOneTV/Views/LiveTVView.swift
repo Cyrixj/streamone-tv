@@ -13,7 +13,10 @@ struct LiveTVView: View {
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var playbackRequest: LivePlaybackRequest?
+    @State private var previewSession: LivePreviewSession?
+    @State private var previewState: PlaybackState = .idle
     @State private var previewTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var categoryNames: [String: String] = [:]
     @FocusState private var focusedCategory: String?
     @FocusState private var focusedChannel: String?
@@ -35,7 +38,27 @@ struct LiveTVView: View {
             await themeArtwork.update(url: viewModel.selectedChannel?.logoURL,
                                       enabled: StreamAppearance.resolve(appearance) == .adaptive)
         }
-        .onDisappear { previewTask?.cancel() }
+        .onDisappear {
+            previewTask?.cancel()
+            stopPreview()
+        }
+        .onChange(of: viewModel.selectedChannel?.id) { id in
+            if previewSession?.id != id { stopPreview() }
+        }
+        .onChange(of: focusedChannel) { id in
+            previewTask?.cancel()
+            guard let id, let channel = viewModel.visibleChannels.first(where: { $0.id == id }) else { return }
+            previewTask = Task { @MainActor in
+                do { try await Task.sleep(nanoseconds: 400_000_000) } catch { return }
+                viewModel.selectChannel(channel)
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { stopPreview() }
+        }
+        .onChange(of: appearance) { value in
+            if StreamAppearance.resolve(value) != .streamNit { stopPreview() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
             viewModel.reloadSavedLocalData()
@@ -72,7 +95,8 @@ struct LiveTVView: View {
                 onQueueItemChanged: { viewModel.selectPlayingChannel(id: $0.id) },
                 artwork: request.channel.logoURL,
                 channelGroupTitle: request.groupTitle,
-                currentProgramme: { viewModel.currentProgramme?.title }
+                currentProgramme: { viewModel.currentProgramme?.title },
+                existingCoordinator: request.previewCoordinator
             ) { playbackRequest = nil }
         }
     }
@@ -131,15 +155,21 @@ struct LiveTVView: View {
     @ViewBuilder private var preview: some View {
         if let channel = viewModel.selectedChannel, !StreamNitStyle.isSeparator(channel.name) {
             let title = StreamNitStyle.displayName(channel.name)
+            let activePreview = previewSession.flatMap { $0.id == channel.id ? $0 : nil }
             VStack(alignment: .leading, spacing: 20) {
                 Button {
                     previewTask?.cancel()
-                    beginPlayback(channel)
+                    if activePreview == nil { startPreview(channel) }
+                    else { beginPlayback(channel) }
                 } label: {
                     ZStack(alignment: .bottomTrailing) {
-                        ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData, fill: false,
-                                         placeholderTitle: title, maximumPixelSize: 720)
-                        Image(systemName: "play.fill")
+                        if let activePreview {
+                            StreamNitPreviewVideo(coordinator: activePreview.coordinator, state: $previewState)
+                        } else {
+                            ChannelLogoImage(url: channel.logoURL, localData: channel.customLogoData, fill: false,
+                                             placeholderTitle: title, maximumPixelSize: 720)
+                        }
+                        Image(systemName: activePreview == nil ? "play.fill" : "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 25, weight: .semibold)).padding(18)
                             .background(.black.opacity(0.45), in: Circle())
                             .padding(18)
@@ -148,12 +178,16 @@ struct LiveTVView: View {
                     .background(palette.raised, in: RoundedRectangle(cornerRadius: 34))
                     .clipShape(RoundedRectangle(cornerRadius: 34))
                 }
-                .buttonStyle(StreamNitButtonStyle(radius: 34))
-                .accessibilityLabel("Play \(title)")
+                .buttonStyle(StreamNitButtonStyle(radius: 34, outline: true))
+                .accessibilityLabel(activePreview == nil ? "Preview \(title)" : "Watch \(title) in fullscreen")
+                .accessibilityValue(previewState == .playing ? "Playing" : "")
                 .accessibilityIdentifier("streamNitPreviewPlay")
                 Text(title).font(StreamNitStyle.font(52, bold: true)).lineLimit(2)
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     programmePreview(at: context.date)
+                }
+                if activePreview != nil {
+                    Button("Stop Preview", action: stopPreview).buttonStyle(StreamFocusStyle(compact: true))
                 }
             }
         } else {
@@ -363,14 +397,6 @@ struct LiveTVView: View {
         }
         return styledChannel(button, selected: viewModel.selectedChannel?.id == channel.id)
         .focused($focusedChannel, equals: channel.id)
-        .onChange(of: focusedChannel) { id in
-            guard id == channel.id else { return }
-            previewTask?.cancel()
-            previewTask = Task { @MainActor in
-                do { try await Task.sleep(nanoseconds: 400_000_000) } catch { return }
-                viewModel.selectChannel(channel)
-            }
-        }
         .contextMenu {
             Button(viewModel.isFavorite(channel) ? "Remove Favourite" : "Add Favourite") {
                 viewModel.toggleFavorite(channel)
@@ -407,21 +433,50 @@ struct LiveTVView: View {
     }
 
     private func beginPlayback(_ channel: LiveChannel) {
+        guard playbackRequest == nil else { return }
         do {
             guard let source = try viewModel.playbackSource(for: channel) else {
                 playbackErrorMessage = "This provider did not include a playable stream for this channel."
                 showingPlaybackError = true
                 return
             }
+            let promoted = previewSession.flatMap { $0.id == channel.id ? $0.coordinator : nil }
+            if promoted != nil { previewSession = nil }
+            else { stopPreview() }
             viewModel.beginPlayback()
             playbackRequest = LivePlaybackRequest(channel: channel, source: source,
                 queueIndex: viewModel.playbackQueueIndex(for: channel), queueCount: viewModel.playbackQueueCount,
-                groupTitle: selectionTitle)
+                groupTitle: selectionTitle, previewCoordinator: promoted)
         } catch {
             playbackErrorMessage = "This provider did not include a playable stream for this channel."
             showingPlaybackError = true
         }
     }
+
+    private func startPreview(_ channel: LiveChannel) {
+        guard playbackRequest == nil, previewSession?.id != channel.id else { return }
+        stopPreview()
+        guard let source = try? viewModel.playbackSource(for: channel) else {
+            playbackErrorMessage = "This provider did not include a playable stream for this channel."
+            showingPlaybackError = true
+            return
+        }
+        let coordinator = PlaybackCoordinator(source: source,
+            progressStore: PlaybackProgressStore(accountScope: viewModel.accountScope),
+            progressID: "live:\(channel.id)", parentID: nil, title: channel.name, kind: "live", resumeEnabled: false)
+        previewSession = LivePreviewSession(id: channel.id, coordinator: coordinator)
+    }
+
+    private func stopPreview() {
+        previewSession?.coordinator.stop()
+        previewSession = nil
+        previewState = .idle
+    }
+}
+
+private struct LivePreviewSession {
+    let id: String
+    let coordinator: PlaybackCoordinator
 }
 
 private struct LivePlaybackRequest: Identifiable {
@@ -430,6 +485,7 @@ private struct LivePlaybackRequest: Identifiable {
     let queueIndex: Int
     let queueCount: Int
     let groupTitle: String
+    let previewCoordinator: PlaybackCoordinator?
     var id: String { channel.id }
 }
 
