@@ -10,13 +10,14 @@ enum PlaybackTrackLayout: String {
 enum PlaybackVideoReadiness: String {
     case waiting = "Waiting for video evidence"
     case ready = "Video output ready"
+    case nativeLayerReady = "Native layer ready · frame sample unverified"
     case audioOnly = "Confirmed audio-only stream"
     case missing = "Video output never became ready"
     case notDecoded = "Video track present, no decoded video observed"
     case notPresented = "Video decoded, no picture presented"
     case unconfirmed = "Track layout and video output could not be verified"
 
-    var canPlay: Bool { self == .ready || self == .audioOnly }
+    var canPlay: Bool { self == .ready || self == .nativeLayerReady || self == .audioOnly }
 }
 
 struct PlaybackVideoMonitor {
@@ -42,6 +43,7 @@ struct PlaybackVideoMonitor {
 
     var shouldProbeDecoder: Bool { advancingWithoutOutput >= 3 && layout != .audioOnly }
     var timedOut: Bool { advancingWithoutOutput >= 12 && layout != .audioOnly }
+    var nativeOutputTimedOut: Bool { advancingWithoutOutput >= 18 && layout != .audioOnly }
 
     func failure(decoded: Bool?) -> PlaybackVideoReadiness {
         if decoded == true { return .notPresented }

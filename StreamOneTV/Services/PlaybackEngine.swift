@@ -34,6 +34,14 @@ struct PlaybackSource: Sendable {
     }
 
     var formats: [PlaybackFormat] { urls.map(PlaybackFormat.init(url:)) }
+
+    // This is a URL hint. AVFoundation still resolves the resource and any redirects.
+    var nativeCandidateIndices: [Int] {
+        urls.indices.filter { index in
+            let format = PlaybackFormat(url: urls[index])
+            return format != .transportStream && format != .matroska
+        }
+    }
 }
 
 enum PlaybackState: Equatable {
@@ -91,11 +99,56 @@ enum PlaybackBufferingPolicy {
     }
 }
 
+enum AVPlaybackTimeout {
+    static func reason(started: Bool, secondsWithoutProgress: TimeInterval) -> String? {
+        let limit: TimeInterval = started ? 20 : 32
+        guard secondsWithoutProgress >= limit else { return nil }
+        return started ? "Playback stopped advancing" : "Stream startup timed out"
+    }
+}
+
+struct PlaybackErrorCode: Equatable {
+    let domain: String
+    let code: Int
+    var label: String { "\(domain) \(code)" }
+
+    init(domain: String, code: Int) {
+        self.domain = PlaybackDiagnostics.safeDomain(domain)
+        self.code = code
+    }
+
+    static func underlyingChain(_ error: NSError?) -> [Self] {
+        var current = error
+        var codes: [Self] = []
+        while let value = current, codes.count < 5 {
+            codes.append(Self(domain: value.domain, code: value.code))
+            current = value.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return codes
+    }
+}
+
+struct AVPlaybackDiagnostics: Equatable {
+    var itemStatus = "Opening"
+    var waitingReason: String?
+    var itemReadySeconds: Double?
+    var firstAdvanceSeconds: Double?
+    var layerReadySeconds: Double?
+    var videoTracks: Int?
+    var enabledVideoTracks: Int?
+    var errors: [PlaybackErrorCode] = []
+    var errorLog: [PlaybackErrorCode] = []
+    var accessStartup: Double?
+    var observedBitrate: Double?
+    var indicatedBitrate: Double?
+    var transferSeconds: Double?
+    var mediaRequests: Int?
+    var stalls: Int?
+}
+
 struct PlaybackDiagnostics: Equatable {
     var format: PlaybackFormat = .other
     var httpStatus: Int?
-    var errorDomain: String?
-    var errorCode: Int?
     var state: PlaybackState = .idle
     var buffering = false
     var attempts = 0
@@ -103,9 +156,13 @@ struct PlaybackDiagnostics: Equatable {
     var reason: String = "Waiting for playback"
     var video = PlaybackVideoDiagnostics()
     var failures: [String] = []
+    var native: AVPlaybackDiagnostics?
 
     mutating func recordFailure(engine: String, reason: String) {
-        let detail = errorDomain.flatMap { domain in errorCode.map { " (\(domain) \($0))" } } ?? ""
+        var details = native?.errors.map(\.label) ?? []
+        if let httpStatus { details.append("HTTP \(httpStatus)") }
+        if let log = native?.errorLog.last?.label, !details.contains(log) { details.append(log) }
+        let detail = details.isEmpty ? "" : " (\(details.joined(separator: " → ")))"
         failures = Array((failures + ["\(engine) · \(format.rawValue) · \(reason)\(detail)"]).suffix(12))
     }
 
@@ -144,19 +201,23 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private var progressKind: String
     private var resumeEnabled: Bool
     private let automaticallyRetry: Bool
+    private let allowRawOnly: Bool
+    private var candidateOrder: [Int] = []
+    private var candidatePosition = 0
     private var retryCount = 0
     private var attemptCount = 0
-    private var startedAt = Date()
+    private var startedAt = 0.0
+    private var waitingSince = 0.0
     private var lastPosition: Double = 0
     private var lastSavedAt = Date.distantPast
     private var hasAdvanced = false
     private var videoMonitor = PlaybackVideoMonitor()
     private weak var videoLayer: AVPlayerLayer?
     private var decoderProbe: AVPlayerItemVideoOutput?
+    private var probeDeadline: TimeInterval?
     private var trackDetailsTask: Task<Void, Never>?
     private var sampledVideoTrack: AVAssetTrack?
     private var sampledAudioTrack: AVAssetTrack?
-    private var lastAdvanceAt = Date.distantPast
     private var requestedPause = false
     private var stopped = false
     private var retryTask: Task<Void, Never>?
@@ -179,12 +240,13 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         progressTitle: String = "",
         progressKind: String = "live",
         resumeEnabled: Bool = false,
-        automaticallyRetry: Bool = true
+        automaticallyRetry: Bool = true,
+        allowRawOnly: Bool = false
     ) {
         self.init(source: PlaybackSource(url: streamURL), progressStore: progressStore,
                   progressID: progressID, progressParentID: progressParentID,
                   progressTitle: progressTitle, progressKind: progressKind, resumeEnabled: resumeEnabled,
-                  automaticallyRetry: automaticallyRetry)
+                  automaticallyRetry: automaticallyRetry, allowRawOnly: allowRawOnly)
     }
 
     init(
@@ -195,7 +257,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         progressTitle: String = "",
         progressKind: String = "live",
         resumeEnabled: Bool = false,
-        automaticallyRetry: Bool = true
+        automaticallyRetry: Bool = true,
+        allowRawOnly: Bool = false
     ) {
         self.source = source
         self.progressStore = progressStore
@@ -206,41 +269,58 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         self.progressKind = progressKind
         self.resumeEnabled = resumeEnabled
         self.automaticallyRetry = automaticallyRetry
+        self.allowRawOnly = allowRawOnly
         player.automaticallyWaitsToMinimizeStalling = true
-        observePlayer()
-        installCandidate()
+        beginCandidates()
     }
 
     func play() {
         requestedPause = false
+        waitingSince = ProcessInfo.processInfo.systemUptime
         player.play()
-        if let item = player.currentItem, !hasAdvanced { startWatchdog(for: item, seconds: 25) }
+        if let item = player.currentItem { startWatchdog(for: item) }
     }
 
     func attachVideoLayer(_ layer: AVPlayerLayer) {
+        guard !stopped else { return }
         videoLayer = layer
         if layer.player !== player { layer.player = player }
+    }
+
+    func requestVideoSample() {
+        guard let item = player.currentItem else { return }
+        refreshNativeLogs(for: item)
+        if !requestedPause, diagnostics.video.layout == .video, diagnostics.video.pixelFormat == nil {
+            beginVideoProbe(for: item)
+        }
     }
 
     func pause() {
         requestedPause = true
         watchdog?.cancel()
+        removeDecoderProbe(from: player.currentItem)
         player.pause()
         transition(.pause)
     }
 
     func retry() {
-        selectCandidate(0)
+        beginCandidates()
     }
 
     // Only one player item is installed at a time, including during fallback.
     func selectCandidate(_ index: Int) {
         guard source.urls.indices.contains(index) else { return }
+        beginCandidates(preferred: index)
+    }
+
+    private func beginCandidates(preferred: Int? = nil) {
         cancelPendingWork()
-        candidateIndex = index
+        let native = source.nativeCandidateIndices
+        let defaults = native.isEmpty && allowRawOnly ? Array(source.urls.indices) : native
+        candidateOrder = preferred.map { selected in [selected] + defaults.filter { $0 != selected } } ?? defaults
+        candidatePosition = 0
         retryCount = 0
         attemptCount = 0
-        startedAt = Date()
         requestedPause = false
         stopped = false
         observePlayer()
@@ -256,14 +336,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         progressTitle = item.title
         progressKind = item.kind
         resumeEnabled = item.resumeEnabled
-        candidateIndex = 0
-        retryCount = 0
-        attemptCount = 0
-        startedAt = Date()
-        requestedPause = false
-        stopped = false
-        observePlayer()
-        installCandidate()
+        beginCandidates()
     }
 
     func stop() {
@@ -279,6 +352,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         }
         player.pause()
         player.replaceCurrentItem(with: nil)
+        if videoLayer?.player === player { videoLayer?.player = nil }
+        videoLayer = nil
         if let accountScope = progressStore?.accountScope {
             NotificationCenter.default.post(name: .streamOnePlaybackHistoryUpdated, object: accountScope)
         }
@@ -289,14 +364,17 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         removeItemObservers()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        guard !stopped, source.urls.indices.contains(candidateIndex) else {
-            transition(.failure("No playable stream was provided."))
+        guard !stopped, candidateOrder.indices.contains(candidatePosition) else {
+            transition(.failure("No AVPlayer candidate is available."))
             return
         }
+        candidateIndex = candidateOrder[candidatePosition]
+        startedAt = ProcessInfo.processInfo.systemUptime
+        waitingSince = startedAt
         hasAdvanced = false
         videoMonitor = PlaybackVideoMonitor()
-        lastAdvanceAt = .distantPast
         lastPosition = 0
+        probeDeadline = nil
         audioGroup = nil
         subtitleGroup = nil
         audioOptions = []
@@ -306,18 +384,23 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         attemptCount += 1
         let previous = diagnostics
         diagnostics = PlaybackDiagnostics(format: source.formats[candidateIndex], attempts: attemptCount,
-                                          reason: "Connecting to stream")
+                                          reason: "Connecting to stream", native: AVPlaybackDiagnostics())
         if attemptCount > 1 {
             diagnostics.failures = previous.failures
         }
         transition(.prepare)
-        let item = AVPlayerItem(url: source.urls[candidateIndex])
+        // One asset per attempt. Let AVFoundation resolve HTTP and load only its default keys.
+        let item = AVPlayerItem(asset: AVURLAsset(url: source.urls[candidateIndex]))
         player.replaceCurrentItem(with: item)
         itemObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
             Task { @MainActor [weak self] in
                 guard let self, !self.stopped, self.player.currentItem === observed else { return }
                 switch observed.status {
-                case .readyToPlay: self.prepareTracksAndResume(observed)
+                case .readyToPlay:
+                    self.diagnostics.native?.itemStatus = "Ready to play"
+                    self.diagnostics.native?.itemReadySeconds = ProcessInfo.processInfo.systemUptime - self.startedAt
+                    self.refreshNativeLogs(for: observed)
+                    self.prepareTracksAndResume(observed)
                 case .failed: self.fail(observed, reason: "The stream could not be opened")
                 case .unknown: break
                 @unknown default: break
@@ -325,6 +408,14 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             }
         }
         let center = NotificationCenter.default
+        for name in [Notification.Name.AVPlayerItemNewAccessLogEntry, .AVPlayerItemNewErrorLogEntry] {
+            observers.append(center.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.player.currentItem === item, !self.stopped else { return }
+                    self.refreshNativeLogs(for: item)
+                }
+            })
+        }
         observers.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] note in
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
             Task { @MainActor [weak self] in
@@ -339,13 +430,13 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                     self.transition(.buffering)
                     self.diagnostics.reason = "Waiting for stream data"
                 }
-                self.startWatchdog(for: item, seconds: 15)
             }
         })
         observers.append(center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item, !self.stopped else { return }
                 self.watchdog?.cancel()
+                self.inspectVideo(item, advance: 0)
                 if self.hasAdvanced, self.videoMonitor.layout != .audioOnly,
                    !self.diagnostics.video.readiness.canPlay {
                     self.failVideo(item)
@@ -355,7 +446,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                 self.transition(.finish)
             }
         })
-        startWatchdog(for: item, seconds: 25)
+        startWatchdog(for: item)
         player.play()
     }
 
@@ -384,13 +475,16 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                     guard let self, !self.stopped, self.player.currentItem != nil else { return }
                     switch self.player.timeControlStatus {
                     case .playing:
-                        break // The playback clock alone cannot confirm video.
+                        self.diagnostics.native?.waitingReason = nil
                     case .waitingToPlayAtSpecifiedRate:
                         if !self.requestedPause {
-                            if self.shouldReportBuffering { self.transition(.buffering) }
-                            if self.hasAdvanced, let item = self.player.currentItem {
-                                self.startWatchdog(for: item, seconds: 15)
+                            switch self.player.reasonForWaitingToPlay {
+                            case .toMinimizeStalls: self.diagnostics.native?.waitingReason = "Buffering to minimize stalls"
+                            case .evaluatingBufferingRate: self.diagnostics.native?.waitingReason = "Evaluating buffering rate"
+                            case .noItemToPlay: self.diagnostics.native?.waitingReason = "No player item"
+                            default: self.diagnostics.native?.waitingReason = "Waiting for media"
                             }
+                            if self.shouldReportBuffering { self.transition(.buffering) }
                         }
                     case .paused:
                         if self.requestedPause { self.transition(.pause) }
@@ -414,12 +508,12 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         let advance = position - lastPosition
         lastPosition = position
         if advance > 0.05 {
-            lastAdvanceAt = Date()
+            let now = ProcessInfo.processInfo.systemUptime
+            waitingSince = now
+            if !hasAdvanced { diagnostics.native?.firstAdvanceSeconds = now - startedAt }
             hasAdvanced = true
-            watchdog?.cancel()
-            watchdog = nil
             inspectVideo(item, advance: advance)
-            if videoMonitor.timedOut {
+            if videoMonitor.nativeOutputTimedOut {
                 failVideo(item)
                 return
             }
@@ -434,7 +528,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             let reason = diagnostics.video.readiness.rawValue
             if diagnostics.reason != reason { diagnostics.reason = reason }
             if diagnostics.startupSeconds == nil {
-                diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
+                diagnostics.startupSeconds = now - startedAt
                 recordCurrentProgress()
             }
             if Date().timeIntervalSince(lastSavedAt) >= 15 {
@@ -447,37 +541,46 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private func inspectVideo(_ item: AVPlayerItem, advance: TimeInterval) {
         var info = diagnostics.video
         let itemTracks = item.tracks
-        let tracks = itemTracks.compactMap(\.assetTrack)
-        let videoTrack = tracks.first { $0.mediaType == .video }
-        let audioTrack = tracks.first { $0.mediaType == .audio }
+        let videoTracks = itemTracks.filter { $0.assetTrack?.mediaType == .video }
+        let enabledVideo = videoTracks.filter(\.isEnabled)
+        let videoTrack = (enabledVideo.first ?? videoTracks.first)?.assetTrack
+        let audioTracks = itemTracks.filter { $0.assetTrack?.mediaType == .audio }
+        let audioTrack = (audioTracks.first(where: \.isEnabled) ?? audioTracks.first)?.assetTrack
+        if !itemTracks.isEmpty {
+            if diagnostics.native?.videoTracks != videoTracks.count {
+                diagnostics.native?.videoTracks = videoTracks.count
+            }
+            if diagnostics.native?.enabledVideoTracks != enabledVideo.count {
+                diagnostics.native?.enabledVideoTracks = enabledVideo.count
+            }
+        }
         let size = item.presentationSize
         let hasDimensions = size.width > 0 && size.height > 0
         let layerReady = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
         info.outputAvailable = layerReady
         let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil || layerReady ? .video :
-            (audioTrack != nil && tracks.count == itemTracks.count ? .audioOnly : .unknown)
+            (audioTrack != nil && itemTracks.allSatisfy { $0.assetTrack != nil } ? .audioOnly : .unknown)
         if hasDimensions { info.resolution = "\(Int(size.width)) × \(Int(size.height))" }
-        if let frames = item.accessLog()?.events.last?.numberOfDroppedVideoFrames, frames >= 0 {
-            info.dropped = frames
+        if layerReady, diagnostics.native?.layerReadySeconds == nil {
+            diagnostics.native?.layerReadySeconds = ProcessInfo.processInfo.systemUptime - startedAt
         }
-        // A ready layer can still have no decoded images when the decoder is failing.
-        // Take one sample in the source pixel format and leave normal rendering enabled.
-        if info.pixelFormat == nil, videoLayer != nil, layout == .video || videoMonitor.shouldProbeDecoder {
-            if decoderProbe == nil {
-                let probe = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
-                probe.suppressesPlayerRendering = false
-                item.add(probe)
-                decoderProbe = probe
-            }
+        // The optional tap answers a different question than AVPlayerLayer readiness.
+        if !layerReady, info.pixelFormat == nil, videoLayer != nil,
+           probeDeadline == nil, videoMonitor.shouldProbeDecoder {
+            beginVideoProbe(for: item)
+        }
+        if let probe = decoderProbe {
             let time = item.currentTime()
-            if let probe = decoderProbe, probe.hasNewPixelBuffer(forItemTime: time),
+            if probe.hasNewPixelBuffer(forItemTime: time),
                let frame = probe.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
                 info.pixelFormat = PlaybackVideoDiagnostics.fourCC(CVPixelBufferGetPixelFormatType(frame)) ?? "Decoded frame"
                 removeDecoderProbe(from: item)
+            } else if let probeDeadline, ProcessInfo.processInfo.systemUptime >= probeDeadline {
+                removeDecoderProbe(from: item)
             }
         }
-        let presenting = layerReady && info.pixelFormat != nil
-        info.readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
+        info.readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: layerReady)
+        if info.readiness == .ready, info.pixelFormat == nil { info.readiness = .nativeLayerReady }
         info.layout = videoMonitor.layout
         if diagnostics.video != info { diagnostics.video = info }
         refreshVideoTrackDetails(item, video: videoTrack, audio: audioTrack)
@@ -504,10 +607,19 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func failVideo(_ item: AVPlayerItem) {
-        let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : (decoderProbe == nil ? nil : false)
+        let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : nil
         let failure = videoMonitor.failure(decoded: decoded)
         diagnostics.video.readiness = failure
         fail(item, reason: failure.rawValue)
+    }
+
+    private func beginVideoProbe(for item: AVPlayerItem) {
+        guard decoderProbe == nil else { return }
+        let probe = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        probe.suppressesPlayerRendering = false
+        item.add(probe)
+        decoderProbe = probe
+        probeDeadline = ProcessInfo.processInfo.systemUptime + 4
     }
 
     private func removeDecoderProbe(from item: AVPlayerItem?) {
@@ -517,36 +629,61 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
 
     private var shouldReportBuffering: Bool {
         PlaybackBufferingPolicy.shouldReport(hasAdvanced: hasAdvanced,
-            secondsSinceAdvance: Date().timeIntervalSince(lastAdvanceAt))
+            secondsSinceAdvance: ProcessInfo.processInfo.systemUptime - waitingSince)
     }
 
-    private func startWatchdog(for item: AVPlayerItem, seconds: UInt64) {
+    private func startWatchdog(for item: AVPlayerItem) {
         watchdog?.cancel()
         watchdog = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
-            guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
-            self.fail(item, reason: self.hasAdvanced ? "Playback stopped advancing" : "Stream startup timed out")
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                if let deadline = self.probeDeadline, now >= deadline { self.removeDecoderProbe(from: item) }
+                if let reason = AVPlaybackTimeout.reason(started: self.hasAdvanced,
+                                                         secondsWithoutProgress: now - self.waitingSince) {
+                    self.fail(item, reason: reason)
+                    return
+                }
+            }
         }
+    }
+
+    private func refreshNativeLogs(for item: AVPlayerItem) {
+        var data = diagnostics.native ?? AVPlaybackDiagnostics()
+        let events = item.errorLog()?.events.suffix(5) ?? []
+        data.errorLog = events.map { PlaybackErrorCode(domain: $0.errorDomain, code: $0.errorStatusCode) }
+        if let status = events.last(where: { (100...599).contains($0.errorStatusCode) })?.errorStatusCode,
+           diagnostics.httpStatus != status {
+            diagnostics.httpStatus = status
+        }
+        if let access = item.accessLog()?.events.last {
+            data.accessStartup = access.startupTime.isFinite && access.startupTime >= 0 ? access.startupTime : nil
+            data.observedBitrate = access.observedBitrate.isFinite && access.observedBitrate > 0 ? access.observedBitrate : nil
+            data.indicatedBitrate = access.indicatedBitrate.isFinite && access.indicatedBitrate > 0 ? access.indicatedBitrate : nil
+            data.transferSeconds = access.transferDuration.isFinite && access.transferDuration >= 0 ? access.transferDuration : nil
+            data.mediaRequests = access.numberOfMediaRequests >= 0 ? access.numberOfMediaRequests : nil
+            data.stalls = access.numberOfStalls >= 0 ? access.numberOfStalls : nil
+            if access.numberOfDroppedVideoFrames >= 0, diagnostics.video.dropped != access.numberOfDroppedVideoFrames {
+                diagnostics.video.dropped = access.numberOfDroppedVideoFrames
+            }
+        }
+        if diagnostics.native != data { diagnostics.native = data }
     }
 
     private func fail(_ item: AVPlayerItem, reason: String, error: NSError? = nil) {
         guard player.currentItem === item, retryTask == nil, !stopped else { return }
         watchdog?.cancel()
-        let error = error ?? item.error as NSError?
-        if let error {
-            diagnostics.errorDomain = PlaybackDiagnostics.safeDomain(error.domain)
-            diagnostics.errorCode = error.code
-        }
-        if let status = item.errorLog()?.events.last?.errorStatusCode, (100...599).contains(status) {
-            diagnostics.httpStatus = status
-        }
+        refreshNativeLogs(for: item)
+        diagnostics.native?.errors = PlaybackErrorCode.underlyingChain(error ?? item.error as NSError?)
+        if item.status == .failed { diagnostics.native?.itemStatus = "Failed" }
         diagnostics.reason = reason
         diagnostics.recordFailure(engine: "AVPlayer", reason: reason)
         removeItemObservers()
         player.pause()
         player.replaceCurrentItem(with: nil)
-        if candidateIndex + 1 < source.urls.count {
-            candidateIndex += 1
+        if candidatePosition + 1 < candidateOrder.count {
+            candidatePosition += 1
             installCandidate()
             return
         }
@@ -564,7 +701,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
             guard let self, !self.stopped else { return }
             self.retryTask = nil
-            self.candidateIndex = 0
+            self.candidatePosition = 0
             self.installCandidate()
         }
     }
@@ -587,6 +724,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
 
     private func removeItemObservers() {
         removeDecoderProbe(from: player.currentItem)
+        selectionTask?.cancel()
+        selectionTask = nil
         trackDetailsTask?.cancel()
         trackDetailsTask = nil
         sampledVideoTrack = nil
@@ -598,9 +737,10 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     func selectAudioTrack(at index: Int?) {
-        guard let audioGroup else { return }
+        guard let audioGroup, let item = player.currentItem else { return }
         let option = index.flatMap { audioOptions.indices.contains($0) ? audioOptions[$0] : nil }
-        player.currentItem?.select(option, in: audioGroup)
+        if let option { item.select(option, in: audioGroup) }
+        else { item.selectMediaOptionAutomatically(in: audioGroup) }
         preferencesStore?.save(audioTrackIdentifier: option.map(Self.trackIdentifier))
     }
 

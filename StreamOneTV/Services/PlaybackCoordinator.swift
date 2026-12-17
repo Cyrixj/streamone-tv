@@ -18,6 +18,7 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var vlc: VLCPlaybackEngine?
     private var subscriptions = Set<AnyCancellable>()
     private var priorFailures: [String] = []
+    private(set) var previousAVDiagnostics: PlaybackDiagnostics?
     private var source: PlaybackSource
     private let progressStore: PlaybackProgressStore?
     private var progressID: String?
@@ -37,7 +38,7 @@ final class PlaybackCoordinator: ObservableObject {
         self.kind = kind
         self.resumeEnabled = resumeEnabled
         mode = initialMode ?? PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
-        if mode == .vlc { startVLC() } else { startAV() }
+        startPreferredEngine()
     }
 
     var state: PlaybackState {
@@ -88,11 +89,11 @@ final class PlaybackCoordinator: ObservableObject {
         let oldMode = mode
         mode = newMode
         if persist { UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey) }
-        if oldMode != newMode { priorFailures = [] }
+        if oldMode != newMode { resetAttemptHistory() }
         if newMode == .vlc {
             if vlc == nil { startVLC() }
         } else if av == nil || vlc != nil || oldMode != newMode {
-            startAV()
+            startPreferredEngine()
         }
     }
 
@@ -101,8 +102,8 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func retry() {
-        priorFailures = []
-        if mode == .automatic, vlc != nil { startAV() }
+        resetAttemptHistory()
+        if mode == .automatic, vlc != nil { startPreferredEngine() }
         else if let vlc { vlc.selectCandidate(0) }
         else { av?.retry() }
     }
@@ -116,17 +117,33 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func load(_ item: PlaybackQueueItem) {
-        priorFailures = []
+        resetAttemptHistory()
         source = item.source
         progressID = item.progressID
         parentID = item.parentID
         title = item.title
         kind = item.kind
         resumeEnabled = item.resumeEnabled
-        if mode == .vlc { startVLC() } else { startAV() }
+        startPreferredEngine()
     }
 
     func stop() { clearEngines() }
+
+    private func resetAttemptHistory() {
+        priorFailures = []
+        previousAVDiagnostics = nil
+    }
+
+    private func startPreferredEngine() {
+        if mode == .vlc {
+            startVLC()
+        } else if mode == .automatic, !source.urls.isEmpty, source.nativeCandidateIndices.isEmpty {
+            priorFailures = ["Automatic · Source URL suggests raw MPEG-TS or Matroska/WebM. Trying VLC first."]
+            startVLC()
+        } else {
+            startAV()
+        }
+    }
 
     private func clearEngines() {
         subscriptions.removeAll()
@@ -140,7 +157,7 @@ final class PlaybackCoordinator: ObservableObject {
         clearEngines()
         let engine = AVPlayerPlaybackEngine(source: source, progressStore: progressStore,
             progressID: progressID, progressParentID: parentID, progressTitle: title,
-            progressKind: kind, resumeEnabled: resumeEnabled, automaticallyRetry: false)
+            progressKind: kind, resumeEnabled: resumeEnabled, automaticallyRetry: false, allowRawOnly: mode == .avPlayer)
         av = engine
         engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
@@ -150,6 +167,7 @@ final class PlaybackCoordinator: ObservableObject {
                 guard let self, let engine, self.av === engine, self.mode == .automatic,
                       !self.source.urls.isEmpty else { return }
                 self.priorFailures = engine.diagnostics.failures
+                self.previousAVDiagnostics = engine.diagnostics
                 self.startVLC()
             }
         }.store(in: &subscriptions)

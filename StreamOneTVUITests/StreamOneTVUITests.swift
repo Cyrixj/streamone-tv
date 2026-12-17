@@ -154,6 +154,15 @@ final class StreamOneTVUITests: XCTestCase {
         focus(diagnostics, with: .right)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["playbackFailure"].exists)
+        let lastAttempt = app.descendants(matching: .any)["diagnosticsAttempt-0"].firstMatch
+        for _ in 0..<45 {
+            if lastAttempt.exists && lastAttempt.isHittable { break }
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(lastAttempt.exists && lastAttempt.isHittable)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
     }
 
     func testThemeSelectionPersistsAndNavigationOrder() {

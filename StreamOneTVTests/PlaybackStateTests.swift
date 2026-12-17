@@ -79,6 +79,32 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertEqual(PlaybackDiagnostics.safeDomain("https://fixture.invalid/private"), "Other")
     }
 
+    func testAVDiagnosticsRetainCodesWithoutLeakingUnderlyingErrorDetails() {
+        let nested = NSError(domain: "https://fixture.invalid/private", code: 123,
+                             userInfo: [NSLocalizedDescriptionKey: "fixture-token"])
+        let wrapper = NSError(domain: AVFoundationErrorDomain, code: -11800,
+                              userInfo: [NSUnderlyingErrorKey: nested])
+        let codes = PlaybackErrorCode.underlyingChain(wrapper)
+        XCTAssertEqual(codes.map(\.label), ["AVFoundationErrorDomain -11800", "Other 123"])
+        var info = PlaybackDiagnostics(native: AVPlaybackDiagnostics(errors: codes))
+        info.recordFailure(engine: "AVPlayer", reason: "Stream failed")
+        XCTAssertFalse(info.failures.joined().contains("fixture"))
+    }
+
+    func testNativeRouteAvoidsRawContainersAndRetainsOpaqueRedirects() {
+        let source = PlaybackSource(urls: ["channel.ts", "redirect", "show.mkv", "variant.m3u8", "film.mp4"]
+            .map { URL(string: "https://fixture.invalid/\($0)")! })
+        XCTAssertEqual(source.nativeCandidateIndices, [1, 3, 4])
+    }
+
+    func testAVTimeoutHasDistinctStartupAndStallBudgets() {
+        XCTAssertNil(AVPlaybackTimeout.reason(started: false, secondsWithoutProgress: 20))
+        XCTAssertEqual(AVPlaybackTimeout.reason(started: false, secondsWithoutProgress: 32), "Stream startup timed out")
+        XCTAssertNil(AVPlaybackTimeout.reason(started: true, secondsWithoutProgress: 19.9))
+        XCTAssertEqual(AVPlaybackTimeout.reason(started: true, secondsWithoutProgress: 20), "Playback stopped advancing")
+        XCTAssertTrue(PlaybackVideoReadiness.nativeLayerReady.canPlay)
+    }
+
     func testXtreamPlaybackUsesAdvertisedFormatsAndMediaIdentifiers() throws {
         let account = try XtreamAuthenticationParser.parse(Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts","m3u8"]}}"#.utf8))
         let credentials = ProviderCredentials(serverURL: "https://provider.example/portal", username: "fixture user", password: "fixture/pass")
@@ -165,6 +191,10 @@ final class PlaybackStateTests: XCTestCase {
             if ["fixture-720p.mp4", "fixture-1080p.mp4"].contains(name) {
                 XCTAssertTrue(usedOriginal, "\(name) unexpectedly needed an alternate format")
             }
+            if ["fixture.ts", "fixture.mkv", "fixture-4k-main10.ts"].contains(name) {
+                XCTAssertFalse(usedOriginal)
+                XCTAssertEqual(engine.diagnostics.attempts, 1, "Raw container should be bypassed")
+            }
             if name.hasPrefix("fixture-4k"), usedOriginal {
                 XCTAssertEqual(engine.diagnostics.video.resolution, "3840 × 2160")
             }
@@ -243,7 +273,7 @@ final class PlaybackStateTests: XCTestCase {
     }
 
     @MainActor
-    func testDamagedVideoDoesNotCountAsAudioOnlySuccess() async {
+    func testDamagedVideoDoesNotFabricateDecodedFrameEvidence() async {
         let av = AVPlayerPlaybackEngine(source: PlaybackSource(url: fixtureURL("fixture-damaged.mp4")),
                                         automaticallyRetry: false)
         defer { av.stop() }
@@ -254,17 +284,36 @@ final class PlaybackStateTests: XCTestCase {
         window.isHidden = false
         av.attachVideoLayer(layer)
         defer { layer.player = nil; window.isHidden = true }
-        var reportedPlaying = false
-        let failed = await waitUntil(timeout: 32) {
-            if av.state == .playing { reportedPlaying = true }
-            if case .failed = av.state { return true }
-            return false
-        }
-        XCTAssertFalse(reportedPlaying)
-        XCTAssertTrue(failed, av.diagnostics.reason)
-        XCTAssertFalse(av.diagnostics.failures.isEmpty)
+        let advanced = await waitUntil(timeout: 10) { av.player.currentTime().seconds > 1 }
+        XCTAssertTrue(advanced)
+        av.requestVideoSample()
+        _ = await waitUntil(timeout: 6) { av.diagnostics.video.pixelFormat != nil }
         XCTAssertNil(av.diagnostics.video.pixelFormat)
+        XCTAssertNotEqual(av.diagnostics.video.readiness, .audioOnly)
+        XCTAssertNotEqual(av.diagnostics.video.readiness, .ready)
         print("PLAYBACK_PROBE damaged video \(av.diagnostics.reason)")
+    }
+
+    @MainActor
+    func testNativeFullHDStartsWithoutRequiringDiagnosticFrameSample() async {
+        let av = AVPlayerPlaybackEngine(streamURL: fixtureURL("fixture-1080p.mp4"), automaticallyRetry: false)
+        defer { av.stop() }
+        let started = await waitForPlayback(av, requireVideo: true, requireSample: false)
+        XCTAssertTrue(started)
+        XCTAssertEqual(av.diagnostics.video.readiness, .nativeLayerReady)
+        XCTAssertNil(av.diagnostics.video.pixelFormat)
+        XCTAssertNotNil(av.diagnostics.native?.layerReadySeconds)
+    }
+
+    @MainActor
+    func testAutomaticRoutesRawTransportStreamDirectlyToVLC() {
+        let coordinator = PlaybackCoordinator(source: PlaybackSource(url: fixtureURL("fixture.ts")), progressStore: nil,
+                                              progressID: nil, parentID: nil, title: "Raw fixture", kind: "live",
+                                              resumeEnabled: false, initialMode: .automatic)
+        defer { coordinator.stop() }
+        XCTAssertNil(coordinator.av)
+        XCTAssertNotNil(coordinator.vlc)
+        XCTAssertTrue(coordinator.diagnostics.failures.first?.contains("Trying VLC first") == true)
     }
 
     @MainActor
@@ -280,7 +329,7 @@ final class PlaybackStateTests: XCTestCase {
         let advanced = await waitUntil(timeout: 10) { av.player.currentTime().seconds > 1 }
         XCTAssertTrue(advanced)
         XCTAssertNotEqual(av.state, .playing)
-        let switched = await waitUntil(timeout: 24) { coordinator.vlc != nil }
+        let switched = await waitUntil(timeout: 32) { coordinator.vlc != nil }
         XCTAssertTrue(switched)
         XCTAssertNil(av.player.currentItem, "AVPlayer must release its item before VLC starts")
         guard let vlc = coordinator.vlc else { return }
@@ -292,6 +341,7 @@ final class PlaybackStateTests: XCTestCase {
         let rendered = await waitUntil(timeout: 18) { vlc.hasVideoOutput }
         XCTAssertTrue(rendered, vlc.diagnostics.reason)
         XCTAssertTrue(coordinator.diagnostics.failures.contains { $0.contains("AVPlayer") && $0.contains("Video output") })
+        XCTAssertNotNil(coordinator.previousAVDiagnostics?.native?.firstAdvanceSeconds)
     }
 
     private func fixtureURL(_ name: String) -> URL {
@@ -299,7 +349,8 @@ final class PlaybackStateTests: XCTestCase {
     }
 
     @MainActor
-    private func waitForPlayback(_ engine: AVPlayerPlaybackEngine, requireVideo: Bool, timeout: TimeInterval = 40) async -> Bool {
+    private func waitForPlayback(_ engine: AVPlayerPlaybackEngine, requireVideo: Bool,
+                                 timeout: TimeInterval = 40, requireSample: Bool = true) async -> Bool {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
         let layer = AVPlayerLayer()
         layer.frame = window.bounds
@@ -307,10 +358,16 @@ final class PlaybackStateTests: XCTestCase {
         window.isHidden = false
         engine.attachVideoLayer(layer)
         defer { layer.player = nil; window.isHidden = true }
+        var requestedItem: AVPlayerItem?
         return await waitUntil(timeout: timeout) {
             guard engine.state == .playing else { return false }
             if !requireVideo { return true }
-            return engine.diagnostics.video.pixelFormat != nil && layer.isReadyForDisplay
+            if !requireSample { return layer.isReadyForDisplay }
+            if let item = engine.player.currentItem, requestedItem !== item {
+                requestedItem = item
+                engine.requestVideoSample()
+            }
+            return layer.isReadyForDisplay && engine.diagnostics.video.pixelFormat != nil
         }
     }
 

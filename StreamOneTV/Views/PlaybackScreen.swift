@@ -145,6 +145,13 @@ struct PlaybackScreen: View {
 
             status
         }
+        .disabled(showingDiagnostics)
+        .accessibilityHidden(showingDiagnostics)
+        .overlay {
+            if showingDiagnostics {
+                PlaybackDiagnosticsView(engine: engine, palette: palette) { showingDiagnostics = false }
+            }
+        }
         .onAppear {
             PlaylistPlaybackGate.active = true
             installRemoteCommands()
@@ -156,14 +163,12 @@ struct PlaybackScreen: View {
             removeRemoteCommands()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             bannerTask?.cancel()
-            if !showingDiagnostics {
-                engine.stop()
-                PlaylistPlaybackGate.active = false
-                NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
-            }
+            engine.stop()
+            PlaylistPlaybackGate.active = false
+            NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
         }
         .onMoveCommand { direction in
-            guard interaction.allowsChannelSwitch, !terminalState else { return }
+            guard !showingDiagnostics, interaction.allowsChannelSwitch, !terminalState else { return }
             switch direction {
             case .up: if isLive { switchChannel(step: 1) }
             case .down: if isLive { switchChannel(step: -1) }
@@ -176,19 +181,22 @@ struct PlaybackScreen: View {
             handleRemotePlayback()
         }
         .onExitCommand {
-            if overlay != nil { dismissOverlay() }
+            if showingDiagnostics { showingDiagnostics = false }
+            else if overlay != nil { dismissOverlay() }
             else if controlsVisible { setControls(false) }
             else { finish() }
         }
-        .sheet(isPresented: $showingDiagnostics, onDismiss: {
+        .onChange(of: showingDiagnostics) { visible in
+            if visible {
+                engine.av?.requestVideoSample()
+                return
+            }
             if case .failed = engine.state {
                 setControls(false)
                 failureFocused = true
             } else {
                 setControls(true)
             }
-        }) {
-            PlaybackDiagnosticsView(engine: engine) { showingDiagnostics = false }
         }
         .onChange(of: activeTrackPicker) { value in
             if value == nil { interaction = .controls; controlFocused = true }
@@ -493,71 +501,123 @@ private struct StreamPlayerSurface: UIViewRepresentable {
 
 private struct PlaybackDiagnosticsView: View {
     @ObservedObject var engine: PlaybackCoordinator
+    let palette: StreamPalette
     let close: () -> Void
+    @FocusState private var doneFocused: Bool
 
     var body: some View {
         let info = engine.diagnostics
         let video = info.video
-        ScrollView {
-          VStack(alignment: .leading, spacing: 14) {
-            Text("Playback Diagnostics").font(.title2.weight(.bold))
-            Text("Engine  ·  \(engine.engineName)")
-            Text("Format  ·  \(info.format.rawValue)")
-            Text("State  ·  \(stateName(info.state))")
-            Text("Buffering  ·  \(info.buffering ? "Yes" : "No")")
-            Text("Attempts  ·  \(info.attempts)")
-            if let status = info.httpStatus { Text("Last HTTP status  ·  \(status)") }
-            if let seconds = info.startupSeconds {
-                Text("Time to playback  ·  \(seconds.formatted(.number.precision(.fractionLength(1)))) s")
-            }
-            Text(info.reason).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 28) {
             HStack {
-                ForEach(PlaybackEngineMode.allCases) { mode in
-                    Button(mode.rawValue + (engine.mode == mode ? " ✓" : "")) {
-                        engine.selectMode(mode)
-                        close()
-                    }
-                }
-            }
-            HStack {
-                ForEach(Array(engine.formats.enumerated()), id: \.offset) { index, format in
-                    Button("Try \(format.rawValue) \(index + 1)") {
-                        engine.selectCandidate(index)
-                        close()
-                    }
-                }
+                Text("Playback Diagnostics").font(.title2.weight(.bold))
+                Spacer()
                 Button("Done", action: close)
+                    .buttonStyle(StreamFocusStyle(compact: true))
+                    .focused($doneFocused)
+                    .accessibilityIdentifier("closePlaybackDiagnostics")
             }
-            Text("Track availability  ·  \(video.layout.rawValue)")
-            Text("Video readiness  ·  \(video.readiness.rawValue)")
-            diagnostic("Video output available", video.outputAvailable.map { $0 ? "Yes" : "No" })
-            diagnostic("Video codec", video.videoCodec)
-            diagnostic("Audio codec", video.audioCodec)
-            diagnostic("Video resolution", video.resolution)
-            diagnostic("Frame rate", video.frameRate.map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) fps" })
-            diagnostic("Profile", video.profile)
-            diagnostic("Bit depth", video.bitDepth.map { "\($0)-bit" })
-            diagnostic("HDR signal", video.hdr)
-            diagnostic("Decoded pixel format", video.pixelFormat)
-            diagnostic("Hardware or software decoder", nil)
-            diagnostic("Decoded video units", video.decoded.map { String($0) })
-            diagnostic("Displayed pictures", video.displayed.map { String($0) })
-            diagnostic("Dropped or lost frames", video.dropped.map { String($0) })
-            diagnostic("Last playback error", info.failures.last)
-            if !info.failures.isEmpty {
-                Text("Attempt history").font(.headline)
-                ForEach(Array(info.failures.enumerated()), id: \.offset) { _, attempt in
-                    Text(attempt).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        ForEach(PlaybackEngineMode.allCases) { mode in
+                            Button(mode.rawValue + (engine.mode == mode ? " ✓" : "")) {
+                                engine.selectMode(mode)
+                                close()
+                            }
+                        }
+                    }
+                    .buttonStyle(StreamFocusStyle(compact: true))
+                    ForEach(Array(engine.formats.enumerated()), id: \.offset) { index, format in
+                        Button("Try \(format.rawValue) \(index + 1)") {
+                            engine.selectCandidate(index)
+                            close()
+                        }
+                        .buttonStyle(StreamFocusStyle(compact: true))
+                    }
+                    Text("Playback").font(.headline)
+                    diagnostic("Engine", engine.engineName)
+                    diagnostic("Source URL format hint", info.format.rawValue)
+                    diagnostic("State", stateName(info.state))
+                    diagnostic("Status", info.reason)
+                    diagnostic("Attempts", String(info.attempts))
+                    diagnostic("Time to playback", seconds(info.startupSeconds))
+                    Text("Video and audio").font(.headline)
+                    diagnostic("Track availability", video.layout.rawValue)
+                    diagnostic("Video readiness", video.readiness.rawValue)
+                    diagnostic("Video output available", video.outputAvailable.map { $0 ? "Yes" : "No" })
+                    diagnostic("Video codec", video.videoCodec)
+                    diagnostic("Audio codec", video.audioCodec)
+                    diagnostic("Video resolution", video.resolution)
+                    diagnostic("Frame rate", video.frameRate.map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) fps" })
+                    diagnostic("Profile", video.profile)
+                    diagnostic("Bit depth", video.bitDepth.map { "\($0)-bit" })
+                    diagnostic("HDR signal", video.hdr)
+                    diagnostic("Sampled pixel format", video.pixelFormat)
+                    diagnostic("Decoded video units", video.decoded.map { String($0) })
+                    diagnostic("Displayed pictures", video.displayed.map { String($0) })
+                    diagnostic("Dropped or lost frames", video.dropped.map { String($0) })
+                    if let attempt = info.native != nil ? info : engine.previousAVDiagnostics,
+                       let native = attempt.native {
+                        nativeDetails(native, attempt: attempt, previous: info.native == nil)
+                    }
+                    if !info.failures.isEmpty {
+                        Text("Attempt history").font(.headline)
+                        ForEach(Array(info.failures.enumerated()), id: \.offset) { index, attempt in
+                            diagnostic("Attempt \(index + 1)", attempt)
+                                .accessibilityIdentifier("diagnosticsAttempt-\(index)")
+                        }
+                    }
                 }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 28)
             }
-          }
         }
-        .padding(44)
-        .frame(maxWidth: 760, alignment: .leading)
+        .frame(maxWidth: 1380)
+        .padding(.horizontal, 72)
+        .padding(.vertical, 46)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(palette.background.ignoresSafeArea())
+        .onAppear { doneFocused = true }
+    }
+
+    @ViewBuilder
+    private func nativeDetails(_ native: AVPlaybackDiagnostics, attempt: PlaybackDiagnostics, previous: Bool) -> some View {
+        Text(previous ? "Last AVPlayer attempt" : "AVFoundation").font(.headline)
+        diagnostic("Candidate format hint", attempt.format.rawValue)
+        diagnostic("Item status", native.itemStatus)
+        diagnostic("Waiting reason", native.waitingReason)
+        diagnostic("Time to item ready", seconds(native.itemReadySeconds))
+        diagnostic("Time to first playhead advance", seconds(native.firstAdvanceSeconds))
+        diagnostic("Time to native display layer ready", seconds(native.layerReadySeconds))
+        diagnostic("Video tracks", native.videoTracks.map { "\($0) available · \(native.enabledVideoTracks ?? 0) enabled" })
+        diagnostic("Last HTTP status", attempt.httpStatus.map { String($0) })
+        diagnostic("Item error and underlying errors", native.errors.isEmpty ? nil : native.errors.map(\.label).joined(separator: " → "))
+        diagnostic("AVFoundation error log", native.errorLog.isEmpty ? nil : native.errorLog.map(\.label).joined(separator: " · "))
+        diagnostic("Access log startup time", seconds(native.accessStartup))
+        diagnostic("Access log transfer time", seconds(native.transferSeconds))
+        diagnostic("Access log observed bitrate", bitrate(native.observedBitrate))
+        diagnostic("Access log indicated bitrate", bitrate(native.indicatedBitrate))
+        diagnostic("Access log media requests", native.mediaRequests.map { String($0) })
+        diagnostic("Access log stalls", native.stalls.map { String($0) })
+    }
+
+    private func seconds(_ value: Double?) -> String? {
+        value.map { "\($0.formatted(.number.precision(.fractionLength(1)))) s" }
+    }
+
+    private func bitrate(_ value: Double?) -> String? {
+        value.map { "\(($0 / 1_000_000).formatted(.number.precision(.fractionLength(2)))) Mb/s" }
     }
 
     private func diagnostic(_ label: String, _ value: String?) -> some View {
         Text("\(label)  ·  \(value ?? "Unavailable")")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+            .focusable()
+    }
     }
 
     private func stateName(_ state: PlaybackState) -> String {
