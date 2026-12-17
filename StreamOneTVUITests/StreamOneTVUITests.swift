@@ -152,6 +152,7 @@ final class StreamOneTVUITests: XCTestCase {
         openFirstLiveChannel(app)
         let diagnostics = app.buttons["playbackFailureDiagnosticsButton"]
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 30))
+        capture(app, name: "StreamNit-PlaybackError")
         focus(diagnostics, with: .right)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
@@ -329,6 +330,7 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertTrue(live.buttons["Stop Preview"].waitForExistence(timeout: 10))
             let previewPlaying = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Playing"), object: preview)
             XCTAssertEqual(XCTWaiter.wait(for: [previewPlaying], timeout: 20), .completed)
+            capture(live, name: theme + "-LiveTVPlayingPreview")
             XCUIRemote.shared.press(.select)
         } else {
             openFirstLiveChannel(live)
@@ -362,9 +364,30 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed, live.debugDescription)
         }
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(live.buttons["playbackOptionsButton"].waitForExistence(timeout: 8))
+        let options = live.buttons["playbackOptionsButton"]
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
         capture(live, name: theme + "-PlaybackControls")
+        if newTheme {
+            focus(options, with: .right)
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(live.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
+            capture(live, name: theme + "-PlaybackDiagnostics")
+        }
         live.terminate()
+
+        if newTheme {
+            let favorites = showcase(section: "live", theme: theme)
+            let all = favorites.buttons["category-__all__"]
+            let category = favorites.buttons["category-__favorites__"]
+            XCTAssertTrue(category.waitForExistence(timeout: 10))
+            focus(all, with: .down)
+            focus(category, with: .up)
+            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(category.isSelected)
+            XCTAssertTrue(favorites.buttons["channel-test-1"].waitForExistence(timeout: 10))
+            capture(favorites, name: theme + "-FavoriteChannels")
+            favorites.terminate()
+        }
 
         for (section, title, itemID, detailName) in [
             ("movies", "Movies", "movies-item-movie-1", "MovieDetails"),

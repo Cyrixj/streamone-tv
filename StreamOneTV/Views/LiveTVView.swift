@@ -135,13 +135,14 @@ struct LiveTVView: View {
                         .font(StreamNitStyle.font(21))
                 }.padding(.horizontal, 16)
                 channels
+                    .clipped()
             }
             .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 16)
             .frame(width: 684, height: 890)
             .background { StreamNitPanel() }
             .focusSection()
             .onMoveCommand { direction in
-                guard focusedChannel != nil else { return }
+                guard !grid, focusedChannel != nil else { return }
                 switch direction {
                 case .left: focusedCategory = selectionFocusID
                 case .right:

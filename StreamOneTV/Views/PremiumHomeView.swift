@@ -187,7 +187,7 @@ struct PremiumHomeView: View {
                     streamNitShelf("Favorite Series", items: model.favoriteSeries)
                     customGroups
                 }
-                .padding(.top, model.addedMovies.isEmpty ? 0 : 78)
+                .padding(.top, model.addedMovies.isEmpty ? 0 : 94)
             }
             .padding(.horizontal, 90)
             .padding(.top, 14)

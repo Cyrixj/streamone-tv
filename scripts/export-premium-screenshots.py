@@ -11,8 +11,8 @@ def export(source, destination):
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(parents=True, exist_ok=True)
     names = (
-        "Home|LiveTVCategoryFocus|LiveTV|ChannelSidebarFocus|ChannelSidebar|FullscreenPlayback|"
-        "PlaybackControls|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|"
+        "Home|LiveTVCategoryFocus|LiveTVPlayingPreview|LiveTV|FavoriteChannels|ChannelSidebarFocus|ChannelSidebar|"
+        "FullscreenPlayback|PlaybackControls|PlaybackDiagnostics|PlaybackError|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|"
         "SearchResults|Search|Settings|ThemeSelection|Login"
     )
     pattern = re.compile(r"StreamOneTV-((?:(?:StreamNit|Cinematic|Adaptive)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
