@@ -1,5 +1,11 @@
 # StreamOne TV AVPlayer investigation
 
+## Physical Apple TV results
+
+The user tested the IPA from `8f1b48b` on their Apple TV 4K (3rd generation). The previously working HD and Full HD channels, the previously problematic 1080p MPEG-TS channel, and the previously failing 4K channel all played successfully. The stable release tag `v0.4.0-playback-stable` points to that tested commit.
+
+The report did not identify the engine that rendered each channel or confirm HDR output. The original cause of the provider-specific failure remains undetermined.
+
 ## Confirmed findings
 
 - Stable `8220903` treated a playing rate or advancing clock as success. The 4K diagnostic build `95ee651` required both native layer readiness and an `AVPlayerItemVideoOutput` sample, then fell back after 12 seconds of advancing media without both. A sample describes output available from that tap at the requested time. Its absence cannot establish that the fullscreen layer has no picture. The damaged simulator fixture also showed the opposite limitation, with layer readiness alongside decoder errors. [AVPlayerLayer](https://developer.apple.com/documentation/avfoundation/avplayerlayer/isreadyfordisplay) · [AVPlayerItemVideoOutput](https://developer.apple.com/documentation/avfoundation/avplayeritemvideooutput)
@@ -15,7 +21,7 @@ Automatic routing prefers HLS, MP4 and opaque URLs, including extensionless redi
 
 Diagnostics now has an opaque fullscreen panel, a fixed Done button and focusable scrolling rows. It shows item and layer timing, formats and tracks, allowlisted error domains and numeric codes, the underlying error chain, and numeric access-log measurements. It omits stream URLs, response headers, addresses, session identifiers and unrestricted error descriptions. The last native attempt remains accessible after VLC takes over.
 
-The device report of decoded VLC video without picture presentation, including 1080p H.264 raw TS, remains unverified on the provider stream. The successful Chillio MPV/Metal result confirms that the stream can display through a different pipeline. It does not isolate the provider's container, HTTP response, decoder or output issue. VLC in Chillio and hardware playback on this new IPA remain untested. When a ready layer supplies no sample, this build keeps native playback active and labels the picture evidence accordingly.
+The earlier device report described decoded VLC video without picture presentation, including 1080p H.264 raw TS. The successful Chillio MPV/Metal comparison showed that the stream could display through another pipeline. The comparison and the successful tests on `8f1b48b` leave the original container, HTTP, decoder or output cause unresolved. VLC in Chillio remains untested. When a ready layer supplies no sample, this build keeps native playback active and labels the picture evidence accordingly.
 
 ## Build and IPA
 
@@ -27,7 +33,9 @@ Commit `8f1b48b` built for ARM64 tvOS using the tvOS 26.5 SDK. The unsigned pack
 
 SHA-256 `5627174A9E3FEC6B51F078A5A1F64D8D94B295B5A3A954490A93CCA5B91ECEE9`. The local hashes for both the stable and 4K diagnostic IPAs also match their original records.
 
-## Physical check
+The byte-for-byte release copy and its `SHA256SUMS` are in `ci-artifacts/releases/v0.4.0-playback-stable/` in the original workspace.
+
+## Physical regression checklist
 
 1. Install the unsigned device IPA with the existing FlareStore setup. Keep the stable and 4K diagnostic IPAs for comparison.
 2. In Automatic, test a previously working HD channel, a Full HD channel, the 1080p MPEG-TS channel and an affected 4K channel. Record whether a picture appears and whether audio starts first. Check immediate channel switching.

@@ -1,6 +1,27 @@
 # StreamOne TV Development Status
 
-## Stable release v0.3.0-glass-stable
+## Current project checkpoint
+
+The stable playback release is `v0.4.0-playback-stable`, which points to physically tested commit `8f1b48b77f40d356ff20b2e75751677fc9bb56e2`. The user confirmed these results on their Apple TV 4K (3rd generation).
+
+| Channel tested | Physical result |
+| --- | --- |
+| Previously working HD channel | Played successfully |
+| Previously working Full HD channel | Played successfully |
+| Previously problematic 1080p MPEG-TS channel | Played successfully |
+| Previously failing 4K channel | Played successfully |
+
+`main` includes the tested playback source and the subsequent documentation updates. The suite passed 63 unit tests and 12 UI tests on the tagged revision, and the unsigned ARM64 device IPA passed package validation. [AVPlayer investigation](AVPLAYER_INVESTIGATION_REPORT.md) · [Simulator run](https://github.com/Cyrixj/streamone-tv/actions/runs/50134154143) · [Device run](https://github.com/Cyrixj/streamone-tv/actions/runs/50134155659)
+
+The release archive in the original workspace is `ci-artifacts/releases/v0.4.0-playback-stable/StreamOneTV-tvOS-unsigned.ipa`. Its SHA-256 is `5627174a9e3fec6b51f078a5a1f64d8d94b295b5a3a954490a93cca5b91ecee9`. The adjacent `SHA256SUMS` records the checksum. The original download and earlier IPA backups are retained.
+
+## Remaining roadmap
+
+- Verify physical Siri Remote focus inside interactive playback menus and the Diagnostics panel.
+- Validate Windows Playlist Manager pairing, synchronization, and persistence with a physical Apple TV.
+- Extend physical playback coverage to long sessions, more channel variants, and HDR output. Collect sanitized Diagnostics when a new playback issue occurs. The four confirmed channel results do not identify the active engine or establish HDR output.
+
+## Previous stable release v0.3.0-glass-stable
 
 The user tested the device IPA built from commit `822090378f88edfec9a7cc7fb92f71056a4b5ab2` on an Apple TV 4K (3rd generation). The release tag points to that exact commit.
 
@@ -18,7 +39,7 @@ Directional navigation inside interactive playback menus still awaits physical t
 
 The exact unsigned IPA is preserved in the original workspace at `ci-artifacts/premium-refinement-8220903/device/StreamOneTV-tvOS-unsigned.ipa`. Its SHA-256 is `cbb89fb1c1a531c813cda878921205c505d19e84be0a6db34256b512fde9436f`. [Device build and package validation](https://github.com/Cyrixj/streamone-tv/actions/runs/49897576855)
 
-`main` incorporates the tested commit, the report and screenshots from `0aadb38`, and this status update. The application, tests and build configuration match the tested commit, so the existing CI results apply to the integrated source. [Premium refinement report](PREMIUM_REFINEMENT_REPORT.md)
+The glass release promotion added the report and screenshots from `0aadb38` while retaining the tested application source for that release. [Premium refinement report](PREMIUM_REFINEMENT_REPORT.md)
 
 ## Playlist Manager development
 
