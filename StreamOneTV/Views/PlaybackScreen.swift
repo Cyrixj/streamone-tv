@@ -618,7 +618,6 @@ private struct PlaybackDiagnosticsView: View {
             .padding(.vertical, 8)
             .focusable()
     }
-    }
 
     private func stateName(_ state: PlaybackState) -> String {
         switch state {
