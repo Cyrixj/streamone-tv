@@ -143,7 +143,7 @@ struct PlaybackScreen: View {
                 .padding(54)
             }
 
-            status
+            if !showingDiagnostics { status }
         }
         .disabled(showingDiagnostics)
         .accessibilityHidden(showingDiagnostics)
