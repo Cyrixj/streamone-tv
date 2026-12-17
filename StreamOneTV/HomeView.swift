@@ -250,10 +250,9 @@ struct HomeView: View {
         #if STREAMONE_UI_TESTING
         guard ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1", session.service == nil else { return }
         selectedSection = HomeSection(rawValue: ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_TAB"] ?? "") ?? .live
-        session.beginSession(service: UITestXtreamService(),
-                             account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
+        let fixture = UITestXtreamService()
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" {
-            let scope = UITestXtreamService().accountScope
+            let scope = fixture.accountScope
             FavoritesStore(accountScope: scope, namespace: "live").save(["test-1"])
             FavoritesStore(accountScope: scope, namespace: "movies").save(["movie-1"])
             FavoritesStore(accountScope: scope, namespace: "series").save(["series-1"])
@@ -265,8 +264,9 @@ struct HomeView: View {
             }
             history.save(mediaID: "live:test-1", title: "Test Channel One", kind: "live", position: 0, duration: 0)
             history.save(mediaID: "movies:movie-1", title: "Fixture Film", kind: "movies", position: 90, duration: 480)
-            session.liveViewModel?.refreshRecentlyWatched()
         }
+        session.beginSession(service: fixture,
+                             account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1",
            let manager = session.playlistManager {
             Task {
