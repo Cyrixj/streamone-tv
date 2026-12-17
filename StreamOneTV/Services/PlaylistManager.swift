@@ -146,6 +146,7 @@ final class PlaylistManager: ObservableObject {
     private var lastCatalogDate: Date?
     private var notificationPending = false
     private var favoritesPending = false
+    private var synchronizing = false
 
     init(service: any XtreamServicing, initialRules: PlaylistRules? = nil) {
         base = service
@@ -157,7 +158,6 @@ final class PlaylistManager: ObservableObject {
         state = loaded
         rules = loaded.rules
         pairing = PlaylistKeychain(scope: service.accountScope).load()
-        connected = pairing != nil
         if pairing != nil { status = "Paired. Waiting to synchronize." }
         lastSync = UserDefaults.standard.object(forKey: "StreamOneTV.playlist.lastSync." + service.accountScope) as? Date
     }
@@ -169,7 +169,11 @@ final class PlaylistManager: ObservableObject {
         active = value
         loop?.cancel()
         loop = nil
-        guard value else { return }
+        guard value else {
+            connected = false
+            if pairing != nil { status = "Paired. Synchronization paused." }
+            return
+        }
         loop = Task { [weak self] in
             while let self, !Task.isCancelled, self.active {
                 if self.pending != nil { await self.pollPairing() }
@@ -212,7 +216,7 @@ final class PlaylistManager: ObservableObject {
                 pairing = p
                 pending = nil
                 pendingCode = nil
-                connected = true
+                connected = false
                 sendCatalog = true
                 sendInitial = true
                 status = "Paired. Synchronizing."
@@ -297,7 +301,10 @@ final class PlaylistManager: ObservableObject {
         }.sorted()
     }
     private func synchronize() async {
+        guard !synchronizing else { return }
         guard let p = pairing, let url = try? PlaylistSyncClient.localAddress(p.address) else { return }
+        synchronizing = true
+        defer { synchronizing = false }
         let started = Date()
         do {
             let client = PlaylistSyncClient(address: url, fingerprint: p.fingerprint)
@@ -368,9 +375,15 @@ final class PlaylistManager: ObservableObject {
             connected = true
             status = "Synchronized."
         } catch {
+            guard !Task.isCancelled, pairing?.token == p.token else { return }
             connected = false
             status = safeError(error)
         }
+    }
+
+    func syncNow() async {
+        guard active, pairing != nil else { return }
+        await synchronize()
     }
     private func notifyLibraryChanged() {
         notificationPending = false
