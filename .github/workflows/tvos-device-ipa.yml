@@ -114,8 +114,8 @@ jobs:
           set -euo pipefail
 
           stage="$RUNNER_TEMP/StreamOneTV-ipa-stage"
-          ipa="$RUNNER_TEMP/StreamOneTV-tvOS-unsigned.ipa"
-          report="$RUNNER_TEMP/StreamOneTV-tvOS-device-build-report.txt"
+          ipa="$RUNNER_TEMP/StreamNit-tvOS-unsigned.ipa"
+          report="$RUNNER_TEMP/StreamNit-tvOS-device-build-report.txt"
           rm -rf "$stage"
           mkdir -p "$stage/Payload"
           ditto "$APP_PATH" "$stage/Payload/StreamOneTV.app"
@@ -138,7 +138,7 @@ jobs:
           asset_catalog = pathlib.Path(sys.argv[5])
           build_log = pathlib.Path(sys.argv[6])
           lines = [
-              "StreamOneTV unsigned tvOS device IPA validation",
+              "StreamNit unsigned tvOS device IPA validation",
               f"SDK: tvOS {sdk_version}",
               "Build destination: generic/platform=tvOS",
               "Code signing: disabled (CODE_SIGNING_ALLOWED=NO, CODE_SIGNING_REQUIRED=NO)",
@@ -155,6 +155,9 @@ jobs:
               with info_path.open("rb") as stream:
                   info = plistlib.load(stream)
               bundle_id = info.get("CFBundleIdentifier")
+              display_name = info.get("CFBundleDisplayName")
+              if display_name != "StreamNit":
+                  raise ValueError(f"Unexpected app display name: {display_name!r}")
               executable_name = info.get("CFBundleExecutable")
               if bundle_id != "com.streamone.tv":
                   raise ValueError(f"Unexpected bundle identifier: {bundle_id!r}")
@@ -291,6 +294,7 @@ jobs:
               lines.extend([
                   "Validation: PASSED",
                   f"Bundle identifier: {bundle_id}",
+                  f"Display name: {display_name}",
                   "HTTP provider URLs: ATS permits the connection; app requires an explicit unencrypted-HTTP confirmation",
                   f"Executable: {executable_name}",
                   "Architecture: arm64",
@@ -320,7 +324,7 @@ jobs:
         if: ${{ success() && steps.package.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: StreamOneTV-tvOS-unsigned-IPA
+          name: StreamNit-tvOS-unsigned-IPA
           path: ${{ steps.package.outputs.ipa_path }}
           if-no-files-found: error
 
@@ -328,6 +332,6 @@ jobs:
         if: ${{ always() && steps.package.outputs.report_path != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: StreamOneTV-tvOS-device-build-report
+          name: StreamNit-tvOS-device-build-report
           path: ${{ steps.package.outputs.report_path }}
           if-no-files-found: ignore

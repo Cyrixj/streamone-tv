@@ -47,6 +47,6 @@ jobs:
           if (-not (Test-Path ci-artifacts/playlist-manager-win-x64/StreamOneTV-PlaylistManager.exe)) { throw 'Missing executable' }
       - uses: actions/upload-artifact@v4
         with:
-          name: StreamOneTV-PlaylistManager-Windows-x64
+          name: StreamNit-PlaylistManager-Windows-x64
           path: ci-artifacts/playlist-manager-win-x64/
           if-no-files-found: error

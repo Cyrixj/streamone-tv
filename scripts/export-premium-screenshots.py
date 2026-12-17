@@ -10,8 +10,12 @@ import shutil
 def export(source, destination):
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(parents=True, exist_ok=True)
-    names = "Home|LiveTV|FullscreenPlayback|PlaybackControls|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|SearchResults|Search|Settings|ThemeSelection|Login"
-    pattern = re.compile(r"StreamOneTV-((?:(?:Cinematic|Adaptive)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
+    names = (
+        "Home|LiveTVCategoryFocus|LiveTV|ChannelSidebarFocus|ChannelSidebar|FullscreenPlayback|"
+        "PlaybackControls|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|"
+        "SearchResults|Search|Settings|ThemeSelection|Login"
+    )
+    pattern = re.compile(r"StreamOneTV-((?:(?:StreamNit|Cinematic|Adaptive)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
     root = source.resolve()
     count = 0
     for test in manifest:
@@ -22,7 +26,7 @@ def export(source, destination):
             file = (source / attachment.get("exportedFileName", "")).resolve()
             if file.parent != root or file.suffix.lower() != ".png" or not file.is_file():
                 continue
-            shutil.copyfile(file, destination / ("StreamOneTV-" + match.group(1) + ".png"))
+            shutil.copyfile(file, destination / (match.group(1) + ".png"))
             count += 1
     print(f"Exported {count} named interface screenshots.")
 

@@ -167,10 +167,13 @@ final class StreamOneTVUITests: XCTestCase {
 
     func testThemeSelectionPersistsAndNavigationOrder() {
         let app = launch(section: "settings")
+        let streamNit = app.buttons["settings-option-streamnit"]
         let cinematic = app.buttons["settings-option-cinematic"]
         let adaptive = app.buttons["settings-option-adaptive"]
-        XCTAssertTrue(cinematic.waitForExistence(timeout: 15))
-        let tabs = ["home", "live", "movies", "series", "guide", "search", "settings"].map { app.buttons["navigation-" + $0] }
+        XCTAssertTrue(streamNit.waitForExistence(timeout: 15))
+        focus(streamNit, with: .down)
+        XCUIRemote.shared.press(.select)
+        let tabs = ["search", "home", "live", "movies", "series", "guide", "settings"].map { app.buttons["navigation-" + $0] }
         XCTAssertTrue(tabs.allSatisfy { $0.exists })
         let positions = tabs.map { $0.frame.midX }
         XCTAssertEqual(positions, positions.sorted())
@@ -186,6 +189,9 @@ final class StreamOneTVUITests: XCTestCase {
         focus(cinematic, with: .down)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(cinematic.isSelected)
+        focus(streamNit, with: .left)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(streamNit.isSelected)
     }
 
     func testNativeSearchFocusAndFilters() {
@@ -252,15 +258,30 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     func testPremiumScreenshots() {
-      for theme in ["Cinematic", "Adaptive"] {
+      for theme in ["StreamNit", "Cinematic", "Adaptive"] {
+        let newTheme = theme == "StreamNit"
         let home = showcase(section: "home", theme: theme)
-        XCTAssertTrue(home.staticTexts["STREAMONE TV"].waitForExistence(timeout: 15))
+        if newTheme {
+            XCTAssertTrue(home.buttons["home-item-live:test-1"].waitForExistence(timeout: 15))
+            XCTAssertTrue(home.buttons["home-item-movies:movie-1"].waitForExistence(timeout: 15))
+        } else {
+            XCTAssertTrue(home.staticTexts["STREAMNIT"].waitForExistence(timeout: 15))
+        }
         capture(home, name: theme + "-Home")
         home.terminate()
 
         let live = showcase(section: "live", theme: theme)
         let channel = live.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
+        if newTheme {
+            let preview = live.buttons["streamNitPreviewPlay"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 15))
+            XCTAssertLessThan(live.buttons["category-__all__"].frame.maxX, channel.frame.minX)
+            XCTAssertLessThan(channel.frame.maxX, preview.frame.minX)
+            capture(live, name: theme + "-LiveTVCategoryFocus")
+            focus(channel, with: .right)
+            XCTAssertTrue(channel.hasFocus)
+        }
         capture(live, name: theme + "-LiveTV")
         openFirstLiveChannel(live)
         let surface = live.buttons["playbackSurface"]
@@ -275,6 +296,20 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed)
         }
         capture(live, name: theme + "-FullscreenPlayback")
+        if newTheme {
+            XCUIRemote.shared.press(.left)
+            let activeChannel = live.buttons["playback-channel-test-1"]
+            XCTAssertTrue(activeChannel.waitForExistence(timeout: 8))
+            XCTAssertTrue(activeChannel.isSelected)
+            capture(live, name: theme + "-ChannelSidebar")
+            XCUIRemote.shared.press(.down)
+            let nextChannel = live.buttons["playback-channel-test-2"]
+            XCTAssertTrue(nextChannel.hasFocus)
+            XCTAssertTrue(activeChannel.isSelected)
+            capture(live, name: theme + "-ChannelSidebarFocus")
+            XCUIRemote.shared.press(.menu)
+            XCTAssertFalse(activeChannel.exists)
+        }
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(live.buttons["playbackOptionsButton"].waitForExistence(timeout: 8))
         capture(live, name: theme + "-PlaybackControls")
