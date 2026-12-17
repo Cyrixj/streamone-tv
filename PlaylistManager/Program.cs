@@ -214,7 +214,7 @@ app.MapPost("/v1/unpair", (HttpContext ctx) =>
 });
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    Console.WriteLine("StreamOneTV Playlist Manager");
+    Console.WriteLine("StreamNit Playlist Manager");
     var browserUrl = "http://127.0.0.1:" + adminPort + "/#" + browserKey;
     Console.WriteLine("Open " + browserUrl);
     Console.WriteLine("Keep this window open while synchronizing. Press Ctrl+C to stop.");

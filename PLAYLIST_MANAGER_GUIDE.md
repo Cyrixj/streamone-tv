@@ -1,4 +1,4 @@
-# StreamOne TV Playlist Manager
+# StreamNit Playlist Manager
 
 ## Start the Windows companion
 
@@ -13,7 +13,7 @@ The companion accepts local-network connections on TCP 18766. If Windows Firewal
 3. In the PC browser, open **Synchronization** and note the HTTPS address and SHA-256 fingerprint.
 4. Enter the address on Apple TV and choose **Check PC fingerprint**. Compare the complete fingerprint against the PC browser.
 5. If they match, request pairing. Approve the matching short code in the PC browser within three minutes.
-6. Keep StreamOne TV open. The companion receives the category catalog and the app checks for saved changes about every 20 seconds.
+6. Keep StreamNit open. The companion receives the category catalog and the app checks for saved changes about every 20 seconds.
 
 ## Customize
 
@@ -21,7 +21,7 @@ Choose Live TV, Movies or Series in the browser. Search categories, toggle indiv
 
 Open a category and choose **Load / refresh from TV** to request its item metadata. Keep the app open until it arrives, then reopen the category. Search and edit the loaded items, use the selection controls to hide or restore them, and mark favourites with the star. Create custom groups under **Custom groups**, then assign live channels to them. **Logo** accepts a local image for a live channel and **Restore logo** returns to the provider image. **Find duplicates** suggests matching names for manual review. The provider is never modified.
 
-Use **Request all category metadata** only when needed. It can generate substantial provider traffic. Requests are processed sequentially while StreamOne TV is active. Counts and search cover cached categories until all requested metadata has arrived.
+Use **Request all category metadata** only when needed. It can generate substantial provider traffic. Requests are processed sequentially while StreamNit is active. Counts and search cover cached categories until all requested metadata has arrived.
 
 Choose **Save & Sync**. Changes are stored on the PC and applied by the next successful foreground sync. Playback continues until you exit it. Once applied, rules remain on Apple TV even if the PC is off.
 

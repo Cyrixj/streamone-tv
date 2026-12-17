@@ -1,4 +1,4 @@
-# StreamOne TV
+# StreamNit
 
 Native SwiftUI tvOS app for Apple TV 4K and later. It connects to an authorized Xtream Codes provider for Live TV, movies, series and programme information.
 
