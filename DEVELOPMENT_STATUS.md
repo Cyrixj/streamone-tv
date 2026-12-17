@@ -1,5 +1,9 @@
 # StreamOne TV Development Status
 
+## Playlist Manager refinement checkpoint
+
+Development continues on `feature/playlist-manager-refinement` from the physically tested playback release. Commit `eb5f365` adds an accurate connection indicator, configuration version and manual synchronization control. The Windows companion checks and unsigned device IPA workflow passed. The simulator's first run passed 63 unit tests and failed two remote-navigation UI tests. A retry is pending. Physical pairing, reconnection and complete refinement validation remain outstanding. [Refinement report](PLAYLIST_MANAGER_REFINEMENT_REPORT.md)
+
 ## Current project checkpoint
 
 The stable playback release is `v0.4.0-playback-stable`, which points to physically tested commit `8f1b48b77f40d356ff20b2e75751677fc9bb56e2`. The user confirmed these results on their Apple TV 4K (3rd generation).
