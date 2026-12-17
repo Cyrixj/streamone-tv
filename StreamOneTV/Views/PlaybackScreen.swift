@@ -333,7 +333,6 @@ struct PlaybackScreen: View {
             if streamNit { StreamNitPanel(playback: true) }
             else { RoundedRectangle(cornerRadius: 20).fill(palette.surface.opacity(0.96)) }
         }
-        .accessibilityIdentifier("playbackChannelSidebar")
     }
 
     private func channelListRow(_ item: PlaybackQueueItem, index: Int) -> some View {

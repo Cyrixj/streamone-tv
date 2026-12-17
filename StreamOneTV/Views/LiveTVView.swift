@@ -139,7 +139,6 @@ struct LiveTVView: View {
                 .frame(width: 528, height: 890, alignment: .topLeading)
                 .background { StreamNitPanel() }
                 .focusSection()
-                .accessibilityIdentifier("streamNitPreview")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

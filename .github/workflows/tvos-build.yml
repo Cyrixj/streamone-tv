@@ -410,6 +410,7 @@ jobs:
           export PATH="$tools:$PATH"
           python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/streamone-playback-fixtures"
       - name: Capture 4K interface screenshots
+        id: capture-4k
         shell: bash
         env:
           SIMULATOR_UDID: ${{ steps.destination.outputs.udid }}
@@ -431,12 +432,29 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/StreamOneTV4K.xcresult" -parallel-testing-enabled NO \
             -only-testing:StreamOneTVUITests/StreamOneTVUITests/testPremiumScreenshots \
             CODE_SIGNING_ALLOWED=NO "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG STREAMONE_UI_TESTING STREAMONE_PLAYBACK_FIXTURES" test
-      - name: Export and verify 4K screenshots
+      - name: Export 4K screenshots
+        if: ${{ always() && steps.capture-4k.outcome != 'skipped' }}
         shell: bash
         run: |
           set -euo pipefail
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/StreamOneTV4K.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          result="$RUNNER_TEMP/StreamOneTV4K.xcresult"
+          if [[ ! -d "$result" ]]; then
+            echo '::warning::The test runner did not generate a 4K result bundle.'
+            exit 0
+          fi
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
           python3 scripts/export-premium-screenshots.py "$RUNNER_TEMP/attachments" "$RUNNER_TEMP/screenshots-4k"
+      - name: Upload 4K screenshots
+        if: ${{ always() && steps.capture-4k.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: StreamNit-4K-screenshots
+          path: ${{ runner.temp }}/screenshots-4k/*.png
+          if-no-files-found: warn
+      - name: Verify 4K screenshot dimensions and count
+        shell: bash
+        run: |
+          set -euo pipefail
           python3 - "$RUNNER_TEMP/screenshots-4k" <<'PY'
           import pathlib, struct, sys
           files = list(pathlib.Path(sys.argv[1]).glob('*.png'))
@@ -450,9 +468,3 @@ jobs:
                   raise SystemExit(f'{file.name} is {width}x{height}, expected 3840x2160')
           print('Verified 45 screenshots at 3840x2160')
           PY
-      - name: Upload 4K screenshots
-        uses: actions/upload-artifact@v7
-        with:
-          name: StreamNit-4K-screenshots
-          path: ${{ runner.temp }}/screenshots-4k/*.png
-          if-no-files-found: error

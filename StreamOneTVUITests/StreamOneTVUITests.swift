@@ -297,11 +297,14 @@ final class StreamOneTVUITests: XCTestCase {
         let channel = live.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
         if newTheme {
+            capture(live, name: theme + "-LiveTVCategoryFocus")
             let preview = live.buttons["streamNitPreviewPlay"]
-            XCTAssertTrue(preview.waitForExistence(timeout: 15))
+            guard preview.waitForExistence(timeout: 15) else {
+                XCTFail("Live TV preview action is missing from the accessibility tree. \(live.debugDescription)")
+                return
+            }
             XCTAssertLessThan(live.buttons["category-__all__"].frame.maxX, channel.frame.minX)
             XCTAssertLessThan(channel.frame.maxX, preview.frame.minX)
-            capture(live, name: theme + "-LiveTVCategoryFocus")
             focus(channel, with: .right)
             XCTAssertTrue(channel.hasFocus)
         }
