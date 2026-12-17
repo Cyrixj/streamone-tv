@@ -60,6 +60,7 @@ struct PlaybackScreen: View {
     @State private var bannerTask: Task<Void, Never>?
     @State private var commandTargets: [(MPRemoteCommand, Any)] = []
     @State private var lastToggle = TimeInterval.zero
+    @State private var overlayDismissedAt = -Double.infinity
     @FocusState private var remoteFocused: Bool
     @FocusState private var controlFocused: Bool
     @FocusState private var menuFocused: Bool
@@ -146,10 +147,12 @@ struct PlaybackScreen: View {
                 .padding(.horizontal, palette.isStreamNit && overlay == .channels ? 50 : 54)
                 .padding(.vertical, palette.isStreamNit && overlay == .channels ? 60 : 54)
                 .ignoresSafeArea(edges: palette.isStreamNit && overlay == .channels ? .all : [])
+                .onExitCommand(perform: dismissOverlay)
             }
 
             if !showingDiagnostics { status }
         }
+        .interactiveDismissDisabled()
         .disabled(showingDiagnostics)
         .accessibilityHidden(showingDiagnostics)
         .overlay {
@@ -187,6 +190,7 @@ struct PlaybackScreen: View {
             handleRemotePlayback()
         }
         .onExitCommand {
+            guard ProcessInfo.processInfo.systemUptime - overlayDismissedAt > 0.25 else { return }
             if showingDiagnostics { showingDiagnostics = false }
             else if overlay != nil { dismissOverlay() }
             else if controlsVisible { setControls(false) }
@@ -469,6 +473,7 @@ struct PlaybackScreen: View {
     }
 
     private func dismissOverlay() {
+        overlayDismissedAt = ProcessInfo.processInfo.systemUptime
         interaction = .fullscreen
         menuChannelIndex = nil
         menuFocused = false

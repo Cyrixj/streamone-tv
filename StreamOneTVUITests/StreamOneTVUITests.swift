@@ -186,7 +186,12 @@ final class StreamOneTVUITests: XCTestCase {
         XCUIRemote.shared.press(.select)
         let firstSport = app.buttons["channel-test-2"]
         XCTAssertTrue(firstSport.waitForExistence(timeout: 10))
-        focus(firstSport, with: .right)
+        let sportsRows = [firstSport] + (3...19).filter { !$0.isMultiple(of: 2) }.map { app.buttons["channel-generated-\($0)"] }
+        XCUIRemote.shared.press(.right)
+        let focused = NSPredicate { _, _ in sportsRows.contains { $0.exists && $0.hasFocus } }
+        let entered = XCTNSPredicateExpectation(predicate: focused, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 6), .completed, app.debugDescription)
+        focus(firstSport, with: .up)
         XCTAssertTrue(firstSport.hasFocus)
     }
 
@@ -501,7 +506,13 @@ final class StreamOneTVUITests: XCTestCase {
 
     private func showPlaybackOptions(_ app: XCUIApplication) {
         let options = app.buttons["playbackOptionsButton"]
-        if !options.exists { XCUIRemote.shared.press(.select) }
+        if !options.exists {
+            let surface = app.buttons["playbackSurface"]
+            XCTAssertTrue(surface.waitForExistence(timeout: 10))
+            let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: surface)
+            XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 8), .completed, app.debugDescription)
+            XCUIRemote.shared.press(.select)
+        }
         XCTAssertTrue(options.waitForExistence(timeout: 10))
     }
 
