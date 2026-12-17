@@ -152,6 +152,7 @@ struct PremiumHomeView: View {
     @EnvironmentObject private var themeArtwork: StreamThemeArtwork
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @StateObject private var model: HomeShelfModel
+    @FocusState private var focusedShelfItem: String?
     @ObservedObject var playlist: PlaylistManager
     let open: (PlaylistKind, String?, String?) -> Void
     let openLive: () -> Void
@@ -193,18 +194,21 @@ struct PremiumHomeView: View {
             .padding(.top, 14)
             .padding(.bottom, 60)
         }
+        .defaultFocus($focusedShelfItem, "recent-start")
         .accessibilityIdentifier("streamNitHome")
     }
 
     private var recentlyWatched: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let recentChannels = model.recentChannels.filter { !StreamNitStyle.isSeparator($0.title) }
+        return VStack(alignment: .leading, spacing: 18) {
             Text("Recently Watched").font(StreamNitStyle.font(32, bold: true))
-            if model.recentChannels.filter({ !StreamNitStyle.isSeparator($0.title) }).isEmpty {
+            if recentChannels.isEmpty {
                 Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
                     .buttonStyle(StreamFocusStyle())
+                    .focused($focusedShelfItem, equals: "recent-start")
                 Spacer(minLength: 0)
             } else {
-                streamNitItems(model.recentChannels)
+                streamNitItems(recentChannels, shelf: "Recently Watched", initialID: recentChannels.first?.id)
             }
         }
         .padding(.horizontal, 32)
@@ -220,12 +224,12 @@ struct PremiumHomeView: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 17) {
                 Text(title).font(StreamNitStyle.font(32, bold: true))
-                streamNitItems(items)
+                streamNitItems(items, shelf: title)
             }
         }
     }
 
-    private func streamNitItems(_ items: [HomeShelfItem]) -> some View {
+    private func streamNitItems(_ items: [HomeShelfItem], shelf: String, initialID: String? = nil) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 35) {
                 ForEach(items.filter { $0.kind != .live || !StreamNitStyle.isSeparator($0.title) }) { item in
@@ -259,6 +263,7 @@ struct PremiumHomeView: View {
                         }
                     }
                     .buttonStyle(StreamNitButtonStyle(radius: item.kind == .live ? 34 : 30, outline: item.kind != .live))
+                    .focused($focusedShelfItem, equals: item.id == initialID ? "recent-start" : shelf + ":" + item.id)
                     .accessibilityLabel(item.kind == .live ? StreamNitStyle.displayName(item.title) : item.title)
                     .accessibilityIdentifier("home-item-" + item.id)
                 }

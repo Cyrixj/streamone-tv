@@ -303,8 +303,10 @@ final class StreamOneTVUITests: XCTestCase {
         let newTheme = theme == "StreamNit"
         let home = showcase(section: "home", theme: theme)
         if newTheme {
-            XCTAssertTrue(home.buttons["home-item-live:test-1"].waitForExistence(timeout: 15))
             XCTAssertTrue(home.buttons["home-item-movies:movie-1"].firstMatch.waitForExistence(timeout: 15))
+            let recent = home.buttons["home-item-live:test-1"]
+            focus(recent, with: .up)
+            XCTAssertTrue(recent.exists && recent.hasFocus)
         } else {
             XCTAssertTrue(home.staticTexts["STREAMNIT"].waitForExistence(timeout: 15))
         }
@@ -528,10 +530,10 @@ final class StreamOneTVUITests: XCTestCase {
 
     private func focus(_ element: XCUIElement, with direction: XCUIRemote.Button) {
         for _ in 0..<8 {
-            if element.hasFocus { return }
+            if element.exists && element.hasFocus { return }
             XCUIRemote.shared.press(direction)
         }
-        XCTAssertTrue(element.hasFocus, "Siri Remote focus did not reach \(element.identifier).")
+        XCTAssertTrue(element.exists && element.hasFocus, "Siri Remote focus did not reach \(element).")
     }
 
     private func openFirstLiveChannel(_ app: XCUIApplication) {
