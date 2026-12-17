@@ -69,13 +69,17 @@ def generate(directory):
         "-g", "48", "-sc_threshold", "0",
         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(movie),
     )
+    # Give remote-navigation captures five minutes to inspect the live
+    # session, while the separate on-demand fixture still ends after 30 s.
     run(
-        "-i", str(movie), "-map", "0:v:0", "-c", "copy", "-an", "-hls_time", "2", "-hls_list_size", "0",
+        "-stream_loop", "9", "-i", str(movie), "-map", "0:v:0", "-c", "copy", "-an",
+        "-hls_time", "2", "-hls_list_size", "0",
         "-hls_flags", "independent_segments", "-hls_segment_filename",
         str(directory / "video_%03d.ts"), str(directory / "fixture-video.m3u8"),
     )
     run(
-        "-i", str(movie), "-map", "0:a:0", "-c", "copy", "-vn", "-hls_time", "2", "-hls_list_size", "0",
+        "-stream_loop", "9", "-i", str(movie), "-map", "0:a:0", "-c", "copy", "-vn",
+        "-hls_time", "2", "-hls_list_size", "0",
         "-hls_segment_filename", str(directory / "audio_%03d.ts"), str(directory / "fixture-audio.m3u8"),
     )
     (directory / "fixture.m3u8").write_text(
