@@ -104,19 +104,7 @@ jobs:
           # simulator runtime. In that case xcodebuild lists only the generic
           # placeholder, so download and import Apple's current tvOS runtime.
           if ! grep -Eq 'platform:tvOS Simulator,.*OS:[[:space:]]*[0-9.]+' "$RUNNER_TEMP/tvos-destinations.txt"; then
-            runtime_export="$RUNNER_TEMP/tvos-simulator-runtime"
-            mkdir -p "$runtime_export"
-            xcodebuild -downloadPlatform tvOS -exportPath "$runtime_export"
-
-            runtime_bundle="$(find "$runtime_export" -maxdepth 1 -name '*.exportedBundle' -print -quit)"
-            if [[ -z "$runtime_bundle" ]]; then
-              echo '::error::Xcode did not export a tvOS Simulator runtime bundle.'
-              ls -la "$runtime_export"
-              exit 1
-            fi
-
-            xcodebuild -importPlatform "$runtime_bundle"
-            xcrun simctl list runtimes
+            bash scripts/install-tvos-simulator-runtime.sh "$RUNNER_TEMP/tvos-simulator-runtime"
             xcodebuild -showdestinations \
               -project StreamOneTV.xcodeproj \
               -scheme StreamOneTV | tee "$RUNNER_TEMP/tvos-destinations.txt"
@@ -362,11 +350,7 @@ jobs:
           xcodebuild -version
           xcodebuild -showdestinations -project StreamOneTV.xcodeproj -scheme StreamOneTV > "$RUNNER_TEMP/destinations.txt"
           if ! grep -q 'name:Apple TV 4K (3rd generation) }' "$RUNNER_TEMP/destinations.txt"; then
-            mkdir -p "$RUNNER_TEMP/runtime"
-            xcodebuild -downloadPlatform tvOS -exportPath "$RUNNER_TEMP/runtime"
-            runtime="$(find "$RUNNER_TEMP/runtime" -maxdepth 1 -name '*.exportedBundle' -print -quit)"
-            test -n "$runtime"
-            xcodebuild -importPlatform "$runtime"
+            bash scripts/install-tvos-simulator-runtime.sh "$RUNNER_TEMP/tvos-simulator-runtime"
             xcodebuild -showdestinations -project StreamOneTV.xcodeproj -scheme StreamOneTV > "$RUNNER_TEMP/destinations.txt"
           fi
           python3 - "$RUNNER_TEMP/destinations.txt" "$GITHUB_OUTPUT" <<'PY'
