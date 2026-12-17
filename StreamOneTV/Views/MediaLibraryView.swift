@@ -286,7 +286,7 @@ struct MediaLibraryView: View {
 private struct MediaDetailView: View {
     @Environment(\.streamPalette) private var palette
     @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @ObservedObject var viewModel: MediaLibraryViewModel
     let item: MediaLibraryItem
     let playMovie: () -> Void

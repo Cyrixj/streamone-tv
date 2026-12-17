@@ -67,7 +67,8 @@ struct PlaybackScreen: View {
     @FocusState private var failureFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
+    private let channelGroupTitle: String?
 
     init(title: String, source: PlaybackSource,
          progressStore: PlaybackProgressStore? = nil, progressID: String? = nil,
@@ -76,7 +77,7 @@ struct PlaybackScreen: View {
          initialQueueIndex: Int = 0,
          queueItemAtIndex: @escaping (Int) -> PlaybackQueueItem? = { _ in nil },
          onQueueItemChanged: @escaping (PlaybackQueueItem) -> Void = { _ in },
-         artwork: URL? = nil, currentProgramme: @escaping () -> String? = { nil },
+         artwork: URL? = nil, channelGroupTitle: String? = nil, currentProgramme: @escaping () -> String? = { nil },
          close: @escaping () -> Void) {
         self.title = title
         self.close = close
@@ -85,6 +86,7 @@ struct PlaybackScreen: View {
         self.queueItemAtIndex = queueItemAtIndex
         self.onQueueItemChanged = onQueueItemChanged
         self.currentProgramme = currentProgramme
+        self.channelGroupTitle = channelGroupTitle
         _currentTitle = State(initialValue: title)
         _currentQueueIndex = State(initialValue: initialQueueIndex)
         _currentArtwork = State(initialValue: artwork)
@@ -140,7 +142,9 @@ struct PlaybackScreen: View {
                     overlay == .channels ? AnyView(channelList) : AnyView(programmePanel)
                     if overlay == .channels { Spacer() }
                 }
-                .padding(54)
+                .padding(.horizontal, palette.isStreamNit && overlay == .channels ? 50 : 54)
+                .padding(.vertical, palette.isStreamNit && overlay == .channels ? 60 : 54)
+                .ignoresSafeArea(edges: palette.isStreamNit && overlay == .channels ? .all : [])
             }
 
             if !showingDiagnostics { status }
@@ -287,37 +291,85 @@ struct PlaybackScreen: View {
     }
 
     private var channelList: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Channels").font(.title2.weight(.bold))
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    let start = max(0, currentQueueIndex - 12)
-                    let end = min(queueCount, currentQueueIndex + 13)
-                    if start < end {
-                        ForEach(start..<end, id: \.self) { index in
-                            if let item = queueItemAtIndex(index) {
-                                Button {
-                                    dismissOverlay()
-                                    selectQueueItem(at: index)
-                                } label: {
-                                    HStack {
-                                        Text(item.title).lineLimit(1)
-                                        Spacer()
-                                        if index == currentQueueIndex { Image(systemName: "play.fill") }
-                                    }
+        let streamNit = palette.isStreamNit
+        return VStack(alignment: .leading, spacing: streamNit ? 22 : 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Channels").font(streamNit ? StreamNitStyle.font(52, bold: true) : .title2.weight(.bold))
+                if streamNit, let channelGroupTitle {
+                    Text(channelGroupTitle).font(StreamNitStyle.font(24)).foregroundStyle(StreamNitStyle.secondary)
+                        .lineLimit(1)
+                }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: streamNit ? 10 : 8) {
+                        let start = max(0, currentQueueIndex - 12)
+                        let end = min(queueCount, currentQueueIndex + 13)
+                        if start < end {
+                            ForEach(start..<end, id: \.self) { index in
+                                if let item = queueItemAtIndex(index) {
+                                    channelListRow(item, index: index).id(index)
                                 }
-                                .buttonStyle(StreamFocusStyle(compact: true))
-                                .focused($menuChannelIndex, equals: index)
                             }
                         }
                     }
                 }
+                .onAppear {
+                    if streamNit, currentQueueIndex >= 6 { proxy.scrollTo(currentQueueIndex, anchor: .center) }
+                }
             }
-            Button("Close", action: dismissOverlay).buttonStyle(StreamFocusStyle(compact: true))
+            if streamNit {
+                Text("Press Back to close").font(StreamNitStyle.font(21))
+                    .foregroundStyle(StreamNitStyle.secondary)
+            } else {
+                Button("Close", action: dismissOverlay).buttonStyle(StreamFocusStyle(compact: true))
+            }
         }
-        .padding(24)
-        .frame(width: 430, height: 560, alignment: .topLeading)
-        .background(palette.surface.opacity(0.96), in: RoundedRectangle(cornerRadius: 20))
+        .padding(.horizontal, streamNit ? 28 : 24)
+        .padding(.vertical, streamNit ? 36 : 24)
+        .frame(width: streamNit ? 580 : 430, height: streamNit ? 960 : 560, alignment: .topLeading)
+        .background {
+            if streamNit { StreamNitPanel(playback: true) }
+            else { RoundedRectangle(cornerRadius: 20).fill(palette.surface.opacity(0.96)) }
+        }
+        .accessibilityIdentifier("playbackChannelSidebar")
+    }
+
+    private func channelListRow(_ item: PlaybackQueueItem, index: Int) -> some View {
+        let streamNit = palette.isStreamNit
+        let name = streamNit ? StreamNitStyle.displayName(item.title) : item.title
+        let active = index == currentQueueIndex
+        let button = Button {
+            dismissOverlay()
+            selectQueueItem(at: index)
+        } label: {
+            HStack(spacing: 24) {
+                if streamNit {
+                    StreamArtwork(title: name, url: item.artwork, fill: false)
+                        .frame(width: 124, height: 78)
+                        .background(palette.raised, in: RoundedRectangle(cornerRadius: 20))
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                }
+                Text(name).font(streamNit ? StreamNitStyle.font(30, bold: true) : .callout).lineLimit(2)
+                Spacer(minLength: 0)
+                if active {
+                    Image(systemName: streamNit ? "chart.bar.fill" : "play.fill")
+                        .accessibilityLabel("Now playing")
+                }
+            }
+            .padding(.leading, streamNit ? 14 : 0)
+            .padding(.trailing, streamNit ? 22 : 0)
+            .frame(height: streamNit ? 104 : nil)
+        }
+        return styledChannelListRow(button)
+            .focused($menuChannelIndex, equals: index)
+            .accessibilityIdentifier("playback-channel-" + item.id)
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private func styledChannelListRow<Label: View>(_ button: Button<Label>) -> some View {
+        if palette.isStreamNit { button.buttonStyle(StreamNitButtonStyle()) }
+        else { button.buttonStyle(StreamFocusStyle(compact: true)) }
     }
 
     private var programmePanel: some View {

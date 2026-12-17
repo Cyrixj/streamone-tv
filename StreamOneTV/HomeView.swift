@@ -27,7 +27,8 @@ enum HomeSection: String, CaseIterable, Identifiable {
 }
 
 struct HomeView: View {
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
+    @FocusState private var focusedNavigation: HomeSection?
     @StateObject private var themeArtwork = StreamThemeArtwork()
     private var palette: StreamPalette { .make(.resolve(appearance), tint: themeArtwork.tint) }
     private var loginNotice: String? {
@@ -57,6 +58,7 @@ struct HomeView: View {
                 switch session.restoration {
                 case .pending, .restoring:
                     VStack(spacing: 16) {
+                        StreamNitLogo().padding(.bottom, 24)
                         ProgressView()
                         Text("Restoring your session…").foregroundStyle(StreamDesign.muted)
                     }
@@ -86,6 +88,8 @@ struct HomeView: View {
                 }
             }
         }
+        .ignoresSafeArea(edges: palette.isStreamNit ? .all : [])
+        .font(palette.isStreamNit ? StreamNitStyle.font(28) : .body)
         .environment(\.streamPalette, palette)
         .environmentObject(themeArtwork)
         .preferredColorScheme(.dark)
@@ -114,7 +118,7 @@ struct HomeView: View {
             UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
         }
         .onChange(of: appearance) { value in
-            if StreamAppearance.resolve(value) == .cinematic { themeArtwork.clear() }
+            if StreamAppearance.resolve(value) != .adaptive { themeArtwork.clear() }
         }
         .onChange(of: scenePhase) { phase in
             session.playlistManager?.setActive(phase == .active)
@@ -127,15 +131,63 @@ struct HomeView: View {
         }
     }
 
-    private var navigation: some View {
+    @ViewBuilder private var navigation: some View {
+        if palette.isStreamNit {
+            streamNitNavigation
+        } else {
+            glassNavigation
+        }
+    }
+
+    private var streamNitNavigation: some View {
+        let order: [HomeSection] = [.search, .home, .live, .movies, .series, .guide, .settings]
+        return ZStack(alignment: .leading) {
+            StreamNitLogo().padding(.leading, selectedSection == .home ? 90 : 60)
+            HStack(spacing: 4) {
+                ForEach(order) { section in
+                    Button { openSection(section) } label: {
+                        Group {
+                            switch section {
+                            case .search: Image(systemName: "magnifyingglass").font(.system(size: 32, weight: .medium))
+                            case .settings: Image(systemName: "slider.horizontal.3").font(.system(size: 32, weight: .medium))
+                            default: Text(section.title).font(StreamNitStyle.font(27, bold: true))
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 30)
+                        .frame(height: 60)
+                    }
+                    .buttonStyle(StreamNitButtonStyle(radius: 40, selected: selectedSection == section))
+                    .focused($focusedNavigation, equals: section)
+                    .accessibilityLabel(section.title)
+                    .accessibilityIdentifier("navigation-" + section.rawValue)
+                    .accessibilityAddTraits(selectedSection == section ? .isSelected : [])
+                }
+            }
+            .padding(8)
+            .background { StreamNitPanel(radius: 50) }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.top, 42)
+        .padding(.bottom, 24)
+        .focusSection()
+    }
+
+    private func openSection(_ section: HomeSection) {
+        initialMediaID = nil
+        initialResumeID = nil
+        selectedSection = section
+    }
+
+    private var glassNavigation: some View {
         ZStack(alignment: .leading) {
             HStack(spacing: 9) {
                 Image(systemName: "play.rectangle.fill").font(.title3).foregroundStyle(palette.accent)
-                Text("StreamOne").font(.headline.weight(.semibold))
+                Text("StreamNit").font(.headline.weight(.semibold))
             }
             HStack(spacing: 3) {
                 ForEach(HomeSection.allCases) { section in
-                    Button { initialMediaID = nil; initialResumeID = nil; selectedSection = section } label: {
+                    Button { openSection(section) } label: {
                         Text(section.title)
                     }
                     .buttonStyle(StreamNavigationStyle(selected: selectedSection == section))

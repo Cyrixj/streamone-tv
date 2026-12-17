@@ -15,8 +15,7 @@ struct LoginView: View {
     var body: some View {
         VStack(spacing: 28) {
             VStack(spacing: 8) {
-                Text("StreamOne TV")
-                    .font(.largeTitle.weight(.bold))
+                StreamNitLogo()
                 Text("Connect your TV provider")
                     .font(.title3)
                     .foregroundStyle(.secondary)
@@ -70,6 +69,10 @@ struct LoginView: View {
                 .accessibilityIdentifier("connectButton")
             }
             .frame(maxWidth: 760)
+        }
+        .padding(palette.isStreamNit ? 48 : 0)
+        .background {
+            if palette.isStreamNit { StreamNitPanel() }
         }
         .padding(70)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -1,12 +1,21 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 enum StreamAppearance: String, CaseIterable, Identifiable {
+    case streamNit = "streamnit"
     case cinematic, adaptive
     static let storageKey = "StreamOneTV.appearance"
+    static let defaultValue = Self.streamNit.rawValue
     var id: String { rawValue }
-    var title: String { self == .cinematic ? "Cinematic Glass" : "Adaptive Glass" }
-    static func resolve(_ value: String?) -> Self { value.flatMap(Self.init(rawValue:)) ?? .cinematic }
+    var title: String {
+        switch self {
+        case .streamNit: return "StreamNit"
+        case .cinematic: return "Cinematic Glass"
+        case .adaptive: return "Adaptive Glass"
+        }
+    }
+    static func resolve(_ value: String?) -> Self { value.flatMap(Self.init(rawValue:)) ?? .streamNit }
 }
 
 struct StreamRGB: Equatable, Sendable {
@@ -41,9 +50,17 @@ struct StreamPalette: Equatable {
     let raised: Color
     let accent: Color
     let glow: Color
+    var isStreamNit = false
 
     static func make(_ appearance: StreamAppearance, tint: StreamRGB? = nil) -> Self {
         switch appearance {
+        case .streamNit:
+            return Self(background: StreamRGB(0.055, 0.039, 0.141).color,
+                        surface: StreamRGB(0.24, 0.17, 0.47).color,
+                        raised: StreamRGB(0.33, 0.27, 0.58).color,
+                        accent: StreamNitStyle.secondary,
+                        glow: StreamRGB(0.65, 0.30, 0.92).color,
+                        isStreamNit: true)
         case .cinematic:
             return Self(background: StreamRGB(0.09, 0.07, 0.11).color,
                         surface: StreamRGB(0.24, 0.16, 0.22).color,
@@ -63,7 +80,7 @@ struct StreamPalette: Equatable {
 }
 
 private struct StreamPaletteKey: EnvironmentKey {
-    static let defaultValue = StreamPalette.make(.cinematic)
+    static let defaultValue = StreamPalette.make(.streamNit)
 }
 
 extension EnvironmentValues {
@@ -135,6 +152,14 @@ final class StreamThemeArtwork: ObservableObject {
 struct StreamBackdrop: View {
     @Environment(\.streamPalette) private var palette
     var body: some View {
+        Group {
+            if palette.isStreamNit { StreamNitBackdrop() }
+            else { glassBackdrop }
+        }
+        .ignoresSafeArea().allowsHitTesting(false)
+    }
+
+    private var glassBackdrop: some View {
         ZStack {
             palette.background
             RadialGradient(colors: [palette.glow.opacity(0.63), palette.surface.opacity(0.55), .clear],
@@ -170,11 +195,19 @@ struct StreamFocusStyle: ButtonStyle {
         configuration.label
             .padding(.horizontal, compact ? 14 : 20)
             .padding(.vertical, compact ? 8 : 13)
-            .background(focused ? palette.accent.opacity(0.24) : palette.surface.opacity(0.72),
-                        in: RoundedRectangle(cornerRadius: compact ? 14 : StreamDesign.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: compact ? 14 : StreamDesign.radius)
-                    .strokeBorder(focused ? palette.accent.opacity(0.75) : Color.white.opacity(0.06), lineWidth: focused ? 2 : 1)
+            .background {
+                let radius: CGFloat = compact ? 14 : StreamDesign.radius
+                if palette.isStreamNit {
+                    StreamNitHighlight(radius: radius, intensity: focused ? .focused : .idle)
+                } else {
+                    RoundedRectangle(cornerRadius: radius)
+                        .fill(focused ? palette.accent.opacity(0.24) : palette.surface.opacity(0.72))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: radius)
+                                .strokeBorder(focused ? palette.accent.opacity(0.75) : Color.white.opacity(0.06),
+                                              lineWidth: focused ? 2 : 1)
+                        }
+                }
             }
             .scaleEffect(focused && !reduceMotion ? 1.015 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -189,11 +222,14 @@ struct StreamNavigationStyle: ButtonStyle {
     let selected: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(focused || selected ? .semibold : .medium))
-            .foregroundStyle(focused ? palette.background : (selected ? palette.accent : Color.white.opacity(0.78)))
+            .font(palette.isStreamNit ? StreamNitStyle.font(27, bold: focused || selected)
+                 : .callout.weight(focused || selected ? .semibold : .medium))
+            .foregroundStyle(palette.isStreamNit ? Color.white : (focused ? palette.background : (selected ? palette.accent : Color.white.opacity(0.78))))
             .padding(.horizontal, 19).padding(.vertical, 10)
             .background {
-                if focused { Capsule().fill(palette.accent) }
+                if palette.isStreamNit && (focused || selected) {
+                    StreamNitHighlight(radius: 40, intensity: focused ? .focused : .selected)
+                } else if focused { Capsule().fill(palette.accent) }
                 else if selected { Capsule().fill(Color.white.opacity(0.13)) }
             }
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -245,13 +281,160 @@ struct StreamArtwork: View {
 }
 
 struct StreamSectionHeading: View {
+    @Environment(\.streamPalette) private var palette
     let title: String
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.title3.weight(.semibold))
+            Text(title).font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .title3.weight(.semibold))
             if let subtitle { Text(subtitle).font(.callout).foregroundStyle(StreamDesign.muted) }
         }
+    }
+}
+
+enum StreamNitStyle {
+    static let secondary = StreamRGB(226 / 255, 220 / 255, 245 / 255).color
+    static let wordmarkAccent = StreamRGB(217 / 255, 205 / 255, 245 / 255).color
+
+    private static let fontDescriptors: (semibold: CTFontDescriptor, bold: CTFontDescriptor)? = {
+        guard let url = Bundle.main.url(forResource: "Quicksand", withExtension: "ttf"),
+              let base = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
+            return nil
+        }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        var weightTag: Int32 = 0x77676874 // OpenType 'wght'
+        guard let weightAxis = CFNumberCreate(nil, .sInt32Type, &weightTag) else { return nil }
+        return (CTFontDescriptorCreateCopyWithVariation(base, weightAxis, 600),
+                CTFontDescriptorCreateCopyWithVariation(base, weightAxis, 700))
+    }()
+
+    static func font(_ size: CGFloat, bold: Bool = false) -> Font {
+        guard let fontDescriptors else {
+            return .system(size: size, weight: bold ? .bold : .semibold, design: .rounded)
+        }
+        let descriptor = bold ? fontDescriptors.bold : fontDescriptors.semibold
+        return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
+    }
+
+    static func isSeparator(_ name: String) -> Bool {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.hasPrefix("######") && title.hasSuffix("######")
+    }
+
+    static func displayName(_ name: String) -> String {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = title.prefix(2)
+        guard prefix.count == 2, prefix.allSatisfy({ $0.isASCII && $0.isUppercase }),
+              let delimiter = title.dropFirst(2).first, delimiter == ":" || delimiter == "|" else { return title }
+        let cleaned = title.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? title : cleaned
+    }
+}
+
+private struct StreamNitBackdrop: View {
+    var body: some View {
+        GeometryReader { geometry in
+            Image("StreamNitBackground")
+                .resizable().scaledToFill()
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .scaleEffect(1980.0 / 1920.0)
+                .blur(radius: 5, opaque: true)
+                .overlay { StreamRGB(14 / 255, 10 / 255, 36 / 255).color.opacity(0.30) }
+                .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct StreamNitPanel: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var radius: CGFloat = 44
+    var playback = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                shape.fill(StreamRGB(0.18, 0.13, 0.34).color)
+            } else {
+                if #available(tvOS 26.0, *) {
+                    Color.clear.glassEffect(.clear, in: shape)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                }
+                shape.fill(LinearGradient(colors: playback
+                    ? [StreamRGB(62 / 255, 44 / 255, 120 / 255).color.opacity(0.70),
+                       StreamRGB(30 / 255, 22 / 255, 70 / 255).color.opacity(0.66)]
+                    : [.white.opacity(0.20), .white.opacity(0.06)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }
+        .overlay {
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.20)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(playback ? 0.45 : 0.25), radius: playback ? 35 : 25, y: playback ? 30 : 24)
+        .allowsHitTesting(false)
+    }
+}
+
+struct StreamNitHighlight: View {
+    enum Intensity { case idle, selected, focused }
+    let radius: CGFloat
+    let intensity: Intensity
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let active = intensity != .idle
+        shape.fill(LinearGradient(colors: active
+            ? [.white.opacity(intensity == .focused ? 0.32 : 0.24), .white.opacity(0.13)]
+            : [.white.opacity(0.06), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(active ? 0.58 : 0.12),
+                                                          .white.opacity(active ? 0.22 : 0.05)],
+                                                  startPoint: .top, endPoint: .bottom),
+                                   lineWidth: intensity == .focused ? 2 : 1)
+            }
+            .shadow(color: .black.opacity(active ? 0.24 : 0), radius: 12, y: 10)
+            .allowsHitTesting(false)
+    }
+}
+
+struct StreamNitButtonStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var radius: CGFloat = 30
+    var selected = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(RoundedRectangle(cornerRadius: radius))
+            .background {
+                if focused || selected {
+                    StreamNitHighlight(radius: radius, intensity: focused ? .focused : .selected)
+                }
+            }
+            .opacity(configuration.isPressed ? 0.80 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
+    }
+}
+
+struct StreamNitLogo: View {
+    var body: some View {
+        HStack(spacing: 20) {
+            Image(systemName: "play.fill")
+                .font(.system(size: 38, weight: .semibold))
+                .frame(width: 84, height: 84)
+                .background { StreamNitPanel(radius: 26) }
+                .accessibilityHidden(true)
+            (Text("Stream").foregroundColor(.white) + Text("Nit").foregroundColor(StreamNitStyle.wordmarkAccent))
+                .font(StreamNitStyle.font(46, bold: true))
+                .tracking(-0.5)
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.25), radius: 7, y: 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("StreamNit")
     }
 }
 

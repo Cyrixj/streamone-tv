@@ -150,7 +150,7 @@ final class HomeShelfModel: ObservableObject {
 struct PremiumHomeView: View {
     @Environment(\.streamPalette) private var palette
     @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @StateObject private var model: HomeShelfModel
     @ObservedObject var playlist: PlaylistManager
     let open: (PlaylistKind, String?, String?) -> Void
@@ -165,6 +165,121 @@ struct PremiumHomeView: View {
     }
 
     var body: some View {
+        Group {
+            if palette.isStreamNit { streamNitHome }
+            else { glassHome }
+        }
+        .task { await model.load(.live) }
+        .task { await model.load(.movies) }
+        .task { await model.load(.series) }
+    }
+
+    private var streamNitHome: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 40) {
+                recentlyWatched
+                streamNitShelf("Recently Added Movies", items: model.addedMovies)
+                streamNitShelf("Continue Watching", items: model.continuing)
+                streamNitShelf("Favorite Channels", items: model.favoriteChannels)
+                streamNitShelf("Recently Added Series", items: model.addedSeries)
+                streamNitShelf("Favorite Movies", items: model.favoriteMovies)
+                streamNitShelf("Favorite Series", items: model.favoriteSeries)
+                customGroups
+            }
+            .padding(.horizontal, 90)
+            .padding(.top, 14)
+            .padding(.bottom, 60)
+        }
+        .accessibilityIdentifier("streamNitHome")
+    }
+
+    private var recentlyWatched: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Recently Watched").font(StreamNitStyle.font(32, bold: true))
+            if model.recentChannels.filter({ !StreamNitStyle.isSeparator($0.title) }).isEmpty {
+                Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
+                    .buttonStyle(StreamFocusStyle())
+                Spacer(minLength: 0)
+            } else {
+                streamNitItems(model.recentChannels)
+            }
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 300, alignment: .top)
+        .background { StreamNitPanel(radius: 48) }
+        .accessibilityIdentifier("streamNitRecentlyWatched")
+    }
+
+    @ViewBuilder
+    private func streamNitShelf(_ title: String, items: [HomeShelfItem]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 17) {
+                Text(title).font(StreamNitStyle.font(32, bold: true))
+                streamNitItems(items)
+            }
+        }
+    }
+
+    private func streamNitItems(_ items: [HomeShelfItem]) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 35) {
+                ForEach(items.filter { $0.kind != .live || !StreamNitStyle.isSeparator($0.title) }) { item in
+                    Button { open(item.kind, item.targetID, item.progress == nil ? nil : item.id) } label: {
+                        if item.kind == .live {
+                            let title = StreamNitStyle.displayName(item.title)
+                            VStack(spacing: 12) {
+                                StreamArtwork(title: title, url: item.artwork, fill: false)
+                                    .frame(width: 250, height: 150)
+                                    .background(palette.raised, in: RoundedRectangle(cornerRadius: 34))
+                                    .clipShape(RoundedRectangle(cornerRadius: 34))
+                                Text(title).font(StreamNitStyle.font(23, bold: true)).lineLimit(1)
+                            }
+                        } else {
+                            ZStack(alignment: .bottom) {
+                                ChannelLogoImage(url: item.artwork, fill: true, placeholderTitle: item.title, maximumPixelSize: 780)
+                                    .frame(width: 260, height: 390)
+                                LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(item.title).font(StreamNitStyle.font(23, bold: true)).lineLimit(2)
+                                    if let progress = item.progress {
+                                        ProgressView(value: progress).tint(palette.accent)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(18)
+                            }
+                            .frame(width: 260, height: 390)
+                            .clipShape(RoundedRectangle(cornerRadius: 30))
+                        }
+                    }
+                    .buttonStyle(StreamNitButtonStyle())
+                    .overlay { StreamNitShelfFocus(radius: item.kind == .live ? 34 : 30) }
+                    .accessibilityLabel(item.kind == .live ? StreamNitStyle.displayName(item.title) : item.title)
+                    .accessibilityIdentifier("home-item-" + item.id)
+                }
+            }
+        }
+        .focusSection()
+    }
+
+    @ViewBuilder private var customGroups: some View {
+        if !playlist.rules.groups.isEmpty {
+            StreamSectionHeading(title: "Custom Groups")
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 14) {
+                    ForEach(playlist.rules.groups.sorted { $0.order < $1.order }, id: \.id) { group in
+                        Button(group.name) { open(.live, "custom-" + group.id, nil) }
+                            .buttonStyle(StreamFocusStyle())
+                    }
+                }
+                .padding(8)
+            }
+        }
+    }
+
+    private var glassHome: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
                 hero
@@ -175,25 +290,11 @@ struct PremiumHomeView: View {
                 shelf("Recently Added Series", items: model.addedSeries)
                 shelf("Favourite Movies", items: model.favoriteMovies)
                 shelf("Favourite Series", items: model.favoriteSeries)
-                if !playlist.rules.groups.isEmpty {
-                    StreamSectionHeading(title: "Custom Groups")
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 14) {
-                            ForEach(playlist.rules.groups.sorted { $0.order < $1.order }, id: \.id) { group in
-                                Button(group.name) { open(.live, "custom-" + group.id, nil) }
-                                    .buttonStyle(StreamFocusStyle())
-                            }
-                        }
-                        .padding(8)
-                    }
-                }
+                customGroups
             }
             .padding(.horizontal, 58)
             .padding(.vertical, 24)
         }
-        .task { await model.load(.live) }
-        .task { await model.load(.movies) }
-        .task { await model.load(.series) }
     }
 
     private var hero: some View {
@@ -217,7 +318,7 @@ struct PremiumHomeView: View {
                         .allowsHitTesting(false)
                 }
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("STREAMONE TV").font(.caption.weight(.semibold)).tracking(2)
+                    Text("STREAMNIT").font(.caption.weight(.semibold)).tracking(2)
                         .foregroundStyle(palette.accent)
                     Text(feature?.title ?? "Your viewing space").font(.system(size: 48, weight: .semibold))
                         .lineLimit(2)
@@ -274,5 +375,16 @@ struct PremiumHomeView: View {
                 }
             }
         }
+    }
+}
+
+private struct StreamNitShelfFocus: View {
+    @Environment(\.isFocused) private var focused
+    let radius: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius)
+            .strokeBorder(.white.opacity(focused ? 0.70 : 0), lineWidth: 4)
+            .allowsHitTesting(false)
     }
 }

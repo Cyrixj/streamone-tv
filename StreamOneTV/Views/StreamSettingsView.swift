@@ -10,7 +10,7 @@ struct StreamSettingsView: View {
     @AppStorage(ConnectionPreferences.compactLiveKey) private var compact = false
     @AppStorage(ConnectionPreferences.liveGridKey) private var grid = false
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.cinematic.rawValue
+    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @State private var showingPlaylist = false
     @State private var showingDiagnostics = false
     @State private var confirmSignOut = false
@@ -21,7 +21,7 @@ struct StreamSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                StreamSectionHeading(title: "Settings", subtitle: "Manage your viewing experience")
+                StreamSectionHeading(title: "Settings")
                 section("Appearance") {
                     optionRow("Theme", selection: $appearance,
                               values: StreamAppearance.allCases.map { ($0.rawValue, $0.title) })
@@ -50,6 +50,12 @@ struct StreamSettingsView: View {
                     Button("Playback and library diagnostics") { showingDiagnostics = true }.buttonStyle(StreamFocusStyle())
                     Button("Clear artwork cache") { confirmCache = true }.buttonStyle(StreamFocusStyle())
                     if cacheCleared { Text("Artwork cache cleared.").font(.caption).foregroundStyle(StreamDesign.muted) }
+                }
+                section("About") {
+                    Text("StreamNit")
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text("Version \(version)").foregroundStyle(StreamDesign.muted)
+                    }
                 }
             }
             .frame(maxWidth: 1050, alignment: .leading)
@@ -82,7 +88,10 @@ struct StreamSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: StreamDesign.radius))
+        .background {
+            if palette.isStreamNit { StreamNitPanel() }
+            else { RoundedRectangle(cornerRadius: StreamDesign.radius).fill(palette.surface) }
+        }
     }
 
     private func optionRow(_ title: String, selection: Binding<String>, values: [(String, String)]) -> some View {
