@@ -17,6 +17,7 @@ struct StreamSettingsView: View {
     @State private var confirmClearData = false
     @State private var confirmCache = false
     @State private var cacheCleared = false
+    @FocusState private var focusedOption: String?
 
     var body: some View {
         ScrollView {
@@ -61,6 +62,7 @@ struct StreamSettingsView: View {
             .frame(maxWidth: 1050, alignment: .leading)
             .padding(.horizontal, 58).padding(.vertical, 26)
         }
+        .defaultFocus($focusedOption, "Theme-" + appearance)
         .confirmationDialog("Sign out and remove saved login?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive, action: onDisconnect)
             Button("Cancel", role: .cancel) {}
@@ -104,6 +106,7 @@ struct StreamSettingsView: View {
                         Text(label)
                     }
                     .buttonStyle(StreamNavigationStyle(selected: selection.wrappedValue == value))
+                    .focused($focusedOption, equals: title + "-" + value)
                     .accessibilityIdentifier("settings-option-\(value)")
                     .accessibilityAddTraits(selection.wrappedValue == value ? .isSelected : [])
                 }

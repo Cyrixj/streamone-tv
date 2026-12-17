@@ -362,13 +362,20 @@ struct StreamNitPanel: View {
                 } else {
                     shape.fill(.ultraThinMaterial)
                 }
+                if !playback {
+                    shape.fill(LinearGradient(colors: [
+                        StreamRGB(0.24, 0.40, 1).color.opacity(0.12),
+                        StreamRGB(0.59, 0.17, 0.96).color.opacity(0.20)
+                    ], startPoint: .bottomLeading, endPoint: .topTrailing))
+                }
                 shape.fill(LinearGradient(colors: playback
-                    ? [StreamRGB(62 / 255, 44 / 255, 120 / 255).color.opacity(0.70),
-                       StreamRGB(30 / 255, 22 / 255, 70 / 255).color.opacity(0.66)]
-                    : [.white.opacity(0.20), .white.opacity(0.06)],
+                    ? [StreamRGB(62 / 255, 44 / 255, 120 / 255).color.opacity(0.86),
+                       StreamRGB(30 / 255, 22 / 255, 70 / 255).color.opacity(0.82)]
+                    : [.white.opacity(0.15), .white.opacity(0.04)],
                     startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
+        .clipShape(shape)
         .overlay {
             shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.20)],
                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)

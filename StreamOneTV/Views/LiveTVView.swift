@@ -20,6 +20,7 @@ struct LiveTVView: View {
     @State private var categoryNames: [String: String] = [:]
     @FocusState private var focusedCategory: String?
     @FocusState private var focusedChannel: String?
+    @FocusState private var previewFocused: Bool
 
     var body: some View {
         Group {
@@ -120,7 +121,12 @@ struct LiveTVView: View {
                 .frame(width: 540, height: 890)
                 .background { StreamNitPanel() }
                 .focusSection()
-                .accessibilityIdentifier("streamNitCategories")
+                .onMoveCommand { direction in
+                    guard direction == .right, focusedCategory != nil else { return }
+                    let channel = viewModel.selectedChannel.flatMap { StreamNitStyle.isSeparator($0.name) ? nil : $0 }
+                        ?? viewModel.visibleChannels.first { !StreamNitStyle.isSeparator($0.name) }
+                    focusedChannel = channel?.id
+                }
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text(selectionTitle).font(StreamNitStyle.font(32, bold: true)).lineLimit(1)
@@ -134,6 +140,17 @@ struct LiveTVView: View {
             .frame(width: 684, height: 890)
             .background { StreamNitPanel() }
             .focusSection()
+            .onMoveCommand { direction in
+                guard focusedChannel != nil else { return }
+                switch direction {
+                case .left: focusedCategory = selectionFocusID
+                case .right:
+                    if let channel = viewModel.selectedChannel, !StreamNitStyle.isSeparator(channel.name) {
+                        previewFocused = true
+                    }
+                default: break
+                }
+            }
             preview
                 .padding(24)
                 .frame(width: 528, height: 890, alignment: .topLeading)
@@ -149,6 +166,13 @@ struct LiveTVView: View {
         if viewModel.showingRecentlyAdded { return "Recently Added" }
         return viewModel.selectedCategoryID.flatMap { categoryNames[$0] }.map(StreamNitStyle.displayName)
             ?? "All Live Streams"
+    }
+
+    private var selectionFocusID: String {
+        if viewModel.showingRecentlyWatched { return "__recent__" }
+        if viewModel.showingFavorites { return "__favorites__" }
+        if viewModel.showingRecentlyAdded { return "__added__" }
+        return viewModel.selectedCategoryID ?? "__all__"
     }
 
     @ViewBuilder private var preview: some View {
@@ -178,6 +202,7 @@ struct LiveTVView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 34))
                 }
                 .buttonStyle(StreamNitButtonStyle(radius: 34, outline: true))
+                .focused($previewFocused)
                 .accessibilityLabel(activePreview == nil ? "Preview \(title)" : "Watch \(title) in fullscreen")
                 .accessibilityValue(previewState == .playing ? "Playing" : "")
                 .accessibilityIdentifier("streamNitPreviewPlay")
@@ -226,9 +251,10 @@ struct LiveTVView: View {
     }
 
     private func channelSearch(width: CGFloat, height: CGFloat) -> some View {
-        TextField("Search channels", text: $viewModel.searchText)
+        TextField(palette.isStreamNit ? "Search" : "Search channels", text: $viewModel.searchText)
             .textFieldStyle(.plain)
             .frame(width: width, height: height)
+            .accessibilityLabel("Search channels")
             .accessibilityIdentifier("channelSearchField")
     }
 

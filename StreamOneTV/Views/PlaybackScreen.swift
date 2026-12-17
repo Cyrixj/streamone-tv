@@ -157,6 +157,7 @@ struct PlaybackScreen: View {
                 PlaybackDiagnosticsView(engine: engine, palette: palette) { showingDiagnostics = false }
             }
         }
+        .defaultFocus($remoteFocused, true)
         .onAppear {
             PlaylistPlaybackGate.active = true
             installRemoteCommands()
@@ -472,6 +473,10 @@ struct PlaybackScreen: View {
         menuChannelIndex = nil
         menuFocused = false
         remoteFocused = true
+        Task { @MainActor in
+            await Task.yield()
+            if interaction == .fullscreen, !showingDiagnostics, !terminalState { remoteFocused = true }
+        }
     }
 
     private func switchChannel(step: Int) {

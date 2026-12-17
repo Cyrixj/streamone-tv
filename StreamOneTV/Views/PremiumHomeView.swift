@@ -179,12 +179,15 @@ struct PremiumHomeView: View {
             LazyVStack(alignment: .leading, spacing: 40) {
                 recentlyWatched
                 streamNitShelf("Recently Added Movies", items: model.addedMovies)
-                streamNitShelf("Continue Watching", items: model.continuing)
-                streamNitShelf("Favorite Channels", items: model.favoriteChannels)
-                streamNitShelf("Recently Added Series", items: model.addedSeries)
-                streamNitShelf("Favorite Movies", items: model.favoriteMovies)
-                streamNitShelf("Favorite Series", items: model.favoriteSeries)
-                customGroups
+                LazyVStack(alignment: .leading, spacing: 40) {
+                    streamNitShelf("Continue Watching", items: model.continuing)
+                    streamNitShelf("Favorite Channels", items: model.favoriteChannels)
+                    streamNitShelf("Recently Added Series", items: model.addedSeries)
+                    streamNitShelf("Favorite Movies", items: model.favoriteMovies)
+                    streamNitShelf("Favorite Series", items: model.favoriteSeries)
+                    customGroups
+                }
+                .padding(.top, model.addedMovies.isEmpty ? 0 : 78)
             }
             .padding(.horizontal, 90)
             .padding(.top, 14)
@@ -234,6 +237,7 @@ struct PremiumHomeView: View {
                                     .frame(width: 250, height: 150)
                                     .background(palette.raised, in: RoundedRectangle(cornerRadius: 34))
                                     .clipShape(RoundedRectangle(cornerRadius: 34))
+                                    .overlay { RecentChannelFocus() }
                                 Text(title).font(StreamNitStyle.font(23, bold: true)).lineLimit(1)
                             }
                         } else {
@@ -254,7 +258,7 @@ struct PremiumHomeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 30))
                         }
                     }
-                    .buttonStyle(StreamNitButtonStyle(radius: item.kind == .live ? 34 : 30, outline: true))
+                    .buttonStyle(StreamNitButtonStyle(radius: item.kind == .live ? 34 : 30, outline: item.kind != .live))
                     .accessibilityLabel(item.kind == .live ? StreamNitStyle.displayName(item.title) : item.title)
                     .accessibilityIdentifier("home-item-" + item.id)
                 }
@@ -374,5 +378,14 @@ struct PremiumHomeView: View {
                 }
             }
         }
+    }
+}
+
+private struct RecentChannelFocus: View {
+    @Environment(\.isFocused) private var focused
+    var body: some View {
+        RoundedRectangle(cornerRadius: 34)
+            .strokeBorder(.white.opacity(focused ? 0.48 : 0), lineWidth: 2)
+            .allowsHitTesting(false)
     }
 }

@@ -35,7 +35,8 @@ final class StreamOneTVUITests: XCTestCase {
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Live TV"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["navigation-live"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["navigation-live"].isSelected)
         XCTAssertTrue(app.textFields["channelSearchField"].exists)
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
         let sportsCategory = app.buttons["category-test-sports"]
@@ -194,27 +195,38 @@ final class StreamOneTVUITests: XCTestCase {
         let cinematic = app.buttons["settings-option-cinematic"]
         let adaptive = app.buttons["settings-option-adaptive"]
         XCTAssertTrue(streamNit.waitForExistence(timeout: 15))
-        focus(streamNit, with: .down)
+        let themes = [streamNit, cinematic, adaptive]
+        focusTheme(at: 0, in: themes)
         XCUIRemote.shared.press(.select)
         let tabs = ["search", "home", "live", "movies", "series", "guide", "settings"].map { app.buttons["navigation-" + $0] }
         XCTAssertTrue(tabs.allSatisfy { $0.exists })
         let positions = tabs.map { $0.frame.midX }
         XCTAssertEqual(positions, positions.sorted())
-        focus(cinematic, with: .down)
-        XCUIRemote.shared.press(.select)
-        focus(adaptive, with: .right)
+        focusTheme(at: 2, in: themes)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(adaptive.isSelected)
         app.terminate()
         app.launch()
         XCTAssertTrue(adaptive.waitForExistence(timeout: 15))
         XCTAssertTrue(adaptive.isSelected)
-        focus(cinematic, with: .down)
+        focusTheme(at: 1, in: themes)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(cinematic.isSelected)
-        focus(streamNit, with: .left)
+        focusTheme(at: 0, in: themes)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(streamNit.isSelected)
+    }
+
+    private func focusTheme(at target: Int, in themes: [XCUIElement]) {
+        for _ in 0..<8 {
+            if let index = themes.firstIndex(where: { $0.hasFocus }) {
+                if index == target { return }
+                XCUIRemote.shared.press(index < target ? .right : .left)
+            } else {
+                XCUIRemote.shared.press(.down)
+            }
+        }
+        XCTFail("Could not focus \(themes[target].identifier)")
     }
 
     func testNativeSearchFocusAndFilters() {
@@ -346,6 +358,8 @@ final class StreamOneTVUITests: XCTestCase {
             capture(live, name: theme + "-ChannelSidebarFocus")
             XCUIRemote.shared.press(.menu)
             XCTAssertFalse(activeChannel.exists)
+            let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: surface)
+            XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed, live.debugDescription)
         }
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(live.buttons["playbackOptionsButton"].waitForExistence(timeout: 8))
@@ -392,8 +406,10 @@ final class StreamOneTVUITests: XCTestCase {
         let option = settings.buttons["settings-option-" + theme.lowercased()]
         XCTAssertTrue(option.waitForExistence(timeout: 15))
         capture(settings, name: theme + "-Settings")
-        if theme == "Adaptive" { focus(settings.buttons["settings-option-cinematic"], with: .down); XCUIRemote.shared.press(.right) }
-        else { focus(option, with: .down) }
+        let themeOptions = ["streamnit", "cinematic", "adaptive"].map { settings.buttons["settings-option-" + $0] }
+        if let index = ["StreamNit", "Cinematic", "Adaptive"].firstIndex(of: theme) {
+            focusTheme(at: index, in: themeOptions)
+        }
         capture(settings, name: theme + "-ThemeSelection")
         settings.terminate()
 

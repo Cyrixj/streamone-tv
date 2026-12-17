@@ -258,6 +258,11 @@ struct HomeView: View {
             FavoritesStore(accountScope: scope, namespace: "movies").save(["movie-1"])
             FavoritesStore(accountScope: scope, namespace: "series").save(["series-1"])
             let history = PlaybackProgressStore(accountScope: scope)
+            if UITestXtreamService.streamNitShowcase {
+                for channel in UITestXtreamService.showcaseChannels.reversed() {
+                    history.save(mediaID: "live:\(channel.id)", title: channel.name, kind: "live", position: 0, duration: 0)
+                }
+            }
             history.save(mediaID: "live:test-1", title: "Test Channel One", kind: "live", position: 0, duration: 0)
             history.save(mediaID: "movies:movie-1", title: "Fixture Film", kind: "movies", position: 90, duration: 480)
             session.liveViewModel?.refreshRecentlyWatched()
@@ -276,6 +281,19 @@ struct HomeView: View {
 
 #if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
+    static var streamNitShowcase: Bool {
+        ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" &&
+            UserDefaults.standard.string(forKey: StreamAppearance.storageKey) == StreamAppearance.streamNit.rawValue
+    }
+
+    static let showcaseChannels = [
+        LiveChannel(id: "showcase-3", name: "GL| North Shore", categoryID: "test-news"),
+        LiveChannel(id: "showcase-4", name: "Harbor Weather", categoryID: "test-news"),
+        LiveChannel(id: "showcase-5", name: "Public Arts", categoryID: "test-news"),
+        LiveChannel(id: "showcase-6", name: "Night Radio", categoryID: "test-news"),
+        LiveChannel(id: "showcase-7", name: "City Desk", categoryID: "test-news")
+    ]
+
     var accountScope: String {
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" {
             return "ui-showcase-fixture-" + (ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SCOPE"] ?? "default")
@@ -300,6 +318,12 @@ private struct UITestXtreamService: XtreamServicing {
             LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL,
                         addedAt: Date(timeIntervalSince1970: 1_700_000_100))
         ]
+        if Self.streamNitShowcase {
+            channels += Self.showcaseChannels.map { channel in
+                LiveChannel(id: channel.id, name: channel.name, logoURL: channel.logoURL, categoryID: channel.categoryID,
+                            streamURL: fixtureURL)
+            }
+        }
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LARGE_LIBRARY"] == "1" {
             channels += (2..<57_000).map { index in
                 LiveChannel(id: "generated-\(index)", name: "Test Live \(index)",
@@ -320,9 +344,18 @@ private struct UITestXtreamService: XtreamServicing {
     }
 
     func fetchVODMovies(categoryID: String?) async throws -> [VODMovie] {
-        [try JSONDecoder().decode(VODMovie.self, from: Data("""
-        {"stream_id":"movie-1","name":"Fixture Film","category_id":"test-films","stream_url":"http://127.0.0.1:18769/fixture.mp4","stream_icon":"\(artwork(1).absoluteString)","added":"1700000000","plot":"An original test fixture.","genre":"Fixture"}
-        """.utf8))]
+        var fixtures: [[String: String]] = [
+            ["stream_id": "movie-1", "name": "Fixture Film", "category_id": "test-films",
+             "stream_url": "http://127.0.0.1:18769/fixture.mp4", "stream_icon": artwork(1).absoluteString,
+             "added": "1700000000", "plot": "An original test fixture.", "genre": "Fixture"]
+        ]
+        if Self.streamNitShowcase {
+            for (index, title) in ["Firefly Coast", "Early Morning Ride", "Across the Sound", "Field Notes", "Cloud Atlas Station"].enumerated() {
+                fixtures.append(["stream_id": "showcase-film-\(index)", "name": title, "category_id": "test-films",
+                                 "stream_icon": artwork(2 + index % 2).absoluteString, "added": String(1_699_999_999 - index)])
+            }
+        }
+        return try JSONDecoder().decode([VODMovie].self, from: JSONSerialization.data(withJSONObject: fixtures))
     }
 
     func fetchVODDetails(movieID: String) async throws -> VODMovie {

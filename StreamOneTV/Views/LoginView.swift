@@ -76,7 +76,6 @@ struct LoginView: View {
         }
         .padding(70)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(StreamBackdrop())
         .tint(palette.accent)
         .onAppear { focusedField = .server }
         .confirmationDialog("Use an unencrypted connection?", isPresented: $showingHTTPConfirmation, titleVisibility: .visible) {

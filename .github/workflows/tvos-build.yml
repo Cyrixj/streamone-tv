@@ -147,10 +147,11 @@ jobs:
                   os_match = re.search(r"\bOS:\s*([0-9.]+)", line)
                   if match and os_match:
                       version = tuple(int(part) for part in os_match.group(1).split("."))
-                      candidates.append((version, match.group(1).strip(), line.strip()))
+                      is_hd = re.search(r"\bname:\s*Apple TV\s*}", line) is not None
+                      candidates.append((version, is_hd, match.group(1).strip(), line.strip()))
 
           if candidates:
-              _, simulator_id, description = max(candidates)
+              _, _, simulator_id, description = max(candidates)
               destination = f"platform=tvOS Simulator,id={simulator_id}"
               print(f"Selected available tvOS Simulator destination: {description}")
           else:
