@@ -17,8 +17,11 @@ struct PlaylistSettingsView: View {
                         .foregroundStyle(manager.remoteEnabled ? Color.green : Color.secondary)
                     Text(manager.status).foregroundStyle(.secondary)
                     if manager.remoteEnabled {
+                        Text(manager.connected ? "PC connected" : "PC not connected")
+                        Text("Configuration version · " + String(manager.rules.version))
                         if let address = manager.address { Text("PC address · " + address) }
                         if let date = manager.lastSync { Text("Last synchronized " + date.formatted()) }
+                        Button("Sync Now") { perform { await manager.syncNow() } }.disabled(working)
                         Text("Connected devices").font(.headline)
                         ForEach(manager.devices) { device in Text(device.name).foregroundStyle(.secondary) }
                         Button("Disable remote management", role: .destructive) { confirmingDisable = true }
