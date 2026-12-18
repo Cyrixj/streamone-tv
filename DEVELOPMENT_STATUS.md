@@ -1,5 +1,18 @@
 # StreamNit Development Status
 
+## Playback recovery checkpoint
+
+Branch `fix/playback-routing`, based on `a7de997`. Not merged. It contains the synchronization repair unchanged, and fixes background handling, reconnection, VLC channel switching and Play/Pause on error screens. Diagnostics now separate a decoder problem from a video layer problem. See [playback recovery report](PLAYBACK_RECOVERY_REPORT.md).
+
+The first real simulator run passed all 13 UI tests and 69 of 70 unit tests. The failing test exposed a late AVPlayer progress update that undid a system pause. That is fixed on this branch. [First run](https://github.com/Cyrixj/streamone-tv/actions/runs/50324778457)
+
+Open items:
+
+- Physical playback test of this branch, listed in the report.
+- Physical synchronization test of `70eef14`: Windows version 4 with 14 enabled categories should reach the Apple TV.
+- Some HLS channels play sound without a picture in AVPlayer. The cause is not established.
+- The 18-second limit for a missing picture waits for timings from the Apple TV. Remembering the working engine per channel comes after that.
+
 ## Physical sync repair checkpoint
 
 The user's physical test confirmed StreamNit launch, account preservation, discovery, pairing, correct Up/Down switching and HTTP warning removal. It found HTTP 400 during playlist sync, with version 4 saved on Windows and version 0 on Apple TV. The precise rejection cause was unavailable in the previous generic response. The repair sends the rule request before optional metadata and adds coded, sanitized rejection details. The user's existing Windows configuration was not touched. See [physical sync report](STREAMNIT_SYNC_400_REPORT.md). Physical retesting is pending.

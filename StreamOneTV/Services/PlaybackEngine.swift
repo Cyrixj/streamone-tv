@@ -623,7 +623,9 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func observeProgress(_ position: Double) {
-        guard !stopped, !suspended, let item = player.currentItem, position.isFinite, !requestedPause else { return }
+        // AVPlayer reports one last position as it pauses. That is not a sign of playback.
+        guard !stopped, !suspended, !systemPaused, let item = player.currentItem,
+              position.isFinite, !requestedPause else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let advance = clock.advance(to: position, at: now)
         if advance > 0.05 {
