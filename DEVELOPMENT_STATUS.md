@@ -1,5 +1,13 @@
 # StreamNit Development Status
 
+## Metal player checkpoint
+
+Branch `feature/metal-player`, based on `fix/playback-routing`. Not merged. It adds KSPlayer (GPL v3) as the Metal player for Apple TV devices. Live TV tries Metal, AVPlayer, then VLC, and Settings can change that order. A channel remembers the player that showed a picture. The channel banner and the playback controls show the player, resolution and sound, for example "Metal • 1080p • Stereo".
+
+Production source `434ef59` passed the simulator suite and the device package checks, which include all Metal player libraries. The unsigned IPA has SHA-256 `04988882472cbf24fcc6c62afa646f9abbb9d906280deea39fb1d7b6b4df19a6`. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50354145817) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50354145819)
+
+KSPlayer has no tvOS simulator build. Real Metal playback is therefore untested until the owner installs this build. Known limits: no subtitles in Metal, and the TV may change its display mode when playback starts. KSPlayer's license must be settled before any public release. See [third-party notices](ThirdPartyNotices.md).
+
 ## Playback recovery checkpoint
 
 Branch `fix/playback-routing`, based on `a7de997`. Not merged. It contains the synchronization repair unchanged, and fixes background handling, reconnection, VLC channel switching and Play/Pause on error screens. Diagnostics now separate a decoder problem from a video layer problem. See [playback recovery report](PLAYBACK_RECOVERY_REPORT.md).
