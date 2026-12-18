@@ -184,6 +184,28 @@ async function browserTest(adminPort) {
   assert.equal((await tlsRequest(lanPort, pin, "/v1/sync",
     { accountID, appliedVersion: 4 }, token)).data.rules, undefined);
   assert.equal((await admin("/api/profile/" + accountID)).data.catalogCounts[0].count, 100000);
+  const uncachedAccount = crypto.randomUUID();
+  const uncachedPair = await tlsRequest(lanPort, pin, "/v1/pair/start",
+    { accountID: uncachedAccount, deviceName: "Uncached Apple TV" });
+  assert.equal(uncachedPair.status, 200);
+  assert.equal((await admin("/api/approve", { pairingID: uncachedPair.data.pairingID })).status, 200);
+  const uncachedToken = (await tlsRequest(lanPort, pin, "/v1/pair/status",
+    { pairingID: uncachedPair.data.pairingID })).data.token;
+  assert.equal((await tlsRequest(lanPort, pin, "/v1/sync",
+    { accountID: uncachedAccount, appliedVersion: 0, categories: physicalCategories }, uncachedToken)).status, 200);
+  const uncachedRules = (await admin("/api/profile/" + uncachedAccount)).data.rules;
+  uncachedRules.fullLibrary = false;
+  for (let i = 0; i < 927; i++)
+    uncachedRules.categories["live:" + i] = { visible: i < 14 };
+  for (let version = 0; version < 4; version++) {
+    const saved = await admin("/api/save/" + uncachedAccount,
+      { expectedVersion: version, rules: uncachedRules });
+    assert.equal(saved.data.version, version + 1);
+  }
+  assert.equal((await admin("/api/profile/" + uncachedAccount)).data.catalogCounts.length, 0);
+  const uncachedSync = await tlsRequest(lanPort, pin, "/v1/sync",
+    { accountID: uncachedAccount, appliedVersion: 0 }, uncachedToken);
+  assert.equal(uncachedSync.data.rules.version, 4);
   const devices = (await admin("/api/overview")).data.state.devices;
   assert.equal((await admin("/api/revoke", { deviceID: devices[0].id })).status, 200);
   assert.equal((await tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: -1 }, token)).status, 401);

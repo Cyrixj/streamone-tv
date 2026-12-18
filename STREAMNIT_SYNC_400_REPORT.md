@@ -10,7 +10,7 @@ The supplied physical summary does not contain the actual request or server reje
 
 The TV first requests rules with the paired account and applied version. It persists received rules before uploading categories, favorites or requested item metadata. Optional upload errors retain the locally saved rules and display a sanitized failure. Windows now returns a specific rejection code, reason, endpoint and correlation ID for sync validation and JSON errors. The TV displays those details so the next physical test can identify the failing stage. Authentication, account checks, size limits and certificate pinning remain in place.
 
-The Windows endpoint test exercises a malformed category upload that returns `invalid_categories`, then retrieves rules successfully in a separate request. It also exercises version 0 receiving version 4 with 927 categories, including 14 visible and 913 hidden, and acknowledges version 4. The test runs against the real Windows HTTPS endpoint with temporary data. The existing user's companion data and configuration version 4 were not modified or migrated.
+The Windows endpoint test exercises a malformed category upload that returns `invalid_categories`, then retrieves rules successfully in a separate request. It also exercises version 0 receiving version 4 with 927 categories, including 14 visible and 913 hidden, and acknowledges version 4. A second paired account confirms the version 4 download with zero cached individual items. The test runs against the real Windows HTTPS endpoint with temporary data. The existing user's companion data and configuration version 4 were not modified or migrated.
 
 ## Retest
 
