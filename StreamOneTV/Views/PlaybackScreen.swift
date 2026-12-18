@@ -172,6 +172,7 @@ struct PlaybackScreen: View {
         .defaultFocus($remoteFocused, true)
         .onAppear {
             PlaylistPlaybackGate.active = true
+            TVDisplayMode.hold()
             installRemoteCommands()
             updateNowPlaying()
             remoteFocused = true
@@ -182,7 +183,7 @@ struct PlaybackScreen: View {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             bannerTask?.cancel()
             engine.stop()
-            TVDisplayMode.reset()
+            TVDisplayMode.hold()
             PlaylistPlaybackGate.active = false
             NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
         }
@@ -665,7 +666,9 @@ private struct PlaybackDiagnosticsView: View {
                     diagnostic("Bit depth", video.bitDepth.map { "\($0)-bit" })
                     diagnostic("HDR signal", video.hdr)
                     diagnostic("Sampled pixel format", video.pixelFormat)
+                    diagnostic("TV mode at launch", TVDisplayMode.status)
                     diagnostic("TV mode switches since launch", String(TVDisplayMode.switches))
+                    diagnostic("Latest TV mode events", TVDisplayMode.events.isEmpty ? nil : TVDisplayMode.events.joined(separator: "\n"))
                     diagnostic("Decoded video units", video.decoded.map { String($0) })
                     diagnostic("Displayed pictures", video.displayed.map { String($0) })
                     diagnostic("Dropped or lost frames", video.dropped.map { String($0) })

@@ -53,29 +53,136 @@ enum MetalPlayer {
     static var isAvailable: Bool { makeBackend != nil }
 }
 
-// Matching the TV's mode to each video turns the screen black for a second or two whenever
-// playback starts or ends, so the app stays in the mode set in the Apple TV's settings.
+// With Match Content on, tvOS changes the TV's mode when an app plays video, and the screen goes
+// black for a second or two each time. Asking for no mode at all still left tvOS to choose one
+// that differs from the Home Screen. The app therefore asks for the mode it started in.
 @MainActor
 enum TVDisplayMode {
-    // Counted since launch for Diagnostics. Any switch comes from a player library or tvOS.
+    // For Diagnostics.
     private(set) static var switches = 0
-    private static var observer: NSObjectProtocol?
+    private(set) static var events: [String] = []
+    private(set) static var status = "Measuring"
+    private static var observers: [NSObjectProtocol] = []
+    private static var held: AVDisplayCriteria?
+    private static var meter: RefreshMeter?
+    private static var rate: Double?
 
-    static func startCounting() {
-        guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(forName: .AVDisplayManagerModeSwitchStart,
-                                                          object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { switches += 1 }
+    static func start() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: .AVDisplayManagerModeSwitchStart, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { switches += 1; log("switch started") }
+            },
+            center.addObserver(forName: .AVDisplayManagerModeSwitchEnd, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { log("switch ended") }
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    // Match Content may have been turned on since.
+                    if held == nil, let rate { prepare(rate: rate) }
+                    hold()
+                }
+            }
+        ]
+        // Nothing has played yet, so this is the mode chosen in the Apple TV's settings.
+        meter = RefreshMeter { measured in
+            meter = nil
+            rate = measured
+            prepare(rate: measured)
+            hold()
         }
     }
 
-    // Withdraws a mode that a player library requested.
-    static func reset() {
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows where window.avDisplayManager.preferredDisplayCriteria != nil {
-                window.avDisplayManager.preferredDisplayCriteria = nil
-            }
+    // Player libraries can ask for another mode, so this also runs when playback starts and ends.
+    static func hold() {
+        guard let held else { return }
+        for window in windows where window.avDisplayManager.isDisplayCriteriaMatchingEnabled
+            && window.avDisplayManager.preferredDisplayCriteria !== held {
+            window.avDisplayManager.preferredDisplayCriteria = held
+            log("mode requested")
         }
+    }
+
+    private static var windows: [UIWindow] {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+    }
+
+    private static func prepare(rate: Double) {
+        let label = String(format: "%.2f Hz", rate)
+        guard windows.contains(where: { $0.avDisplayManager.isDisplayCriteriaMatchingEnabled }) else {
+            status = label + " · Match Content off"
+            return
+        }
+        // Asking for SDR would itself cause a switch if the Apple TV is set to HDR.
+        guard UIScreen.main.currentEDRHeadroom <= 1 else {
+            status = label + " · HDR, not held"
+            return
+        }
+        guard #available(tvOS 17.0, *), let format = sdrFormat else {
+            status = label + " · SDR, not held"
+            return
+        }
+        held = AVDisplayCriteria(refreshRate: Float(rate), formatDescription: format)
+        status = label + " · SDR, held"
+    }
+
+    private static var sdrFormat: CMFormatDescription? {
+        let extensions: [CFString: Any] = [
+            kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_709_2,
+            kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_ITU_R_709_2,
+            kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2
+        ]
+        var format: CMFormatDescription?
+        CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_HEVC, width: 3_840, height: 2_160,
+                                       extensions: extensions as CFDictionary, formatDescriptionOut: &format)
+        return format
+    }
+
+    private static func log(_ event: String) {
+        let state: String
+        switch UIApplication.shared.applicationState {
+        case .active: state = "in app"
+        case .inactive: state = "leaving"
+        default: state = "background"
+        }
+        let screen = UIScreen.main
+        events.append(String(format: "%.0f s · %@ · %@ · %d Hz · HDR %.1f", ProcessInfo.processInfo.systemUptime - launched,
+                             event, state, screen.maximumFramesPerSecond, screen.currentEDRHeadroom))
+        if events.count > 8 { events.removeFirst() }
+    }
+    private static let launched = ProcessInfo.processInfo.systemUptime
+
+    // TVs distinguish 59.94 Hz from 60 Hz, which UIScreen rounds.
+    nonisolated static func nearestRate(_ measured: Double) -> Double {
+        let rates: [Double] = [24_000 / 1_001, 24, 25, 30_000 / 1_001, 30, 50, 60_000 / 1_001, 60]
+        return rates.min { abs($0 - measured) < abs($1 - measured) } ?? measured
+    }
+}
+
+@MainActor
+private final class RefreshMeter: NSObject {
+    private let completion: (Double) -> Void
+    private var link: CADisplayLink?
+    private var first: CFTimeInterval?
+
+    init(completion: @escaping (Double) -> Void) {
+        self.completion = completion
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let first else { self.first = link.timestamp; return }
+        let elapsed = link.timestamp - first
+        // Frames can be missed while the app opens, so count display refreshes by their length.
+        guard elapsed >= 2, link.duration > 0 else { return }
+        let frames = (elapsed / link.duration).rounded()
+        link.invalidate()
+        self.link = nil
+        completion(TVDisplayMode.nearestRate(frames / elapsed))
     }
 }
 

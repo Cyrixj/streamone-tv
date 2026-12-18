@@ -158,6 +158,13 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertNil(store.preferredEngine(channelID: "live:1", now: start + 9 * day))
     }
 
+    func testRefreshRateMeasurementFindsTheTVMode() {
+        XCTAssertEqual(TVDisplayMode.nearestRate(59.9412), 60_000 / 1_001)
+        XCTAssertEqual(TVDisplayMode.nearestRate(59.998), 60)
+        XCTAssertEqual(TVDisplayMode.nearestRate(50.004), 50)
+        XCTAssertEqual(TVDisplayMode.nearestRate(23.975), 24_000 / 1_001)
+    }
+
     func testStreamSummaryNamesResolutionAndSound() {
         var video = PlaybackVideoDiagnostics()
         XCTAssertEqual(video.summary, [])

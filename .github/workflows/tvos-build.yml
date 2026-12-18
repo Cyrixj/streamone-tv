@@ -245,6 +245,8 @@ jobs:
 
       - name: Run playback, navigation, and performance tests
         id: tests
+        # The simulator can freeze.
+        timeout-minutes: 50
         shell: bash
         env:
           SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
