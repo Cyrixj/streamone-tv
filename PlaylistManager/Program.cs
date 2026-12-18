@@ -195,15 +195,30 @@ app.MapPost("/v1/pair/status", async (HttpContext ctx) =>
 });
 app.MapPost("/v1/sync", async (HttpContext ctx) =>
 {
+    var requestID = Guid.NewGuid().ToString("N");
+    ctx.Response.Headers["X-StreamNit-Request-ID"] = requestID;
+    IResult Reject(string code, string reason) =>
+        Results.BadRequest(new { code, reason, requestID, endpoint = "/v1/sync" });
     var device = Auth(ctx);
     if (device is null) return Results.Unauthorized();
-    var request = await Read<SyncRequest>(ctx);
-    if (request.AccountID != device.AccountID || request.AppliedVersion < -1 ||
-        (request.Categories is not null && !RulesValidation.Categories(request.Categories)) ||
-        (request.Favorites is not null && (request.Favorites.Length > 300000 || request.Favorites.Any(k => !RulesValidation.Key(k)))) ||
-        (request.InitialRules is not null && RulesValidation.Check(request.InitialRules) is not null) ||
-        (request.Catalog is { } c && !RulesValidation.Items(c.Kind, c.CategoryID, c.Items))) return Results.BadRequest();
-    return Reply(store.Sync(device, request, DateTimeOffset.UtcNow));
+    try
+    {
+        var request = await Read<SyncRequest>(ctx);
+        if (request.AccountID != device.AccountID) return Reject("account_mismatch", "The selected library differs from this pairing.");
+        if (request.AppliedVersion < -1) return Reject("invalid_version", "The applied configuration version is invalid.");
+        if (request.Categories is not null && !RulesValidation.Categories(request.Categories))
+            return Reject("invalid_categories", "Category metadata contains an invalid field or exceeds the limit.");
+        if (request.Favorites is not null &&
+            (request.Favorites.Length > 300000 || request.Favorites.Any(k => !RulesValidation.Key(k))))
+            return Reject("invalid_favorites", "Favorites metadata contains an invalid identifier or exceeds the limit.");
+        if (request.InitialRules is not null && RulesValidation.Check(request.InitialRules) is { } rulesError)
+            return Reject("invalid_rules", rulesError);
+        if (request.Catalog is { } c && !RulesValidation.Items(c.Kind, c.CategoryID, c.Items))
+            return Reject("invalid_catalog", "Catalog items contain invalid identifiers, names or duplicates.");
+        return Reply(store.Sync(device, request, DateTimeOffset.UtcNow));
+    }
+    catch (JsonException) { return Reject("invalid_json", "The synchronization request could not be decoded."); }
+    catch (InvalidDataException) { return Reject("unknown_category", "The catalog category is unavailable."); }
 });
 app.MapPost("/v1/unpair", (HttpContext ctx) =>
 {

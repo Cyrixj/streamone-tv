@@ -155,6 +155,10 @@ async function browserTest(adminPort) {
   assert.equal((await admin("/api/save/" + accountID, { expectedVersion: 0, rules })).data.version, 1);
   assert.equal((await admin("/api/save/" + accountID, { expectedVersion: 0, rules })).status, 409);
   assert.equal((await admin("/api/save/" + accountID, { expectedVersion: 1, rules: { ...rules, format: 9 } })).status, 400);
+  const rejectedMetadata = await sync({ categories: [{ kind: "live", id: "bad id", name: "Unusual category" }] });
+  assert.equal(rejectedMetadata.status, 400);
+  assert.equal(rejectedMetadata.data.code, "invalid_categories");
+  assert.match(rejectedMetadata.data.requestID, /^[a-f0-9]{32}$/);
   const applied = await sync({}); assert.equal(applied.data.rules.version, 1);
   assert.equal((await tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: 1 }, token)).data.rules, undefined);
   await browserTest(adminPort);
@@ -162,6 +166,23 @@ async function browserTest(adminPort) {
   session.csrf = (await fetch(base + "/api/session", { headers: { Cookie: cookie } }).then(r => r.json())).csrf;
   const restored = await tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: -1 }, token);
   assert.equal(restored.data.rules.version, 3);
+  const physicalCategories = Array.from({ length: 927 }, (_, i) =>
+    ({ kind: "live", id: String(i), name: "Category " + i }));
+  assert.equal((await tlsRequest(lanPort, pin, "/v1/sync",
+    { accountID, appliedVersion: 0, categories: physicalCategories }, token)).status, 200);
+  const physicalRules = (await admin("/api/profile/" + accountID)).data.rules;
+  physicalRules.fullLibrary = false;
+  for (let i = 0; i < 927; i++)
+    physicalRules.categories["live:" + i] = { visible: i < 14 };
+  assert.equal((await admin("/api/save/" + accountID,
+    { expectedVersion: 3, rules: physicalRules })).data.version, 4);
+  const versionFour = await tlsRequest(lanPort, pin, "/v1/sync",
+    { accountID, appliedVersion: 0 }, token);
+  assert.equal(versionFour.data.rules.version, 4);
+  assert.equal(Object.values(versionFour.data.rules.categories).filter(c => c.visible).length, 14);
+  assert.equal(Object.values(versionFour.data.rules.categories).filter(c => !c.visible).length, 913);
+  assert.equal((await tlsRequest(lanPort, pin, "/v1/sync",
+    { accountID, appliedVersion: 4 }, token)).data.rules, undefined);
   assert.equal((await admin("/api/profile/" + accountID)).data.catalogCounts[0].count, 100000);
   const devices = (await admin("/api/overview")).data.state.devices;
   assert.equal((await admin("/api/revoke", { deviceID: devices[0].id })).status, 200);

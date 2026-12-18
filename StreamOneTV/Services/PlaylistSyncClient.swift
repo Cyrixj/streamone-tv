@@ -97,6 +97,11 @@ private struct SyncResponse: Decodable {
     let requested: [String]
     let devices: [PlaylistDevice]
 }
+private struct SyncRejection: Decodable {
+    let code: String
+    let reason: String
+    let requestID: String
+}
 struct PlaylistPairStart: Decodable {
     let pairingID: String
     let code: String
@@ -112,7 +117,7 @@ private struct Hello: Decodable {
 }
 
 enum PlaylistConnectionError: Error, LocalizedError {
-    case address, trust, response(Int), invalid, expired
+    case address, trust, response(Int), rejected(Int, String, String, String), invalid, expired
     var errorDescription: String? {
         switch self {
         case .address: return "Enter the HTTPS address shown on your PC, using its local IPv4 address and port 18766."
@@ -121,6 +126,8 @@ enum PlaylistConnectionError: Error, LocalizedError {
             if code == 401 { return "This pairing was revoked or expired. Pair again." }
             if code == 429 { return "Too many attempts. Wait a few minutes and try again." }
             return "The PC returned an error (\(code))."
+        case .rejected(let status, let code, let reason, let requestID):
+            return "Sync /v1/sync HTTP \(status): \(reason) [\(code), request \(requestID)]"
         case .invalid: return "The PC returned an invalid response."
         case .expired: return "The pairing request expired. Start a new request."
         }
@@ -206,7 +213,13 @@ final class PlaylistSyncClient {
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw PlaylistConnectionError.invalid }
-        guard (200..<300).contains(http.statusCode) else { throw PlaylistConnectionError.response(http.statusCode) }
+        guard (200..<300).contains(http.statusCode) else {
+            if path == "v1/sync", let rejection = try? JSONDecoder().decode(SyncRejection.self, from: data) {
+                throw PlaylistConnectionError.rejected(http.statusCode, rejection.code,
+                    rejection.reason, rejection.requestID)
+            }
+            throw PlaylistConnectionError.response(http.statusCode)
+        }
         guard data.count <= 32 * 1024 * 1024 else { throw PlaylistConnectionError.invalid }
         return try JSONDecoder().decode(R.self, from: data)
     }

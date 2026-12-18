@@ -367,6 +367,7 @@ final class PlaylistManager: ObservableObject {
         defer { synchronizing = false }
         let started = Date()
         lastAttempt = started
+        status = "Synchronizing."
         do {
             if !connected {
                 for companion in companions.prefix(16) where p.fingerprint.hasPrefix(companion.fingerprintHint) {
@@ -381,10 +382,9 @@ final class PlaylistManager: ObservableObject {
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             let client = PlaylistSyncClient(address: url, fingerprint: p.fingerprint)
             let needsCatalog = sendCatalog || (lastCatalogDate.map { Date().timeIntervalSince($0) > 600 } ?? true)
-            let categories = needsCatalog ? (try? await catalogCategories()) : nil
             let response = try await client.sync(account: state.accountID, pairing: p,
-                version: sendInitial ? -1 : rules.version, categories: categories, catalog: nil,
-                favorites: favorites(), initialRules: sendInitial && state.hasSynced ? rules : nil)
+                version: sendInitial ? -1 : rules.version, categories: nil, catalog: nil,
+                favorites: nil, initialRules: sendInitial && state.hasSynced ? rules : nil)
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             if let next = response.0 {
                 receivedVersion = next.version
@@ -438,13 +438,34 @@ final class PlaylistManager: ObservableObject {
             }
             devices = response.2
             sendInitial = false
-            if categories != nil { sendCatalog = false; lastCatalogDate = Date() }
+            if needsCatalog, let categories = try? await catalogCategories() {
+                do {
+                    _ = try await client.sync(account: state.accountID, pairing: p, version: rules.version,
+                        categories: categories, catalog: nil, favorites: nil, initialRules: nil)
+                    sendCatalog = false
+                    lastCatalogDate = Date()
+                } catch {
+                    sendCatalog = true
+                    status = "Playlist rules saved. Catalog metadata upload failed: " + safeError(error)
+                }
+            }
+            do {
+                _ = try await client.sync(account: state.accountID, pairing: p, version: rules.version,
+                    categories: nil, catalog: nil, favorites: favorites(), initialRules: nil)
+            } catch {
+                status = "Playlist rules saved. Favorites upload failed: " + safeError(error)
+            }
             var requests = response.1
             for _ in 0..<3 {
-                guard let key = requests.first, let upload = try await catalog(key) else { break }
-                let next = try await client.sync(account: state.accountID, pairing: p, version: rules.version,
-                    categories: nil, catalog: upload, favorites: nil, initialRules: nil)
-                requests = next.1
+                do {
+                    guard let key = requests.first, let upload = try await catalog(key) else { break }
+                    let next = try await client.sync(account: state.accountID, pairing: p, version: rules.version,
+                        categories: nil, catalog: upload, favorites: nil, initialRules: nil)
+                    requests = next.1
+                } catch {
+                    status = "Playlist rules saved. Catalog items upload failed: " + safeError(error)
+                    break
+                }
                 if !requests.isEmpty { try await Task.sleep(nanoseconds: 1_000_000_000) }
             }
             guard !Task.isCancelled, pairing?.token == p.token else { return }
@@ -452,7 +473,9 @@ final class PlaylistManager: ObservableObject {
             UserDefaults.standard.set(lastSync, forKey: "StreamOneTV.playlist.lastSync." + scope)
             syncSeconds = Date().timeIntervalSince(started)
             connected = true
-            status = notificationPending ? "Configuration saved here. Library refresh pending." : "Synchronized."
+            if !status.contains("upload failed") {
+                status = notificationPending ? "Configuration saved here. Library refresh pending." : "Synchronized."
+            }
         } catch {
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             connected = false
