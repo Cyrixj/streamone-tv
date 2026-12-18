@@ -304,7 +304,8 @@ final class StreamOneTVUITests: XCTestCase {
         let home = showcase(section: "home", theme: theme)
         if newTheme {
             XCTAssertTrue(home.buttons["home-item-movies:movie-1"].firstMatch.waitForExistence(timeout: 15))
-            let recent = home.buttons["home-item-live:test-1"]
+            // The same channel also appears below in Favorite Channels.
+            let recent = home.buttons.matching(identifier: "home-item-live:test-1").firstMatch
             focus(recent, with: .up)
             XCTAssertTrue(recent.exists && recent.hasFocus)
         } else {
