@@ -70,10 +70,11 @@ struct PlaybackProgressStore {
     }
 }
 
-// Remembers live channels that showed no picture in AVPlayer but did in VLC. It is a hint:
+// Remembers the player that showed a picture after another showed none. It is a hint:
 // providers change encodings, so entries expire. Stream addresses are never stored.
 struct PlaybackCompatibilityStore {
     struct Entry: Codable, Equatable {
+        var engine: String
         var failures: Int
         var recordedAt: Date
         var environment: String
@@ -86,7 +87,7 @@ struct PlaybackCompatibilityStore {
     private let environment: String
 
     init(accountScope: String, defaults: UserDefaults = .standard, environment: String = Self.currentEnvironment) {
-        storageKey = "StreamOneTV.playbackCompatibility.v1.\(accountScope)"
+        storageKey = "StreamOneTV.playbackCompatibility.v2.\(accountScope)"
         self.defaults = defaults
         self.environment = environment
     }
@@ -99,16 +100,17 @@ struct PlaybackCompatibilityStore {
         return [version, commit, ProcessInfo.processInfo.operatingSystemVersionString].joined(separator: "|")
     }
 
-    func prefersVLC(channelID: String, now: Date = Date()) -> Bool {
-        guard let entry = load()[channelID], entry.environment == environment else { return false }
+    func preferredEngine(channelID: String, now: Date = Date()) -> PlaybackEngineMode? {
+        guard let entry = load()[channelID], entry.environment == environment else { return nil }
         let age = now.timeIntervalSince(entry.recordedAt)
-        return age >= 0 && age < (entry.failures > 1 ? 30 : 7) * Self.day
+        guard age >= 0, age < (entry.failures > 1 ? 30 : 7) * Self.day else { return nil }
+        return PlaybackEngineMode(rawValue: entry.engine)
     }
 
-    func recordVLCNeeded(channelID: String, now: Date = Date()) {
+    func record(channelID: String, engine: PlaybackEngineMode, now: Date = Date()) {
         var entries = load()
         let previous = entries[channelID].flatMap { $0.environment == environment ? $0.failures : nil } ?? 0
-        entries[channelID] = Entry(failures: previous + 1, recordedAt: now, environment: environment)
+        entries[channelID] = Entry(engine: engine.rawValue, failures: previous + 1, recordedAt: now, environment: environment)
         if entries.count > Self.maximumEntries {
             let newest = entries.sorted { $0.value.recordedAt > $1.value.recordedAt }.prefix(Self.maximumEntries)
             entries = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })

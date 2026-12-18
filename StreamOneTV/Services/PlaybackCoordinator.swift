@@ -6,9 +6,39 @@ import UIKit
 
 enum PlaybackEngineMode: String, CaseIterable, Identifiable {
     case automatic = "Automatic"
+    case metal = "Metal"
     case avPlayer = "AVPlayer"
     case vlc = "VLC"
     var id: String { rawValue }
+
+    @MainActor static var available: [Self] { allCases.filter { $0 != .metal || MetalPlayer.isAvailable } }
+}
+
+// The order Automatic uses for live TV. Films and series start with AVPlayer, which supports
+// embedded subtitles, and use Metal only when the others fail.
+enum PlaybackEngineOrder {
+    static let standard: [PlaybackEngineMode] = [.metal, .avPlayer, .vlc]
+
+    static func parse(_ value: String) -> [PlaybackEngineMode] {
+        var order = value.split(separator: ",").compactMap { PlaybackEngineMode(rawValue: String($0)) }
+            .filter { $0 != .automatic }
+        var seen = Set<PlaybackEngineMode>()
+        order = order.filter { seen.insert($0).inserted }
+        return order + standard.filter { !seen.contains($0) }
+    }
+
+    static func movingFirst(_ engine: PlaybackEngineMode, in value: String) -> String {
+        ([engine] + parse(value).filter { $0 != engine }).map(\.rawValue).joined(separator: ",")
+    }
+
+    @MainActor static func plan(isLive: Bool, hasNativeCandidate: Bool, remembered: PlaybackEngineMode?,
+                                saved: String = UserDefaults.standard.string(forKey: ConnectionPreferences.engineOrderKey) ?? "")
+        -> [PlaybackEngineMode] {
+        var plan = (isLive ? parse(saved) : [.avPlayer, .vlc, .metal]).filter(PlaybackEngineMode.available.contains)
+        if !hasNativeCandidate { plan.removeAll { $0 == .avPlayer } }
+        if let remembered, plan.contains(remembered) { plan = [remembered] + plan.filter { $0 != remembered } }
+        return plan
+    }
 }
 
 @MainActor
@@ -16,6 +46,7 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var mode: PlaybackEngineMode = .automatic
     @Published private(set) var av: AVPlayerPlaybackEngine?
     @Published private(set) var vlc: VLCPlaybackEngine?
+    @Published private(set) var metal: MetalPlaybackEngine?
     private var subscriptions = Set<AnyCancellable>()
     private var interruptionObserver: AnyCancellable?
     private var priorFailures: [String] = []
@@ -28,9 +59,9 @@ final class PlaybackCoordinator: ObservableObject {
     private var kind: String
     private var resumeEnabled: Bool
     private let compatibility: PlaybackCompatibilityStore?
-    private var usingRememberedVLC = false
-    private var skipsMemory = false
-    private var silentDecoderCandidate: Int?
+    private var remainingEngines: [PlaybackEngineMode] = []
+    private var usingRememberedEngine = false
+    private var noPictureCandidate: Int?
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
          parentID: String?, title: String, kind: String, resumeEnabled: Bool,
@@ -59,24 +90,33 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     var state: PlaybackState {
-        if let vlc {
-            if usingRememberedVLC, case .failed = vlc.state { return .preparing }
-            return vlc.state
-        }
-        guard let av else { return .idle }
-        if mode == .automatic, !source.urls.isEmpty, case .failed = av.state { return .preparing }
-        return av.state
+        let current = metal?.state ?? vlc?.state ?? av?.state ?? .idle
+        // The next player takes over, so this is not the viewer's final result yet.
+        if case .failed = current, !remainingEngines.isEmpty { return .preparing }
+        return current
     }
     var diagnostics: PlaybackDiagnostics {
-        var info = vlc?.diagnostics ?? av?.diagnostics ?? PlaybackDiagnostics()
+        var info = metal?.diagnostics ?? vlc?.diagnostics ?? av?.diagnostics ?? PlaybackDiagnostics()
         info.failures = Array((priorFailures + info.failures).suffix(12))
         return info
     }
-    var audioTracks: [String] { vlc?.audioTracks ?? av?.audioTracks ?? [] }
-    var subtitleTracks: [String] { vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
-    var engineName: String { vlc == nil ? "AVPlayer" : "VLC" }
+    var audioTracks: [String] { metal?.audioTracks ?? vlc?.audioTracks ?? av?.audioTracks ?? [] }
+    var subtitleTracks: [String] { metal != nil ? [] : vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
+    var engineName: String { metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
+
+    // Player, resolution and sound, once a picture is playing.
+    var streamSummary: String? {
+        switch state {
+        case .playing, .paused, .buffering: break
+        case .idle, .preparing, .finished, .failed: return nil
+        }
+        let video = diagnostics.video
+        guard video.readiness.canPlay else { return nil }
+        return ([engineName] + video.summary).joined(separator: " • ")
+    }
     var formats: [PlaybackFormat] { source.formats }
     var canSeek: Bool {
+        if let metal { return metal.isSeekable }
         if let vlc { return vlc.isSeekable }
         return !(av?.player.currentItem?.seekableTimeRanges.isEmpty ?? true)
     }
@@ -84,7 +124,8 @@ final class PlaybackCoordinator: ObservableObject {
     func togglePlayback() {
         // Pausing a failed or finished stream would hide its Retry and Play Again actions.
         if state.isTerminal { retry(); return }
-        if let vlc { vlc.togglePause() }
+        if let metal { metal.togglePause() }
+        else if let vlc { vlc.togglePause() }
         else if let av {
             if av.state == .paused { av.play() } else { av.pause() }
         }
@@ -93,11 +134,13 @@ final class PlaybackCoordinator: ObservableObject {
     func enterBackground() {
         av?.suspend()
         vlc?.suspend()
+        metal?.suspend()
     }
 
     func returnToForeground() {
         av?.resumeFromSuspension()
         vlc?.resumeFromSuspension()
+        metal?.resumeFromSuspension()
     }
 
     func setPlaying(_ playing: Bool) {
@@ -111,6 +154,7 @@ final class PlaybackCoordinator: ObservableObject {
 
     func seek(seconds: Int32) {
         guard canSeek else { return }
+        if let metal { metal.jump(seconds: seconds); return }
         if let vlc { vlc.jump(seconds: seconds); return }
         guard let player = av?.player else { return }
         let current = player.currentTime().seconds
@@ -126,27 +170,28 @@ final class PlaybackCoordinator: ObservableObject {
         mode = newMode
         if persist { UserDefaults.standard.set(newMode.rawValue, forKey: ConnectionPreferences.playbackModeKey) }
         if oldMode != newMode { resetAttemptHistory() }
-        if newMode == .vlc {
-            usingRememberedVLC = false
-            if vlc == nil { startVLC() }
-        } else if av == nil || vlc != nil || oldMode != newMode {
-            startPreferredEngine()
-        }
+        let alreadyRunning = (newMode == .vlc && vlc != nil) || (newMode == .metal && metal != nil)
+            || (oldMode == newMode && (av != nil || newMode == .automatic))
+        if alreadyRunning, newMode != .automatic { remainingEngines = [] }
+        if !alreadyRunning { startPreferredEngine() }
     }
 
     func selectCandidate(_ index: Int) {
-        if let vlc { vlc.selectCandidate(index) } else { av?.selectCandidate(index) }
+        if let metal { metal.selectCandidate(index) }
+        else if let vlc { vlc.selectCandidate(index) } else { av?.selectCandidate(index) }
     }
 
     func retry() {
         resetAttemptHistory()
-        if mode == .automatic, vlc != nil { startPreferredEngine() }
+        if mode == .automatic { startPreferredEngine() }
+        else if let metal { metal.selectCandidate(0) }
         else if let vlc { vlc.selectCandidate(0) }
         else { av?.retry() }
     }
 
     func selectAudioTrack(at index: Int?) {
-        if let vlc { vlc.selectAudioTrack(at: index) } else { av?.selectAudioTrack(at: index) }
+        if let metal { metal.selectAudioTrack(at: index) }
+        else if let vlc { vlc.selectAudioTrack(at: index) } else { av?.selectAudioTrack(at: index) }
     }
 
     func selectSubtitleTrack(at index: Int?) {
@@ -169,50 +214,72 @@ final class PlaybackCoordinator: ObservableObject {
     private func resetAttemptHistory() {
         priorFailures = []
         previousAVDiagnostics = nil
-        skipsMemory = false
-        silentDecoderCandidate = nil
+        noPictureCandidate = nil
     }
 
     private func startPreferredEngine() {
         PlaybackAudioSession.activate()
-        usingRememberedVLC = false
-        if mode == .vlc {
-            startVLC()
-        } else if mode == .automatic, !source.urls.isEmpty, source.nativeCandidateIndices.isEmpty {
-            priorFailures = ["Automatic · Source URL suggests raw MPEG-TS or Matroska/WebM. Trying VLC first."]
-            startVLC()
-        } else if mode == .automatic, !skipsMemory, let channel = rememberedChannelID,
-                  compatibility?.prefersVLC(channelID: channel) == true {
-            priorFailures = ["Automatic · AVPlayer showed no picture on this channel before. Starting with VLC."]
-            usingRememberedVLC = true
-            startVLC()
-        } else {
-            startAV()
+        usingRememberedEngine = false
+        guard mode == .automatic, !source.urls.isEmpty else {
+            remainingEngines = []
+            start(mode == .automatic ? .avPlayer : mode)
+            return
         }
+        let remembered = rememberedChannelID.flatMap { compatibility?.preferredEngine(channelID: $0) }
+        let hasNativeCandidate = !source.nativeCandidateIndices.isEmpty
+        var plan = PlaybackEngineOrder.plan(isLive: kind == "live", hasNativeCandidate: hasNativeCandidate,
+                                            remembered: remembered)
+        if let remembered, plan.first == remembered {
+            usingRememberedEngine = true
+            priorFailures = ["Automatic · Another player showed no picture on this channel before. Starting with \(remembered.rawValue)."]
+        } else if !hasNativeCandidate, plan.first == .vlc {
+            priorFailures = ["Automatic · Source URL suggests raw MPEG-TS or Matroska/WebM. Trying VLC first."]
+        }
+        let first = plan.isEmpty ? .vlc : plan.removeFirst()
+        remainingEngines = plan
+        start(first)
     }
 
     private var rememberedChannelID: String? { kind == "live" ? progressID : nil }
 
-    private func followVLC(_ state: PlaybackState, engine: VLCPlaybackEngine) {
-        guard vlc === engine, mode == .automatic, let channel = rememberedChannelID else { return }
-        if case .failed = state, usingRememberedVLC {
-            // The remembered choice no longer works. Forget it and let AVPlayer try once.
-            compatibility?.remove(channelID: channel)
-            priorFailures += engine.diagnostics.failures
-            skipsMemory = true
-            startPreferredEngine()
-        } else if state == .playing, engine.hasVideoOutput, silentDecoderCandidate == engine.candidateIndex {
-            silentDecoderCandidate = nil
-            compatibility?.recordVLCNeeded(channelID: channel)
+    private func start(_ engine: PlaybackEngineMode) {
+        switch engine {
+        case .metal:
+            if let makeBackend = MetalPlayer.makeBackend { startMetal(makeBackend) } else { startVLC() }
+        case .vlc: startVLC()
+        case .avPlayer, .automatic: startAV()
         }
+    }
+
+    // Called when the current player failed. A nil candidate means it was not a missing picture.
+    private func startNextEngine(failures: [String], noPictureCandidate candidate: Int?) {
+        guard mode == .automatic else { return }
+        if usingRememberedEngine, let channel = rememberedChannelID {
+            // The remembered choice no longer works.
+            usingRememberedEngine = false
+            compatibility?.remove(channelID: channel)
+        }
+        guard !remainingEngines.isEmpty else { return }
+        priorFailures += failures
+        noPictureCandidate = candidate
+        start(remainingEngines.removeFirst())
+    }
+
+    private func rememberIfNeeded(_ engine: PlaybackEngineMode, candidate: Int?, showsPicture: Bool) {
+        guard mode == .automatic, showsPicture, let channel = rememberedChannelID,
+              let failed = noPictureCandidate, failed == candidate else { return }
+        noPictureCandidate = nil
+        compatibility?.record(channelID: channel, engine: engine)
     }
 
     private func clearEngines() {
         subscriptions.removeAll()
         av?.stop()
         vlc?.stop()
+        metal?.stop()
         av = nil
         vlc = nil
+        metal = nil
     }
 
     private func startAV() {
@@ -224,14 +291,38 @@ final class PlaybackCoordinator: ObservableObject {
         engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
         engine.$state.sink { [weak self, weak engine] state in
-            guard case .failed = state else { return }
+            guard state == .playing || state.isTerminal else { return }
             Task { @MainActor [weak self, weak engine] in
-                guard let self, let engine, self.av === engine, self.mode == .automatic,
-                      !self.source.urls.isEmpty else { return }
-                self.priorFailures = engine.diagnostics.failures
-                self.previousAVDiagnostics = engine.diagnostics
-                self.silentDecoderCandidate = engine.failedWithSilentDecoder ? engine.candidateIndex : nil
-                self.startVLC()
+                guard let self, let engine, self.av === engine else { return }
+                if case .failed = state {
+                    self.previousAVDiagnostics = engine.diagnostics
+                    self.startNextEngine(failures: engine.diagnostics.failures,
+                                         noPictureCandidate: engine.failedWithSilentDecoder ? engine.candidateIndex : nil)
+                } else if state == .playing {
+                    self.rememberIfNeeded(.avPlayer, candidate: engine.candidateIndex,
+                                          showsPicture: engine.diagnostics.video.readiness != .audioOnly)
+                }
+            }
+        }.store(in: &subscriptions)
+    }
+
+    private func startMetal(_ makeBackend: @escaping MetalPlayer.Factory) {
+        clearEngines()
+        let engine = MetalPlaybackEngine(source: source, progressStore: progressStore, progressID: progressID,
+            parentID: parentID, title: title, kind: kind, resumeEnabled: resumeEnabled, makeBackend: makeBackend)
+        metal = engine
+        engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &subscriptions)
+        engine.$state.sink { [weak self, weak engine] state in
+            guard state == .playing || state.isTerminal else { return }
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, let engine, self.metal === engine else { return }
+                if case .failed = state {
+                    self.startNextEngine(failures: engine.diagnostics.failures,
+                                         noPictureCandidate: engine.failedWithoutPicture ? engine.candidateIndex : nil)
+                } else if state == .playing {
+                    self.rememberIfNeeded(.metal, candidate: engine.candidateIndex, showsPicture: engine.hasVideoOutput)
+                }
             }
         }.store(in: &subscriptions)
     }
@@ -246,8 +337,12 @@ final class PlaybackCoordinator: ObservableObject {
         engine.$state.sink { [weak self, weak engine] state in
             guard state == .playing || state.isTerminal else { return }
             Task { @MainActor [weak self, weak engine] in
-                guard let engine else { return }
-                self?.followVLC(state, engine: engine)
+                guard let self, let engine, self.vlc === engine else { return }
+                if case .failed = state {
+                    self.startNextEngine(failures: engine.diagnostics.failures, noPictureCandidate: nil)
+                } else if state == .playing {
+                    self.rememberIfNeeded(.vlc, candidate: engine.candidateIndex, showsPicture: engine.hasVideoOutput)
+                }
             }
         }.store(in: &subscriptions)
     }
@@ -530,6 +625,7 @@ final class VLCPlaybackEngine: ObservableObject {
         if let codec = video?["codec"] as? NSNumber {
             info.videoCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
         }
+        info.audioChannels = (audio?["channelsNumber"] as? NSNumber)?.intValue
         if let codec = audio?["codec"] as? NSNumber {
             info.audioCodec = PlaybackVideoDiagnostics.fourCC(codec.uint32Value, littleEndian: true)
         }

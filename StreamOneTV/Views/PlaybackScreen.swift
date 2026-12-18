@@ -57,6 +57,7 @@ struct PlaybackScreen: View {
     }
     @State private var activeTrackPicker: TrackPicker?
     @State private var showingDiagnostics = false
+    @State private var announcedStream = false
     @State private var bannerTask: Task<Void, Never>?
     @State private var commandTargets: [(MPRemoteCommand, Any)] = []
     @State private var lastToggle = TimeInterval.zero
@@ -109,8 +110,12 @@ struct PlaybackScreen: View {
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     engine.returnToForeground()
                 }
-            if let vlc = engine.vlc {
-                VLCVideoSurface(engine: vlc)
+            if let metal = engine.metal {
+                HostedVideoSurface(video: metal.videoView)
+                    .ignoresSafeArea()
+                    .accessibilityIdentifier("streamVideoPlayer")
+            } else if let vlc = engine.vlc {
+                HostedVideoSurface(video: vlc.videoView)
                     .ignoresSafeArea()
                     .accessibilityIdentifier("streamVideoPlayer")
             } else if let av = engine.av {
@@ -179,6 +184,7 @@ struct PlaybackScreen: View {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             bannerTask?.cancel()
             engine.stop()
+            MetalPlayer.restoreDisplayMode()
             PlaylistPlaybackGate.active = false
             NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
         }
@@ -240,6 +246,11 @@ struct PlaybackScreen: View {
         }
         .onChange(of: engine.state) { state in
             updateNowPlaying()
+            if state == .playing, !announcedStream {
+                // Show the player, resolution and sound once the channel has connected.
+                announcedStream = true
+                showBanner()
+            }
             if case .failed = state { failureFocused = true }
             guard case .finished = state, !isLive,
                   let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
@@ -252,6 +263,9 @@ struct PlaybackScreen: View {
         VStack(alignment: .leading, spacing: 18) {
             Spacer()
             Text(currentTitle).font(.title2.weight(.bold)).lineLimit(2)
+            if let summary = engine.streamSummary {
+                Text(summary).font(.callout.weight(.semibold)).foregroundStyle(StreamDesign.muted)
+            }
             HStack(spacing: 12) {
                 Button(engine.state == .paused ? "Play" : "Pause") { engine.togglePlayback() }
                     .focused($controlFocused)
@@ -292,6 +306,10 @@ struct PlaybackScreen: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(currentTitle).font(.headline.weight(.bold))
                     .accessibilityIdentifier("channelBannerTitle")
+                if let summary = engine.streamSummary {
+                    Text(summary).font(.callout.weight(.semibold)).lineLimit(1)
+                        .accessibilityIdentifier("streamSummary")
+                }
                 if let programme = currentProgramme() {
                     Text(programme).font(.callout).foregroundStyle(StreamDesign.muted).lineLimit(1)
                 }
@@ -508,7 +526,7 @@ struct PlaybackScreen: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { interaction = .banner }
         bannerTask?.cancel()
         bannerTask = Task { @MainActor in
-            var duration: UInt64 = 2_000_000_000
+            var duration: UInt64 = announcedStream ? 4_000_000_000 : 2_000_000_000
             #if STREAMONE_UI_TESTING
             if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_BANNER"] == "1" { duration = 30_000_000_000 }
             #endif
@@ -536,6 +554,7 @@ struct PlaybackScreen: View {
         currentQueueIndex = index
         currentTitle = item.title
         currentArtwork = item.artwork
+        announcedStream = false
         engine.load(item)
         updateNowPlaying()
         onQueueItemChanged(item)
@@ -580,8 +599,10 @@ struct StreamNitPreviewVideo: View {
     var body: some View {
         ZStack {
             Color.black
-            if let vlc = coordinator.vlc {
-                VLCVideoSurface(engine: vlc)
+            if let metal = coordinator.metal {
+                HostedVideoSurface(video: metal.videoView)
+            } else if let vlc = coordinator.vlc {
+                HostedVideoSurface(video: vlc.videoView)
             } else if let av = coordinator.av {
                 StreamPlayerSurface(engine: av)
             }
@@ -628,7 +649,7 @@ private struct PlaybackDiagnosticsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        ForEach(PlaybackEngineMode.allCases) { mode in
+                        ForEach(PlaybackEngineMode.available) { mode in
                             Button(mode.rawValue + (engine.mode == mode ? " ✓" : "")) {
                                 engine.selectMode(mode)
                                 close()
@@ -658,6 +679,7 @@ private struct PlaybackDiagnosticsView: View {
                     diagnostic("Video output available", video.outputAvailable.map { $0 ? "Yes" : "No" })
                     diagnostic("Video codec", video.videoCodec)
                     diagnostic("Audio codec", video.audioCodec)
+                    diagnostic("Audio channels", video.audioChannels.map { String($0) })
                     diagnostic("Video resolution", video.resolution)
                     diagnostic("Frame rate", video.frameRate.map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) fps" })
                     diagnostic("Profile", video.profile)
@@ -768,7 +790,7 @@ private struct PlaybackDiagnosticsView: View {
     }
 }
 
-// Each VLC engine owns its view. SwiftUI keeps this container when one engine replaces
+// Each VLC or Metal engine owns its view. SwiftUI keeps this container when one engine replaces
 // another, so the container has to swap the hosted view itself.
 final class VLCContainerView: UIView {
     private weak var hosted: UIView?
@@ -790,18 +812,18 @@ final class VLCContainerView: UIView {
     }
 }
 
-private struct VLCVideoSurface: UIViewRepresentable {
-    let engine: VLCPlaybackEngine
+private struct HostedVideoSurface: UIViewRepresentable {
+    let video: UIView
 
     func makeUIView(context: Context) -> VLCContainerView {
         let container = VLCContainerView()
         container.clipsToBounds = true
         container.backgroundColor = .black
-        container.host(engine.videoView)
+        container.host(video)
         return container
     }
 
-    func updateUIView(_ container: VLCContainerView, context: Context) { container.host(engine.videoView) }
+    func updateUIView(_ container: VLCContainerView, context: Context) { container.host(video) }
 }
 
 private enum TrackPicker: Equatable {

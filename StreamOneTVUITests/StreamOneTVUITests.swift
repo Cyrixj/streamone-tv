@@ -112,6 +112,9 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed, app.debugDescription)
+        let summary = app.staticTexts["streamSummary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "The banner never showed the stream information.")
+        XCTAssertTrue(summary.label.contains("360p"), summary.label)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["hidePlaybackControlsButton"].waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.down)

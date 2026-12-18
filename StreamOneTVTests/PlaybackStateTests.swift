@@ -4,6 +4,27 @@ import CoreVideo
 import UIKit
 @testable import StreamOneTV
 
+@MainActor
+private final class FakeMetalBackend: MetalPlayerBackend {
+    let view = UIView()
+    var onEvent: ((MetalPlayerEvent) -> Void)?
+    private var startedAt: Date?
+    func prepare() { Task { @MainActor [weak self] in self?.onEvent?(.ready) } }
+    func play() { startedAt = startedAt ?? Date() }
+    func pause() {}
+    func stop() {}
+    func seek(to seconds: Double) {}
+    func selectAudioTrack(at index: Int) {}
+    func snapshot() -> MetalPlayerSnapshot {
+        let position = startedAt.map { 50_000 + Date().timeIntervalSince($0) } ?? 0
+        var details = PlaybackVideoDiagnostics()
+        details.resolution = "1920 × 1080"
+        details.audioChannels = 2
+        return MetalPlayerSnapshot(position: position, hasPicture: startedAt != nil, hasVideoTrack: true,
+                                   hasAudioTrack: true, details: details)
+    }
+}
+
 final class PlaybackStateTests: XCTestCase {
     func testVideoReadinessSeparatesAudioOnlySlowStartupAndMissingOutput() {
         var undecoded = PlaybackVideoMonitor()
@@ -122,19 +143,77 @@ final class PlaybackStateTests: XCTestCase {
         let day: TimeInterval = 86_400
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let store = PlaybackCompatibilityStore(accountScope: "fixture", defaults: defaults, environment: "one")
-        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start))
-        store.recordVLCNeeded(channelID: "live:1", now: start)
-        XCTAssertTrue(store.prefersVLC(channelID: "live:1", now: start + 6 * day))
-        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 8 * day))
-        store.recordVLCNeeded(channelID: "live:1", now: start + 8 * day)
-        XCTAssertTrue(store.prefersVLC(channelID: "live:1", now: start + 36 * day), "A repeated failure lasts longer")
-        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 39 * day))
+        XCTAssertNil(store.preferredEngine(channelID: "live:1", now: start))
+        store.record(channelID: "live:1", engine: .vlc, now: start)
+        XCTAssertEqual(store.preferredEngine(channelID: "live:1", now: start + 6 * day), .vlc)
+        XCTAssertNil(store.preferredEngine(channelID: "live:1", now: start + 8 * day))
+        store.record(channelID: "live:1", engine: .vlc, now: start + 8 * day)
+        XCTAssertEqual(store.preferredEngine(channelID: "live:1", now: start + 36 * day), .vlc, "A repeated failure lasts longer")
+        XCTAssertNil(store.preferredEngine(channelID: "live:1", now: start + 39 * day))
         let updated = PlaybackCompatibilityStore(accountScope: "fixture", defaults: defaults, environment: "two")
-        XCTAssertFalse(updated.prefersVLC(channelID: "live:1", now: start + 9 * day))
+        XCTAssertNil(updated.preferredEngine(channelID: "live:1", now: start + 9 * day))
         let other = PlaybackCompatibilityStore(accountScope: "other", defaults: defaults, environment: "one")
-        XCTAssertFalse(other.prefersVLC(channelID: "live:1", now: start + 9 * day))
+        XCTAssertNil(other.preferredEngine(channelID: "live:1", now: start + 9 * day))
         store.remove(channelID: "live:1")
-        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 9 * day))
+        XCTAssertNil(store.preferredEngine(channelID: "live:1", now: start + 9 * day))
+    }
+
+    func testStreamSummaryNamesResolutionAndSound() {
+        var video = PlaybackVideoDiagnostics()
+        XCTAssertEqual(video.summary, [])
+        video.resolution = "1920 × 1080"
+        video.audioChannels = 2
+        XCTAssertEqual(video.summary, ["1080p", "Stereo"])
+        video.resolution = "3840 × 2160"
+        video.hdr = "HLG"
+        video.audioChannels = 6
+        XCTAssertEqual(video.summary, ["4K", "HLG", "5.1"])
+        video = PlaybackVideoDiagnostics(resolution: "1920 × 800")
+        XCTAssertEqual(video.summary, ["1080p"])
+        video.resolution = "720 × 576"
+        XCTAssertEqual(video.summary, ["576p"])
+        video.resolution = "640 × 360"
+        XCTAssertEqual(video.summary, ["360p"])
+    }
+
+    @MainActor
+    func testPlayerOrderKeepsEveryPlayerOnce() {
+        XCTAssertEqual(PlaybackEngineOrder.parse(""), [.metal, .avPlayer, .vlc])
+        XCTAssertEqual(PlaybackEngineOrder.parse("VLC,Unknown,VLC,Automatic"), [.vlc, .metal, .avPlayer])
+        XCTAssertEqual(PlaybackEngineOrder.movingFirst(.avPlayer, in: ""), "AVPlayer,Metal,VLC")
+        let original = MetalPlayer.makeBackend
+        defer { MetalPlayer.makeBackend = original }
+        MetalPlayer.makeBackend = { _, _, _ in FakeMetalBackend() }
+        XCTAssertEqual(PlaybackEngineOrder.plan(isLive: true, hasNativeCandidate: true, remembered: nil, saved: ""),
+                       [.metal, .avPlayer, .vlc])
+        XCTAssertEqual(PlaybackEngineOrder.plan(isLive: true, hasNativeCandidate: false, remembered: .vlc, saved: ""),
+                       [.vlc, .metal])
+        XCTAssertEqual(PlaybackEngineOrder.plan(isLive: false, hasNativeCandidate: true, remembered: nil, saved: ""),
+                       [.avPlayer, .vlc, .metal])
+        MetalPlayer.makeBackend = nil
+        XCTAssertEqual(PlaybackEngineOrder.plan(isLive: true, hasNativeCandidate: true, remembered: nil, saved: ""),
+                       [.avPlayer, .vlc])
+    }
+
+    @MainActor
+    func testMetalPlaysLiveTVFirstAndSummarizesTheStream() async {
+        let original = MetalPlayer.makeBackend
+        defer { MetalPlayer.makeBackend = original }
+        MetalPlayer.makeBackend = { _, _, _ in FakeMetalBackend() }
+        let coordinator = PlaybackCoordinator(
+            source: PlaybackSource(url: URL(string: "http://127.0.0.1:1/live.m3u8")!), progressStore: nil, progressID: nil,
+            parentID: nil, title: "Metal fixture", kind: "live", resumeEnabled: false, initialMode: .automatic)
+        defer { coordinator.stop() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let container = VLCContainerView(frame: window.bounds)
+        window.addSubview(container)
+        guard let metal = coordinator.metal else { return XCTFail("Expected Metal first") }
+        container.host(metal.videoView)
+        XCTAssertNil(coordinator.streamSummary, "Nothing is announced before a picture")
+        let deadline = Date().addingTimeInterval(8)
+        while coordinator.state != .playing, Date() < deadline { try? await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(coordinator.state, .playing)
+        XCTAssertEqual(coordinator.streamSummary, "Metal • 1080p • Stereo")
     }
 
     func testSilentDecoderNeedsAWorkingLayerAndNoFrames() {

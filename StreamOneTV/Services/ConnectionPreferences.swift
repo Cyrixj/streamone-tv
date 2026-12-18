@@ -18,5 +18,6 @@ enum ConnectionPreferences {
     static let compactLiveKey = "StreamOneTV.compactLive"
     static let liveGridKey = "StreamOneTV.liveGrid"
     static let playbackModeKey = "StreamOneTV.playbackMode"
+    static let engineOrderKey = "StreamOneTV.playbackEngineOrder"
 
 }

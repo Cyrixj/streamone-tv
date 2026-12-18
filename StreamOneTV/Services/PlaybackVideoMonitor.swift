@@ -47,6 +47,8 @@ struct PlaybackVideoMonitor {
     // Only for live TV with proof that the decoder, and not the video layer, sends nothing.
     var nativeDecoderTimedOut: Bool { advancingWithoutOutput >= 5 && layout == .video }
 
+    var metalOutputTimedOut: Bool { advancingWithoutOutput >= 8 && layout != .audioOnly }
+
     func failure(decoded: Bool?) -> PlaybackVideoReadiness {
         if decoded == true { return .notPresented }
         if layout != .video { return .unconfirmed }
@@ -59,6 +61,7 @@ struct PlaybackVideoDiagnostics: Equatable {
     var readiness: PlaybackVideoReadiness = .waiting
     var videoCodec: String?
     var audioCodec: String?
+    var audioChannels: Int?
     var resolution: String?
     var frameRate: Double?
     var profile: String?
@@ -69,6 +72,28 @@ struct PlaybackVideoDiagnostics: Equatable {
     var decoded: Int?
     var displayed: Int?
     var dropped: Int?
+
+    // Short viewer-facing parts, such as "1080p" and "Stereo".
+    var summary: [String] {
+        var parts: [String] = []
+        let size = (resolution ?? "").split(separator: "×").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        if size.count == 2, size[0] > 0, size[1] > 0 {
+            // Wide films are cropped, so the width also decides the class.
+            let classes = [("4K", 3_840, 2_160), ("1440p", 2_560, 1_440), ("1080p", 1_920, 1_080),
+                           ("720p", 1_280, 720), ("576p", 1_024, 576), ("480p", 854, 480)]
+            parts.append(classes.first { size[0] >= $0.1 || size[1] >= $0.2 }?.0 ?? "\(size[1])p")
+        }
+        if let hdr { parts.append(hdr == "PQ (HDR transfer)" ? "HDR10" : hdr) }
+        switch audioChannels {
+        case 1: parts.append("Mono")
+        case 2: parts.append("Stereo")
+        case 6: parts.append("5.1")
+        case 8: parts.append("7.1")
+        case let count? where count > 2: parts.append("\(count) channels")
+        default: break
+        }
+        return parts
+    }
 
     static func fourCC(_ code: UInt32, littleEndian: Bool = false) -> String? {
         let shifts = littleEndian ? [0, 8, 16, 24] : [24, 16, 8, 0]

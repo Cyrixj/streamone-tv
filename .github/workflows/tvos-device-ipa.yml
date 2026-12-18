@@ -8,6 +8,7 @@ on:
       - feature/premium-ui
       - feature/premium-refinement
       - fix/playback-routing
+      - feature/metal-player
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,10 @@ jobs:
       - name: Prepare pinned TVVLCKit
         shell: bash
         run: bash scripts/setup-tvvlckit.sh
+
+      - name: Prepare pinned Metal player
+        shell: bash
+        run: bash scripts/setup-metal-player.sh
 
       - name: Check Xcode and tvOS device SDK
         id: check
@@ -262,6 +267,19 @@ jobs:
               embedded_dylibs = sorted(str(path.relative_to(app)) for path in app.rglob("*.dylib") if path.is_file())
               if "Frameworks/TVVLCKit.framework" not in embedded_frameworks or not (app / "TVVLCKit-COPYING.txt").is_file():
                   raise ValueError("The TVVLCKit framework or license is missing from the app.")
+              metal_frameworks = {f"Frameworks/{path.name}" for path in pathlib.Path("Vendor/Metal").glob("*.framework")}
+              missing_metal = sorted(metal_frameworks - set(embedded_frameworks))
+              if len(metal_frameworks) != 11 or missing_metal:
+                  raise ValueError(f"The Metal player is incomplete: {missing_metal}")
+              if not (app / "KSPlayer-LICENSE.txt").is_file() or not (app / "FFmpegKit-LICENSE.txt").is_file():
+                  raise ValueError("The Metal player licenses are missing from the app.")
+              if "KSPlayer.framework" not in run("xcrun", "otool", "-L", str(executable)):
+                  raise ValueError("The app was built without the Metal player.")
+              # Every library loaded from the app bundle must be inside it.
+              for image in macho_files:
+                  for name in re.findall(r"@rpath/(\w+\.framework)/", run("xcrun", "otool", "-L", str(app / image))):
+                      if f"Frameworks/{name}" not in embedded_frameworks:
+                          raise ValueError(f"{image} needs {name}, which is not embedded.")
 
               prefix = "Payload/StreamOneTV.app/"
               required_entries = {prefix + "Info.plist", prefix + executable_name}

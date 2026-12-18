@@ -10,6 +10,7 @@ struct StreamSettingsView: View {
     @AppStorage(ConnectionPreferences.compactLiveKey) private var compact = false
     @AppStorage(ConnectionPreferences.liveGridKey) private var grid = false
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
+    @AppStorage(ConnectionPreferences.engineOrderKey) private var engineOrder = ""
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @State private var showingPlaylist = false
     @State private var showingDiagnostics = false
@@ -36,8 +37,24 @@ struct StreamSettingsView: View {
                 }
                 section("Playback") {
                     optionRow("Playback engine", selection: $playback,
-                              values: PlaybackEngineMode.allCases.map { ($0.rawValue, $0.rawValue) })
-                    Text("Automatic uses AVPlayer and remembers the channels that need VLC.")
+                              values: PlaybackEngineMode.available.map { ($0.rawValue, $0.rawValue) })
+                    if playback == PlaybackEngineMode.automatic.rawValue {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Live TV player order · Select one to move it first")
+                                .font(.caption).foregroundStyle(StreamDesign.muted)
+                            HStack(spacing: 10) {
+                                let order = PlaybackEngineOrder.parse(engineOrder).filter(PlaybackEngineMode.available.contains)
+                                ForEach(Array(order.enumerated()), id: \.element) { index, engine in
+                                    Button("\(index + 1). \(engine.rawValue)") {
+                                        engineOrder = PlaybackEngineOrder.movingFirst(engine, in: engineOrder)
+                                    }
+                                    .buttonStyle(StreamNavigationStyle(selected: index == 0))
+                                    .accessibilityIdentifier("player-order-\(engine.rawValue)")
+                                }
+                            }
+                        }
+                    }
+                    Text("Automatic tries the next player if one fails, and remembers what worked for each channel.")
                         .font(.caption).foregroundStyle(StreamDesign.muted)
                     Button(channelMemoryCleared ? "Remembered players cleared" : "Forget remembered players") {
                         PlaybackCompatibilityStore(accountScope: live.accountScope).clear()

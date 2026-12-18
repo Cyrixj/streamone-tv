@@ -8,6 +8,7 @@ on:
       - feature/premium-ui
       - feature/premium-refinement
       - fix/playback-routing
+      - feature/metal-player
   workflow_dispatch:
     inputs:
       visual_4k:

@@ -745,6 +745,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             if let videoFormat { details.applyVideoDescription(videoFormat) }
             if let audioFormat {
                 details.audioCodec = PlaybackVideoDiagnostics.fourCC(CMFormatDescriptionGetMediaSubType(audioFormat))
+                details.audioChannels = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)
+                    .map { Int($0.pointee.mChannelsPerFrame) }
             }
             if let fps, fps.isFinite, fps > 0 { details.frameRate = Double(fps) }
             self.diagnostics.video = details

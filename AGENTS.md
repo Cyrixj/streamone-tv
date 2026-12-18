@@ -8,7 +8,7 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 
 - Xcode project, scheme and target: `StreamOneTV`. Bundle ID: `com.streamone.tv`. Do not rename these, because signing and saved data depend on them.
 - Minimum tvOS 16.0, Swift 5 mode. Test device: Apple TV 4K (3rd generation) on tvOS 26.
-- Playback: AVPlayer and TVVLCKit 3.7.2, pinned by checksum in `scripts/setup-tvvlckit.sh`.
+- Playback: AVPlayer, TVVLCKit 3.7.2 and the Metal player (KSPlayer, GPL v3). Both libraries are pinned in `scripts/setup-*.sh`.
 - The owner works on Windows without a Mac. GitHub Actions builds the app, and the owner signs the unsigned IPA with FlareStore.
 
 ## Where things are
@@ -17,6 +17,7 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 | --- | --- |
 | Engine choice, fallback and VLC engine | `StreamOneTV/Services/PlaybackCoordinator.swift` |
 | AVPlayer engine, policies and diagnostics data | `StreamOneTV/Services/PlaybackEngine.swift` |
+| Metal player engine and KSPlayer adapter | `StreamOneTV/Services/MetalPlayback.swift` |
 | Evidence that a picture is shown | `StreamOneTV/Services/PlaybackVideoMonitor.swift` |
 | Fullscreen player, video surfaces, Diagnostics | `StreamOneTV/Views/PlaybackScreen.swift` |
 | Live TV and preview handover to fullscreen | `StreamOneTV/Views/LiveTVView.swift` |
@@ -29,10 +30,12 @@ New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand
 
 ## Playback rules
 
-- Only one engine and one provider connection at a time. Stop AVPlayer before VLC starts.
+- Only one engine and one provider connection at a time. Stop the current engine before the next one starts.
 - An advancing clock does not prove that a picture is visible. Use the layer state for AVPlayer and displayed pictures for VLC.
 - Pauses by tvOS, background time and interruptions are not stream failures.
-- Each VLC engine owns its view. Show it through `VLCContainerView`.
+- Live TV tries Metal, AVPlayer, then VLC unless the viewer changes the order. Films and series start with AVPlayer, because Metal shows no subtitles yet.
+- KSPlayer has no tvOS simulator build. Metal is compiled only into device builds, so its playback is tested on the Apple TV. Tests use a fake `MetalPlayerBackend`.
+- Each VLC or Metal engine owns its view. Show it through `VLCContainerView`.
 - Do not add MPV, a custom renderer or transcoding without the owner's approval.
 
 ## Build and test
