@@ -12,32 +12,49 @@ actor PlaylistNetworkMetrics {
     func count() -> Int { active }
 }
 
-private struct PlaylistState: Codable, Sendable {
+struct PlaylistState: Codable, Sendable {
     var accountID = UUID().uuidString.lowercased()
     var rules = PlaylistRules()
     var hasSynced = false
     var favoriteBaseline: [String: Bool]? = nil
 }
 
-private struct PlaylistDisk: Sendable {
+// An Apple TV lets apps write only to Caches, which tvOS may empty, and to a small UserDefaults
+// store. The simulator also accepts other folders, so a wrong location fails only on the device.
+struct PlaylistDisk: Sendable {
     let scope: String
-    private var url: URL {
-        get throws {
-            let dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                   appropriateFor: nil, create: true)
-                .appendingPathComponent("StreamOneTV/Playlists", isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            return dir.appendingPathComponent(scope + ".json")
-        }
+    var suite: String? = nil
+    // tvOS allows about 500 KB of UserDefaults for the whole app.
+    var defaultsLimit = 200_000
+    private var defaults: UserDefaults { suite.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
+    private var key: String { "StreamOneTV.playlist.state." + scope }
+    var cacheFile: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("StreamOneTVPlaylists", isDirectory: true)
+            .appendingPathComponent(scope + ".json")
     }
     func load() -> PlaylistState {
-        guard let file = try? url, let data = try? Data(contentsOf: file),
-              let state = try? JSONDecoder().decode(PlaylistState.self, from: data),
-              UUID(uuidString: state.accountID) != nil, state.rules.validated() else { return PlaylistState() }
+        let stored = defaults.data(forKey: key).flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data }
+        return decode(try? Data(contentsOf: cacheFile)) ?? decode(stored) ?? PlaylistState()
+    }
+    private func decode(_ data: Data?) -> PlaylistState? {
+        guard let data, let state = try? JSONDecoder().decode(PlaylistState.self, from: data),
+              UUID(uuidString: state.accountID) != nil, state.rules.validated() else { return nil }
         return state
     }
     func save(_ state: PlaylistState) throws {
-        try JSONEncoder().encode(state).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(state)
+        let compressed = try (data as NSData).compressed(using: .lzfse) as Data
+        if compressed.count <= defaultsLimit {
+            defaults.set(compressed, forKey: key)
+            try? FileManager.default.removeItem(at: cacheFile)
+            return
+        }
+        try FileManager.default.createDirectory(at: cacheFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: cacheFile, options: .atomic)
+        // If tvOS empties Caches, the library keeps its identity and the PC sends the rules again.
+        let identity = try JSONEncoder().encode(PlaylistState(accountID: state.accountID))
+        defaults.set(try (identity as NSData).compressed(using: .lzfse) as Data, forKey: key)
     }
 }
 
@@ -164,6 +181,8 @@ final class PlaylistManager: ObservableObject {
         state = loaded
         rules = loaded.rules
         pairing = PlaylistKeychain(scope: service.accountScope).load()
+        // The PC knows this library by the identity used when pairing.
+        if let paired = pairing?.accountID, paired != state.accountID { state = PlaylistState(accountID: paired, rules: loaded.rules) }
         if pairing != nil { status = "Paired. Waiting to synchronize." }
         lastSync = UserDefaults.standard.object(forKey: "StreamOneTV.playlist.lastSync." + service.accountScope) as? Date
     }
@@ -260,6 +279,7 @@ final class PlaylistManager: ObservableObject {
         guard let pin = fingerprint else { return }
         do {
             let url = try PlaylistSyncClient.localAddress(raw, discovered: discovered)
+            try disk.save(state)
             let result = try await PlaylistSyncClient(address: url, fingerprint: pin).start(account: state.accountID)
             pending = (result.pairingID, url, pin)
             pendingCode = result.code
@@ -271,7 +291,7 @@ final class PlaylistManager: ObservableObject {
         guard let (id, url, pin) = pending else { return }
         do {
             if let token = try await PlaylistSyncClient(address: url, fingerprint: pin).status(id) {
-                let p = PlaylistPairing(address: url.absoluteString, fingerprint: pin, token: token)
+                let p = PlaylistPairing(address: url.absoluteString, fingerprint: pin, token: token, accountID: state.accountID)
                 try keychain.save(p)
                 pairing = p
                 pending = nil
@@ -382,9 +402,7 @@ final class PlaylistManager: ObservableObject {
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             let client = PlaylistSyncClient(address: url, fingerprint: p.fingerprint)
             let needsCatalog = sendCatalog || (lastCatalogDate.map { Date().timeIntervalSince($0) > 600 } ?? true)
-            let response = try await client.sync(account: state.accountID, pairing: p,
-                version: sendInitial ? -1 : rules.version, categories: nil, catalog: nil,
-                favorites: nil, initialRules: sendInitial && state.hasSynced ? rules : nil)
+            let response = try await requestRules(client, pairing: p)
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             if let next = response.0 {
                 receivedVersion = next.version
@@ -415,7 +433,7 @@ final class PlaylistManager: ObservableObject {
                         }
                     }
                     updated.favoriteBaseline = baseline
-                    try disk.save(updated)
+                    do { try disk.save(updated) } catch { throw PlaylistConnectionError.storage }
                     return (updated, same, changes)
                 }.value
                 state = updated
@@ -432,7 +450,8 @@ final class PlaylistManager: ObservableObject {
                 }
             }
             if url.absoluteString != p.address {
-                let updatedPairing = PlaylistPairing(address: url.absoluteString, fingerprint: p.fingerprint, token: p.token)
+                let updatedPairing = PlaylistPairing(address: url.absoluteString, fingerprint: p.fingerprint, token: p.token,
+                                                     accountID: pairing?.accountID)
                 try keychain.save(updatedPairing)
                 pairing = updatedPairing
             }
@@ -480,6 +499,29 @@ final class PlaylistManager: ObservableObject {
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             connected = false
             status = safeError(error)
+        }
+    }
+
+    private func requestRules(_ client: PlaylistSyncClient, pairing p: PlaylistPairing) async throws
+        -> (PlaylistRules?, [String], [PlaylistDevice]) {
+        func send() async throws -> (PlaylistRules?, [String], [PlaylistDevice]) {
+            try await client.sync(account: state.accountID, pairing: p,
+                version: sendInitial ? -1 : rules.version, categories: nil, catalog: nil,
+                favorites: nil, initialRules: sendInitial && state.hasSynced ? rules : nil)
+        }
+        do { return try await send() }
+        catch PlaylistConnectionError.otherLibrary(let library) {
+            // Earlier versions could not save the identity used when pairing. The PC returns the one
+            // that belongs to this pairing, so the TV can use it again and keep the saved playlist.
+            guard !state.hasSynced || p.accountID == nil, UUID(uuidString: library) != nil,
+                  !Task.isCancelled, pairing?.token == p.token else { throw PlaylistConnectionError.otherLibrary(library) }
+            state.accountID = library
+            do { try disk.save(state) } catch { throw PlaylistConnectionError.storage }
+            let updated = PlaylistPairing(address: p.address, fingerprint: p.fingerprint, token: p.token, accountID: library)
+            try keychain.save(updated)
+            pairing = updated
+            sendInitial = true
+            return try await send()
         }
     }
 

@@ -100,6 +100,7 @@ public sealed class Store
     {
         lock (gate) return new {
             profiles = state.Profiles.Keys.ToArray(),
+            libraries = state.Profiles.Select(p => new { id = p.Key, version = p.Value.Rules.Version }).ToArray(),
             devices = state.Devices.Select(d => new { d.ID, d.AccountID, d.Name, d.Expires, d.LastSeen, d.AppliedVersion }).ToArray()
         };
     }

@@ -197,14 +197,17 @@ app.MapPost("/v1/sync", async (HttpContext ctx) =>
 {
     var requestID = Guid.NewGuid().ToString("N");
     ctx.Response.Headers["X-StreamNit-Request-ID"] = requestID;
-    IResult Reject(string code, string reason) =>
-        Results.BadRequest(new { code, reason, requestID, endpoint = "/v1/sync" });
+    IResult Reject(string code, string reason, string? accountID = null) =>
+        Results.Json(new { code, reason, requestID, endpoint = "/v1/sync", accountID }, Wire.Json, statusCode: 400);
     var device = Auth(ctx);
     if (device is null) return Results.Unauthorized();
     try
     {
         var request = await Read<SyncRequest>(ctx);
-        if (request.AccountID != device.AccountID) return Reject("account_mismatch", "The selected library differs from this pairing.");
+        // The token proves which library this device paired with. Returning it lets a TV that lost
+        // its library identity continue with the saved playlist.
+        if (request.AccountID != device.AccountID)
+            return Reject("account_mismatch", "The selected library differs from this pairing.", device.AccountID);
         if (request.AppliedVersion < -1) return Reject("invalid_version", "The applied configuration version is invalid.");
         if (request.Categories is not null && !RulesValidation.Categories(request.Categories))
             return Reject("invalid_categories", "Category metadata contains an invalid field or exceeds the limit.");

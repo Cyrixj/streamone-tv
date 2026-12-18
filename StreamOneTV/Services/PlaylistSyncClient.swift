@@ -58,6 +58,8 @@ struct PlaylistPairing: Codable {
     let address: String
     let fingerprint: String
     let token: String
+    // Missing in pairings made by earlier versions.
+    var accountID: String? = nil
 }
 
 struct PlaylistSyncCategory: Codable, Equatable {
@@ -101,6 +103,7 @@ private struct SyncRejection: Decodable {
     let code: String
     let reason: String
     let requestID: String
+    let accountID: String?
 }
 struct PlaylistPairStart: Decodable {
     let pairingID: String
@@ -117,7 +120,7 @@ private struct Hello: Decodable {
 }
 
 enum PlaylistConnectionError: Error, LocalizedError {
-    case address, trust, response(Int), rejected(Int, String, String, String), invalid, expired
+    case address, trust, response(Int), rejected(Int, String, String, String), otherLibrary(String), outdated, storage, invalid, expired
     var errorDescription: String? {
         switch self {
         case .address: return "Enter the HTTPS address shown on your PC, using its local IPv4 address and port 18766."
@@ -128,6 +131,9 @@ enum PlaylistConnectionError: Error, LocalizedError {
             return "The PC returned an error (\(code))."
         case .rejected(let status, let code, let reason, let requestID):
             return "Sync /v1/sync HTTP \(status): \(reason) [\(code), request \(requestID)]"
+        case .otherLibrary: return "This pairing belongs to another library. Choose Forget Computer and pair again."
+        case .outdated: return "The Playlist Manager on your PC is out of date. Open the latest version, then press Sync Now."
+        case .storage: return "The playlist could not be saved on this Apple TV."
         case .invalid: return "The PC returned an invalid response."
         case .expired: return "The pairing request expired. Start a new request."
         }
@@ -214,7 +220,13 @@ final class PlaylistSyncClient {
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw PlaylistConnectionError.invalid }
         guard (200..<300).contains(http.statusCode) else {
-            if path == "v1/sync", let rejection = try? JSONDecoder().decode(SyncRejection.self, from: data) {
+            if path == "v1/sync" {
+                guard let rejection = try? JSONDecoder().decode(SyncRejection.self, from: data) else {
+                    throw http.statusCode == 400 ? PlaylistConnectionError.outdated : .response(http.statusCode)
+                }
+                if rejection.code == "account_mismatch" {
+                    throw rejection.accountID.map { PlaylistConnectionError.otherLibrary($0) } ?? .outdated
+                }
                 throw PlaylistConnectionError.rejected(http.statusCode, rejection.code,
                     rejection.reason, rejection.requestID)
             }

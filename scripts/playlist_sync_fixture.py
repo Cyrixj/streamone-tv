@@ -14,6 +14,8 @@ args = parser.parse_args()
 der = ssl.PEM_cert_to_DER_cert(Path(args.cert).read_text())
 fingerprint = hashlib.sha256(der).hexdigest().upper()
 token = "a" * 64
+# The pairing belongs to this library. The TV starts with another identity and must recover.
+account = "11111111-2222-4333-8444-555555555555"
 rules = {
     "format": 1, "version": 1, "fullLibrary": False, "newCategoryPolicy": "review",
     "categories": {
@@ -59,6 +61,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/v1/pair/status" and body.get("pairingID") == "fixture-pair":
             self.reply(200, {"status": "paired", "token": token})
         elif self.path == "/v1/sync" and self.headers.get("Authorization") == "Bearer " + token:
+            if body.get("accountID") != account:
+                self.reply(400, {"code": "account_mismatch", "reason": "Fixture mismatch.",
+                                 "requestID": "0" * 32, "accountID": account})
+                return
             self.reply(200, {"rules": rules if body.get("appliedVersion") != 1 else None,
                              "requested": [], "devices": [{"id": "fixture", "name": "Apple TV"}]})
         elif self.path == "/v1/unpair":

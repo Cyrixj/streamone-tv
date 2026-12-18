@@ -27,6 +27,40 @@ private struct PlaylistFixture: XtreamServicing {
 }
 
 final class PlaylistRulesTests: XCTestCase {
+    func testPlaylistStateIsStoredWhereAnAppleTVAllowsIt() throws {
+        let suite = "StreamOneTV.test." + UUID().uuidString
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        var disk = PlaylistDisk(scope: "disk-" + UUID().uuidString, suite: suite)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path
+        XCTAssertTrue(disk.cacheFile.path.hasPrefix(caches), "Only Caches is writable on the device")
+
+        // The identity must survive a restart before the first successful synchronization.
+        let paired = PlaylistState()
+        try disk.save(paired)
+        XCTAssertEqual(disk.load().accountID, paired.accountID)
+        XCTAssertFalse(disk.load().hasSynced)
+
+        var synced = paired
+        synced.hasSynced = true
+        synced.rules.version = 4
+        synced.rules.fullLibrary = false
+        for index in 0..<927 { synced.rules.categories["live:\(index)"] = PlaylistCategoryRule(visible: index < 14) }
+        try disk.save(synced)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: disk.cacheFile.path))
+        XCTAssertEqual(disk.load().rules, synced.rules)
+        XCTAssertTrue(disk.load().hasSynced)
+
+        // A library too large for UserDefaults uses Caches and keeps its identity if that is emptied.
+        disk.defaultsLimit = 100
+        try disk.save(synced)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: disk.cacheFile.path))
+        XCTAssertEqual(disk.load().rules, synced.rules)
+        try FileManager.default.removeItem(at: disk.cacheFile)
+        XCTAssertEqual(disk.load().accountID, paired.accountID)
+        XCTAssertFalse(disk.load().hasSynced)
+        XCTAssertEqual(disk.load().rules.version, 0)
+    }
+
     func testVisibilityNamesGroupsAndOrdering() throws {
         var r = PlaylistRules()
         r.fullLibrary = false

@@ -492,9 +492,15 @@ async function refreshOverview() {
   overview = await api("/api/overview");
   const ids = overview.state.profiles, box = $("profile");
   box.replaceChildren();
-  for (const id of ids) box.append(new Option("Library " + id.slice(0, 8), id));
+  // Several libraries can exist. Show which one the Apple TV uses, and open that one first.
+  const recent = overview.state.devices.filter(d => ids.includes(d.accountID))
+    .sort((a, b) => (Date.parse(b.lastSeen) || 0) - (Date.parse(a.lastSeen) || 0))[0]?.accountID;
+  for (const id of ids) {
+    const version = overview.state.libraries?.find(l => l.id === id)?.version ?? 0;
+    box.append(new Option("Library " + id.slice(0, 8) + " · version " + version + (id === recent ? " · your Apple TV" : ""), id));
+  }
   if (profile && ids.includes(profile)) box.value = profile;
-  else if (ids.length) { profile = ids[0]; box.value = profile; }
+  else if (ids.length) { profile = recent || ids[0]; box.value = profile; }
   const online = overview.state.devices.filter(d => d.lastSeen && Date.now() - Date.parse(d.lastSeen) < 90000).length;
   $("connection").textContent = online ? online + " Apple TV connected" : "No recent Apple TV connection";
 }

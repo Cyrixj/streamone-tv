@@ -140,7 +140,9 @@ async function browserTest(adminPort) {
   const categories = Array.from({ length: 600 }, (_, i) => ({ kind: "live", id: String(i), name: "Category " + i }));
   const sync = body => tlsRequest(lanPort, pin, "/v1/sync", { accountID, appliedVersion: -1, ...body }, token);
   assert.equal((await sync({ categories })).status, 200);
-  assert.equal((await tlsRequest(lanPort, pin, "/v1/sync", { accountID: crypto.randomUUID(), appliedVersion: -1 }, token)).status, 400);
+  const mismatch = await tlsRequest(lanPort, pin, "/v1/sync", { accountID: crypto.randomUUID(), appliedVersion: -1 }, token);
+  assert.equal(mismatch.status, 400); assert.equal(mismatch.data.code, "account_mismatch");
+  assert.equal(mismatch.data.accountID, accountID, "A paired TV can recover its library identity");
   const items = Array.from({ length: 100000 }, (_, i) => ({ id: String(i), name: "Channel " + (i % 99999), categoryID: "0" }));
   const startTime = performance.now();
   const uploaded = await sync({ catalog: { kind: "live", categoryID: "0", items } });
@@ -179,6 +181,11 @@ async function browserTest(adminPort) {
   const versionFour = await tlsRequest(lanPort, pin, "/v1/sync",
     { accountID, appliedVersion: 0 }, token);
   assert.equal(versionFour.data.rules.version, 4);
+  // A TV that lost its identity asks again with the returned one and receives the saved playlist.
+  const lost = await tlsRequest(lanPort, pin, "/v1/sync", { accountID: crypto.randomUUID(), appliedVersion: -1 }, token);
+  const recovered = await tlsRequest(lanPort, pin, "/v1/sync", { accountID: lost.data.accountID, appliedVersion: -1 }, token);
+  assert.equal(recovered.data.rules.version, 4);
+  assert.deepEqual((await admin("/api/overview")).data.state.libraries, [{ id: accountID, version: 4 }]);
   assert.equal(Object.values(versionFour.data.rules.categories).filter(c => c.visible).length, 14);
   assert.equal(Object.values(versionFour.data.rules.categories).filter(c => !c.visible).length, 913);
   assert.equal((await tlsRequest(lanPort, pin, "/v1/sync",
