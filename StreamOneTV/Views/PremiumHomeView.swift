@@ -7,17 +7,16 @@ struct HomeShelfItem: Identifiable, Sendable {
     let title: String
     let artwork: URL?
     var progress: Double? = nil
-    var backdrop: URL? = nil
 }
 
 private struct HomeLibrarySlice: Sendable {
     var saved: [String: HomeShelfItem] = [:]
     var added: [HomeShelfItem] = []
 
-    mutating func consider(id: String, title: String, artwork: URL?, date: Date?, backdrop: URL? = nil,
+    mutating func consider(id: String, title: String, artwork: URL?, date: Date?,
                            kind: PlaylistKind, wanted: Set<String>, dated: inout [(Date, HomeShelfItem)]) {
         guard wanted.contains(id) || date != nil else { return }
-        let item = HomeShelfItem(id: kind.key(id), kind: kind, targetID: id, title: title, artwork: artwork, backdrop: backdrop)
+        let item = HomeShelfItem(id: kind.key(id), kind: kind, targetID: id, title: title, artwork: artwork)
         if wanted.contains(id) { saved[id] = item }
         if let date {
             dated.append((date, item))
@@ -38,33 +37,13 @@ final class HomeShelfModel: ObservableObject {
     @Published private(set) var favoriteSeries: [HomeShelfItem] = []
     @Published private(set) var addedMovies: [HomeShelfItem] = []
     @Published private(set) var addedSeries: [HomeShelfItem] = []
-    @Published private(set) var featuredBackdrop: URL?
     private let service: any XtreamServicing
     private let scope: String
     private var slices: [PlaylistKind: HomeLibrarySlice] = [:]
-    private var featureBackdrops: [String: URL] = [:]
 
     init(service: any XtreamServicing) {
         self.service = service
         scope = service.accountScope
-    }
-
-    func loadFeaturedBackdrop(_ item: HomeShelfItem?) async {
-        featuredBackdrop = nil
-        guard let item else { return }
-        if let url = item.backdrop ?? featureBackdrops[item.id] { featuredBackdrop = url; return }
-        let url: URL?
-        do {
-            switch item.kind {
-            case .movies: url = try await service.fetchVODDetails(movieID: item.targetID).backdropURL
-            case .series: url = try await service.fetchSeriesDetails(seriesID: item.targetID).backdropURL
-            case .live: return
-            }
-        } catch { return }
-        guard !Task.isCancelled, let url else { return }
-        if featureBackdrops.count >= 8 { featureBackdrops.removeAll() }
-        featureBackdrops[item.id] = url
-        featuredBackdrop = url
     }
 
     func load(_ kind: PlaylistKind) async {
@@ -99,7 +78,7 @@ final class HomeShelfModel: ObservableObject {
                     var result = HomeLibrarySlice()
                     var dated: [(Date, HomeShelfItem)] = []
                     for row in rows {
-                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt, backdrop: row.backdropURL,
+                        result.consider(id: row.id, title: row.name, artwork: row.posterURL, date: row.addedAt,
                                         kind: kind, wanted: wanted, dated: &dated)
                     }
                     result.added = dated.sorted { $0.0 > $1.0 }.prefix(24).map { $0.1 }
@@ -143,7 +122,7 @@ final class HomeShelfModel: ObservableObject {
                     (record.mediaID.hasPrefix(prefix) ? String(record.mediaID.dropFirst(prefix.count)) : nil)
                 guard let target, let item = slices[kind]?.saved[target] else { return nil }
                 return HomeShelfItem(id: record.mediaID, kind: kind, targetID: target, title: record.title,
-                                     artwork: item.artwork, progress: record.position / record.duration, backdrop: item.backdrop)
+                                     artwork: item.artwork, progress: record.position / record.duration)
             }.prefix(24).map { $0 }
         } catch {
             // An unavailable shelf must never block navigation to the other sections.
@@ -153,8 +132,6 @@ final class HomeShelfModel: ObservableObject {
 
 struct PremiumHomeView: View {
     @Environment(\.streamPalette) private var palette
-    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @StateObject private var model: HomeShelfModel
     @State private var shelfRevision = 0
     @FocusState private var focusedShelfItem: String?
@@ -171,10 +148,7 @@ struct PremiumHomeView: View {
     }
 
     var body: some View {
-        Group {
-            if palette.isStreamNit { streamNitHome }
-            else { glassHome }
-        }
+        shelves
         .task(id: shelfRevision) { await model.load(.live) }
         .task(id: shelfRevision) { await model.load(.movies) }
         .task(id: shelfRevision) { await model.load(.series) }
@@ -186,7 +160,7 @@ struct PremiumHomeView: View {
         }
     }
 
-    private var streamNitHome: some View {
+    private var shelves: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 40) {
@@ -301,104 +275,6 @@ struct PremiumHomeView: View {
                     }
                 }
                 .padding(8)
-            }
-        }
-    }
-
-    private var glassHome: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
-                hero
-                shelf("Continue Watching", items: model.continuing)
-                shelf("Recently Watched Channels", items: model.recentChannels)
-                shelf("Favourite Channels", items: model.favoriteChannels)
-                shelf("Recently Added Movies", items: model.addedMovies)
-                shelf("Recently Added Series", items: model.addedSeries)
-                shelf("Favourite Movies", items: model.favoriteMovies)
-                shelf("Favourite Series", items: model.favoriteSeries)
-                customGroups
-            }
-            .padding(.horizontal, 58)
-            .padding(.vertical, 24)
-        }
-    }
-
-    private var hero: some View {
-        let feature = model.continuing.first ?? model.addedMovies.first ?? model.addedSeries.first
-        let artwork = model.featuredBackdrop ?? feature?.backdrop ?? feature?.artwork
-        let selection = StreamArtworkSelection(url: artwork, appearance: appearance)
-        return GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                LinearGradient(colors: [palette.surface, palette.glow.opacity(0.75)],
-                               startPoint: .bottomLeading, endPoint: .topTrailing)
-                if let artwork {
-                    ChannelLogoImage(url: artwork, fill: true, showsPlaceholder: false, maximumPixelSize: 1200)
-                        .frame(width: geo.size.width * 0.70, height: geo.size.height)
-                        .clipped()
-                        .mask {
-                            LinearGradient(stops: [.init(color: .clear, location: 0),
-                                .init(color: .clear, location: 0.04), .init(color: .black, location: 0.52)],
-                                startPoint: .leading, endPoint: .trailing)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .allowsHitTesting(false)
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("STREAMNIT").font(.caption.weight(.semibold)).tracking(2)
-                        .foregroundStyle(palette.accent)
-                    Text(feature?.title ?? "Your viewing space").font(.system(size: 48, weight: .semibold))
-                        .lineLimit(2)
-                    Text(feature == nil ? "Live television, movies and series in one place." :
-                         (feature?.progress == nil ? "Recently Added" : "Continue Watching"))
-                        .font(.callout).foregroundStyle(StreamDesign.muted)
-                    HStack(spacing: 14) {
-                        if let feature {
-                            Button {
-                                open(feature.kind, feature.targetID, feature.progress == nil ? nil : feature.id)
-                            } label: {
-                                Label(feature.progress == nil ? "View Details" : "Resume", systemImage: "play.fill")
-                            }.buttonStyle(StreamFocusStyle())
-                        }
-                        Button(action: openLive) { Label("Browse Live TV", systemImage: "tv") }
-                            .buttonStyle(StreamFocusStyle())
-                    }
-                }
-                .frame(maxWidth: geo.size.width * 0.56, alignment: .leading)
-                .padding(32)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 26))
-        }
-        .frame(height: 340)
-        .task(id: feature?.id) { await model.loadFeaturedBackdrop(feature) }
-        .task(id: selection) { await themeArtwork.update(url: selection.url, enabled: selection.adaptive) }
-    }
-
-    @ViewBuilder
-    private func shelf(_ title: String, items: [HomeShelfItem]) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                StreamSectionHeading(title: title)
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 18) {
-                        ForEach(items) { item in
-                            Button { open(item.kind, item.targetID, item.progress == nil ? nil : item.id) } label: {
-                                if item.kind == .live {
-                                    HStack(spacing: 12) {
-                                        StreamArtwork(title: item.title, url: item.artwork, fill: false)
-                                            .frame(width: 72, height: 48).clipShape(RoundedRectangle(cornerRadius: 9))
-                                        Text(item.title).font(.callout.weight(.medium)).lineLimit(2)
-                                            .frame(width: 140, alignment: .leading)
-                                    }
-                                    .frame(height: 72)
-                                } else {
-                                    StreamPoster(title: item.title, artwork: item.artwork, progress: item.progress)
-                                }
-                            }
-                            .buttonStyle(StreamFocusStyle(compact: true))
-                        }
-                    }
-                    .padding(8)
-                }
             }
         }
     }

@@ -26,7 +26,7 @@ struct MediaLibraryView: View {
             VStack(spacing: 18) {
                 header
                 HStack(alignment: .top, spacing: 24) {
-                    categoryNavigation.streamNitPanel(palette.isStreamNit).frame(width: palette.isStreamNit ? 330 : 260)
+                    categoryNavigation.streamNitPanel().frame(width: 330)
                         .focusSection()
                     mediaContent.focusSection()
                 }
@@ -286,8 +286,6 @@ struct MediaLibraryView: View {
 
 private struct MediaDetailView: View {
     @Environment(\.streamPalette) private var palette
-    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @ObservedObject var viewModel: MediaLibraryViewModel
     let item: MediaLibraryItem
     let playMovie: () -> Void
@@ -327,7 +325,7 @@ private struct MediaDetailView: View {
                         .frame(width: 220, height: 320).background(palette.raised)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(item.title).font(palette.isStreamNit ? StreamNitStyle.font(50, bold: true) : .largeTitle.weight(.bold))
+                        Text(item.title).font(StreamNitStyle.font(50, bold: true))
                             .accessibilityIdentifier("mediaDetailTitle")
                         if !metadata.isEmpty { Text(metadata).font(.callout.weight(.medium)).foregroundStyle(palette.accent) }
                         Text(viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "No description available.")
@@ -351,14 +349,14 @@ private struct MediaDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .streamNitPanel(palette.isStreamNit)
+                .streamNitPanel()
                 if viewModel.isLoadingDetails { ProgressView("Loading details…") }
                 else if let error = viewModel.detailsError {
                     Text(error).foregroundStyle(StreamDesign.muted)
                     Button("Retry Details") { viewModel.select(item) }.buttonStyle(StreamFocusStyle())
                 }
                 if viewModel.kind == .series, let details = viewModel.seriesDetails {
-                    Text("Seasons").font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .headline)
+                    Text("Seasons").font(StreamNitStyle.font(32, bold: true))
                     ScrollView(.horizontal) {
                         LazyHStack {
                             ForEach(details.seasons) { season in
@@ -370,7 +368,7 @@ private struct MediaDetailView: View {
                         }.padding(6)
                     }
                     if let season = viewModel.selectedSeason {
-                        Text("Episodes").font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .headline)
+                        Text("Episodes").font(StreamNitStyle.font(32, bold: true))
                         LazyVStack(alignment: .leading, spacing: 10) {
                             ForEach(season.episodes) { episode in
                                 Button { playEpisode(episode) } label: {
@@ -412,10 +410,6 @@ private struct MediaDetailView: View {
             }
         }
         .background(StreamBackdrop())
-        .task(id: StreamArtworkSelection(url: backdrop ?? item.posterURL, appearance: appearance)) {
-            await themeArtwork.update(url: backdrop ?? item.posterURL,
-                                      enabled: StreamAppearance.resolve(appearance) == .adaptive)
-        }
         .onAppear { setInitialFocus() }
         .onChange(of: viewModel.selectedSeasonNumber) { _ in setInitialFocus() }
     }

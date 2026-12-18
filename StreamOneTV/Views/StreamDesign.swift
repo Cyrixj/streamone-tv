@@ -3,39 +3,21 @@ import UIKit
 import CoreText
 
 enum StreamAppearance: String, CaseIterable, Identifiable {
-    case streamNit = "streamnit"
-    case cinematic, adaptive
+    case midnight
+    case warmDusk = "warmdusk"
+    case deepOcean = "deepocean"
     static let storageKey = "StreamOneTV.appearance"
-    static let defaultValue = Self.streamNit.rawValue
+    static let defaultValue = Self.midnight.rawValue
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .streamNit: return "StreamNit"
-        case .cinematic: return "Cinematic Glass"
-        case .adaptive: return "Adaptive Glass"
+        case .midnight: return "Midnight"
+        case .warmDusk: return "Warm Dusk"
+        case .deepOcean: return "Deep Ocean"
         }
     }
-    static func resolve(_ value: String?) -> Self { value.flatMap(Self.init(rawValue:)) ?? .streamNit }
-}
-
-struct StreamRGB: Equatable, Sendable {
-    let red: Double
-    let green: Double
-    let blue: Double
-    init(_ red: Double, _ green: Double, _ blue: Double) {
-        self.red = red; self.green = green; self.blue = blue
-    }
-    var color: Color { Color(red: red, green: green, blue: blue) }
-    func mixed(with other: Self, amount: Double) -> Self {
-        let a = min(1, max(0, amount))
-        return Self(red + (other.red - red) * a, green + (other.green - green) * a, blue + (other.blue - blue) * a)
-    }
-}
-
-struct StreamArtworkSelection: Equatable {
-    let url: URL?
-    let appearance: String
-    var adaptive: Bool { StreamAppearance.resolve(appearance) == .adaptive }
+    // Also covers choices saved by earlier versions, whose themes no longer exist.
+    static func resolve(_ value: String?) -> Self { value.flatMap(Self.init(rawValue:)) ?? .midnight }
 }
 
 enum StreamDesign {
@@ -45,42 +27,61 @@ enum StreamDesign {
 }
 
 struct StreamPalette: Equatable {
+    // A soft light in the backdrop. Position and size are fractions of the screen.
+    struct Glow: Equatable {
+        let color: Color
+        let x: CGFloat
+        let y: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+    }
+
     let background: Color
     let surface: Color
     let raised: Color
     let accent: Color
-    let glow: Color
-    var isStreamNit = false
+    let wordmark: Color
+    let highlight: Color
+    let highlightStrength: Double
+    let panel: [Color]
+    let band: Color
+    let glows: [Glow]
 
-    static func make(_ appearance: StreamAppearance, tint: StreamRGB? = nil) -> Self {
+    static func make(_ appearance: StreamAppearance) -> Self {
         switch appearance {
-        case .streamNit:
-            return Self(background: StreamRGB(0.055, 0.039, 0.141).color,
-                        surface: StreamRGB(0.24, 0.17, 0.47).color,
-                        raised: StreamRGB(0.33, 0.27, 0.58).color,
-                        accent: StreamNitStyle.secondary,
-                        glow: StreamRGB(0.65, 0.30, 0.92).color,
-                        isStreamNit: true)
-        case .cinematic:
-            return Self(background: StreamRGB(0.09, 0.07, 0.11).color,
-                        surface: StreamRGB(0.24, 0.16, 0.22).color,
-                        raised: StreamRGB(0.32, 0.22, 0.29).color,
-                        accent: StreamRGB(0.92, 0.84, 0.79).color,
-                        glow: StreamRGB(0.49, 0.29, 0.24).color)
-        case .adaptive:
-            let base = StreamRGB(0.16, 0.23, 0.30)
-            let sampled = tint.map { base.mixed(with: $0, amount: 0.32) } ?? base
-            return Self(background: StreamRGB(0.063, 0.09, 0.12).color,
-                        surface: sampled.color,
-                        raised: sampled.mixed(with: StreamRGB(0.45, 0.56, 0.63), amount: 0.30).color,
-                        accent: StreamRGB(0.85, 0.90, 0.93).color,
-                        glow: sampled.mixed(with: StreamRGB(0.42, 0.54, 0.61), amount: 0.45).color)
+        case .midnight:
+            return Self(background: rgb(0x0C0C14), surface: rgb(0x1D1D27), raised: rgb(0x2E2E3F),
+                        accent: rgb(0xCFCDE0), wordmark: rgb(0xB9B6CC), highlight: .white, highlightStrength: 0.26,
+                        panel: [rgb(0x16161E, 0.66), rgb(0x08080E, 0.55)], band: rgb(0x9696DC, 0.22),
+                        glows: glows(rgb(0x6062A0, 0.55), rgb(0x46568C, 0.50), rgb(0x7860A0, 0.42), rgb(0x343E64, 0.50)))
+        case .warmDusk:
+            return Self(background: rgb(0x1A1215), surface: rgb(0x2B2326), raised: rgb(0x46363A),
+                        accent: rgb(0xEFDCC0), wordmark: rgb(0xE8CFA8), highlight: rgb(0xFFD096), highlightStrength: 0.42,
+                        panel: [rgb(0x241A1A, 0.66), rgb(0x100B0B, 0.55)], band: rgb(0xFFC896, 0.20),
+                        glows: glows(rgb(0xDE9660, 0.50), rgb(0xB4606C, 0.50), rgb(0x824854, 0.50), rgb(0xECBA7E, 0.28)))
+        case .deepOcean:
+            return Self(background: rgb(0x07131C), surface: rgb(0x0E2433), raised: rgb(0x1B4250),
+                        accent: rgb(0xC3E7E7), wordmark: rgb(0xA8DCDC), highlight: rgb(0x8CE8E8), highlightStrength: 0.40,
+                        panel: [rgb(0x081A24, 0.68), rgb(0x040E16, 0.56)], band: rgb(0x8CF0EB, 0.20),
+                        glows: glows(rgb(0x2CA0AA, 0.55), rgb(0x2268B4, 0.50), rgb(0x40C4B8, 0.34), rgb(0x164080, 0.55)))
         }
+    }
+
+    private static func rgb(_ hex: UInt32, _ opacity: Double = 1) -> Color {
+        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255,
+              blue: Double(hex & 0xFF) / 255, opacity: opacity)
+    }
+
+    private static func glows(_ left: Color, _ right: Color, _ bottom: Color, _ corner: Color) -> [Glow] {
+        [Glow(color: left, x: 0.18, y: 0.24, width: 0.66, height: 0.80),
+         Glow(color: right, x: 0.79, y: 0.19, width: 0.62, height: 0.73),
+         Glow(color: bottom, x: 0.61, y: 0.89, width: 0.66, height: 0.67),
+         Glow(color: corner, x: 0.07, y: 0.90, width: 0.51, height: 0.62)]
     }
 }
 
 private struct StreamPaletteKey: EnvironmentKey {
-    static let defaultValue = StreamPalette.make(.streamNit)
+    static let defaultValue = StreamPalette.make(.midnight)
 }
 
 extension EnvironmentValues {
@@ -90,104 +91,41 @@ extension EnvironmentValues {
     }
 }
 
-private actor ArtworkColorCache {
-    static let shared = ArtworkColorCache()
-    private var colors: [URL: StreamRGB] = [:]
-    private var order: [URL] = []
-
-    func color(for url: URL) async -> StreamRGB? {
-        if let color = colors[url] { return color }
-        guard let image = await ArtworkDiagnostics.image(for: url), !Task.isCancelled,
-              let cgImage = image.cgImage else { return nil }
-        let color = await Task.detached(priority: .utility) { Self.sample(cgImage) }.value
-        guard let color, !Task.isCancelled else { return nil }
-        if colors[url] == nil {
-            colors[url] = color
-            order.append(url)
-            if order.count > 128 { colors.removeValue(forKey: order.removeFirst()) }
-        }
-        return color
-    }
-
-    private nonisolated static func sample(_ image: CGImage) -> StreamRGB? {
-        var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: 8, height: 8,
-                bitsPerComponent: 8, bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: 8, height: 8))
-            return true
-        }
-        guard drawn else { return nil }
-        var r = 0.0, g = 0.0, b = 0.0, weight = 0.0
-        for i in stride(from: 0, to: pixels.count, by: 4) {
-            let alpha = Double(pixels[i + 3]) / 255
-            guard alpha > 0.4 else { continue }
-            r += Double(pixels[i]) / 255; g += Double(pixels[i + 1]) / 255; b += Double(pixels[i + 2]) / 255
-            weight += alpha
-        }
-        guard weight > 1 else { return nil }
-        return StreamRGB(min(1, r / weight), min(1, g / weight), min(1, b / weight))
-    }
-}
-
-@MainActor
-final class StreamThemeArtwork: ObservableObject {
-    @Published private(set) var tint: StreamRGB?
-    private var generation = UUID()
-
-    func clear() { generation = UUID(); tint = nil }
-
-    func update(url: URL?, enabled: Bool) async {
-        let request = UUID()
-        generation = request
-        guard enabled, let url else { tint = nil; return }
-        do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-        let result = await ArtworkColorCache.shared.color(for: url)
-        guard !Task.isCancelled, generation == request else { return }
-        tint = result
-    }
-}
-
 struct StreamBackdrop: View {
     @Environment(\.streamPalette) private var palette
+
     var body: some View {
-        Group {
-            if palette.isStreamNit { StreamNitBackdrop() }
-            else { glassBackdrop }
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack {
+                palette.background
+                ForEach(palette.glows.indices, id: \.self) { index in
+                    let glow = palette.glows[index]
+                    EllipticalGradient(colors: [glow.color, glow.color.opacity(0)], center: .center,
+                                       startRadiusFraction: 0, endRadiusFraction: 0.5)
+                        .frame(width: size.width * glow.width, height: size.height * glow.height)
+                        .position(x: size.width * glow.x, y: size.height * glow.y)
+                }
+                Ellipse()
+                    .fill(LinearGradient(colors: [palette.band.opacity(0), palette.band, palette.band.opacity(0)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: size.width * 1.25, height: size.height / 3)
+                    .blur(radius: 60)
+                    .rotationEffect(.degrees(-12))
+                    .position(x: size.width * 0.52, y: size.height * 0.52)
+                Color.black.opacity(0.12)
+            }
+            .frame(width: size.width, height: size.height)
+            .drawingGroup(opaque: true)
         }
-        .ignoresSafeArea().allowsHitTesting(false)
-    }
-
-    private var glassBackdrop: some View {
-        ZStack {
-            palette.background
-            RadialGradient(colors: [palette.glow.opacity(0.63), palette.surface.opacity(0.55), .clear],
-                           center: .topTrailing, startRadius: 20, endRadius: 920)
-            LinearGradient(colors: [.clear, palette.background.opacity(0.87)], startPoint: .center, endPoint: .bottom)
-        }
-        .ignoresSafeArea().allowsHitTesting(false)
-    }
-}
-
-struct StreamGlassCapsule: View {
-    @Environment(\.streamPalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ViewBuilder var body: some View {
-        if reduceTransparency {
-            Capsule().fill(palette.surface)
-        } else if #available(tvOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: Capsule())
-        } else {
-            Capsule().fill(.ultraThinMaterial)
-                .overlay { Capsule().fill(palette.surface.opacity(0.38)) }
-        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
 struct StreamFocusStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
-    @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var compact = false
 
@@ -196,18 +134,7 @@ struct StreamFocusStyle: ButtonStyle {
             .padding(.horizontal, compact ? 14 : 20)
             .padding(.vertical, compact ? 8 : 13)
             .background {
-                let radius: CGFloat = compact ? 14 : StreamDesign.radius
-                if palette.isStreamNit {
-                    StreamNitHighlight(radius: radius, intensity: focused ? .focused : .idle)
-                } else {
-                    RoundedRectangle(cornerRadius: radius)
-                        .fill(focused ? palette.accent.opacity(0.24) : palette.surface.opacity(0.72))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: radius)
-                                .strokeBorder(focused ? palette.accent.opacity(0.75) : Color.white.opacity(0.06),
-                                              lineWidth: focused ? 2 : 1)
-                        }
-                }
+                StreamNitHighlight(radius: compact ? 14 : StreamDesign.radius, intensity: focused ? .focused : .idle)
             }
             .scaleEffect(focused && !reduceMotion ? 1.015 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
@@ -217,39 +144,20 @@ struct StreamFocusStyle: ButtonStyle {
 
 struct StreamNavigationStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
-    @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(palette.isStreamNit ? StreamNitStyle.font(27, bold: focused || selected)
-                 : .callout.weight(focused || selected ? .semibold : .medium))
-            .foregroundStyle(palette.isStreamNit ? Color.white : (focused ? palette.background : (selected ? palette.accent : Color.white.opacity(0.78))))
+            .font(StreamNitStyle.font(27, bold: focused || selected))
+            .foregroundStyle(.white)
             .padding(.horizontal, 19).padding(.vertical, 10)
             .background {
-                if palette.isStreamNit && (focused || selected) {
+                if focused || selected {
                     StreamNitHighlight(radius: 40, intensity: focused ? .focused : .selected)
-                } else if focused { Capsule().fill(palette.accent) }
-                else if selected { Capsule().fill(Color.white.opacity(0.13)) }
+                }
             }
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: focused)
-    }
-}
-
-struct StreamSidebarStyle: ButtonStyle {
-    @Environment(\.isFocused) private var focused
-    @Environment(\.streamPalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let selected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background {
-                if focused || selected { Capsule().fill(palette.accent.opacity(focused ? 0.27 : 0.14)) }
-            }
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
     }
 }
 
@@ -281,21 +189,17 @@ struct StreamArtwork: View {
 }
 
 struct StreamSectionHeading: View {
-    @Environment(\.streamPalette) private var palette
     let title: String
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(palette.isStreamNit ? StreamNitStyle.font(32, bold: true) : .title3.weight(.semibold))
+            Text(title).font(StreamNitStyle.font(32, bold: true))
             if let subtitle { Text(subtitle).font(.callout).foregroundStyle(StreamDesign.muted) }
         }
     }
 }
 
 enum StreamNitStyle {
-    static let secondary = StreamRGB(226 / 255, 220 / 255, 245 / 255).color
-    static let wordmarkAccent = StreamRGB(217 / 255, 205 / 255, 245 / 255).color
-
     private static let fontDescriptors: (semibold: CTFontDescriptor, bold: CTFontDescriptor)? = {
         guard let url = Bundle.main.url(forResource: "Quicksand", withExtension: "ttf"),
               let base = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first else {
@@ -331,22 +235,8 @@ enum StreamNitStyle {
     }
 }
 
-private struct StreamNitBackdrop: View {
-    var body: some View {
-        GeometryReader { geometry in
-            Image("StreamNitBackground")
-                .resizable().scaledToFill()
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .scaleEffect(1980.0 / 1920.0)
-                .blur(radius: 5, opaque: true)
-                .overlay { StreamRGB(14 / 255, 10 / 255, 36 / 255).color.opacity(0.30) }
-                .clipped()
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 struct StreamNitPanel: View {
+    @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var radius: CGFloat = 44
     var playback = false
@@ -355,37 +245,30 @@ struct StreamNitPanel: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack {
             if reduceTransparency {
-                shape.fill(StreamRGB(0.18, 0.13, 0.34).color)
+                shape.fill(palette.surface)
             } else {
                 if #available(tvOS 26.0, *) {
                     Color.clear.glassEffect(.clear, in: shape)
                 } else {
                     shape.fill(.ultraThinMaterial)
                 }
-                if !playback {
-                    shape.fill(LinearGradient(colors: [
-                        StreamRGB(0.24, 0.40, 1).color.opacity(0.12),
-                        StreamRGB(0.59, 0.17, 0.96).color.opacity(0.20)
-                    ], startPoint: .bottomLeading, endPoint: .topTrailing))
-                }
-                shape.fill(LinearGradient(colors: playback
-                    ? [StreamRGB(62 / 255, 44 / 255, 120 / 255).color.opacity(0.86),
-                       StreamRGB(30 / 255, 22 / 255, 70 / 255).color.opacity(0.82)]
-                    : [.white.opacity(0.15), .white.opacity(0.04)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                // Video behind a playback panel can be bright, so it needs a denser tint.
+                if playback { shape.fill(palette.background.opacity(0.62)) }
+                shape.fill(LinearGradient(colors: palette.panel, startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.20)],
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.11)],
                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(playback ? 0.45 : 0.25), radius: playback ? 35 : 25, y: playback ? 30 : 24)
+        .shadow(color: .black.opacity(0.4), radius: playback ? 35 : 25, y: playback ? 30 : 24)
         .allowsHitTesting(false)
     }
 }
 
 struct StreamNitHighlight: View {
+    @Environment(\.streamPalette) private var palette
     enum Intensity { case idle, selected, focused }
     let radius: CGFloat
     let intensity: Intensity
@@ -393,17 +276,30 @@ struct StreamNitHighlight: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let active = intensity != .idle
-        shape.fill(LinearGradient(colors: active
-            ? [.white.opacity(intensity == .focused ? 0.32 : 0.24), .white.opacity(0.13)]
-            : [.white.opacity(0.06), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+        let focused = intensity == .focused
+        shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+            .overlay { shape.fill(.white.opacity(focused ? 0.14 : 0)) }
             .overlay {
-                shape.strokeBorder(LinearGradient(colors: [.white.opacity(active ? 0.58 : 0.12),
-                                                          .white.opacity(active ? 0.22 : 0.05)],
+                shape.strokeBorder(LinearGradient(colors: [.white.opacity(focused ? 0.85 : (active ? 0.45 : 0.12)),
+                                                          .white.opacity(focused ? 0.45 : (active ? 0.22 : 0.05))],
                                                   startPoint: .top, endPoint: .bottom),
-                                   lineWidth: intensity == .focused ? 2 : 1)
+                                   lineWidth: focused ? 2 : 1)
             }
-            .shadow(color: .black.opacity(active ? 0.24 : 0), radius: 12, y: 10)
+            .shadow(color: .black.opacity(active ? 0.35 : 0), radius: 12, y: 10)
             .allowsHitTesting(false)
+    }
+
+    private var stops: [Gradient.Stop] {
+        guard intensity != .idle else {
+            return [Gradient.Stop(color: .white.opacity(0.06), location: 0),
+                    Gradient.Stop(color: .white.opacity(0.02), location: 1)]
+        }
+        let tint = palette.highlight
+        let strength = palette.highlightStrength
+        return [Gradient.Stop(color: tint.opacity(strength), location: 0),
+                Gradient.Stop(color: tint.opacity(strength * 0.30), location: 0.45),
+                Gradient.Stop(color: tint.opacity(strength * 0.19), location: 0.70),
+                Gradient.Stop(color: tint.opacity(strength * 0.60), location: 1)]
     }
 }
 
@@ -435,23 +331,29 @@ struct StreamNitButtonStyle: ButtonStyle {
 }
 
 extension View {
-    func streamNitPanel(_ enabled: Bool) -> some View {
-        padding(enabled ? 24 : 0)
-            .background {
-                if enabled { StreamNitPanel() }
-            }
+    func streamNitPanel() -> some View {
+        padding(24).background { StreamNitPanel() }
     }
 }
 
 struct StreamNitLogo: View {
+    @Environment(\.streamPalette) private var palette
     var body: some View {
         HStack(spacing: 20) {
             Image(systemName: "play.fill")
                 .font(.system(size: 38, weight: .semibold))
                 .frame(width: 84, height: 84)
-                .background { StreamNitPanel(radius: 26) }
+                .background {
+                    let tile = RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    tile.fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.08)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .overlay {
+                            tile.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.24)],
+                                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        }
+                }
                 .accessibilityHidden(true)
-            (Text("Stream").foregroundColor(.white) + Text("Nit").foregroundColor(StreamNitStyle.wordmarkAccent))
+            (Text("Stream").foregroundColor(.white) + Text("Nit").foregroundColor(palette.wordmark))
                 .font(StreamNitStyle.font(46, bold: true))
                 .tracking(-0.5)
         }
@@ -459,29 +361,6 @@ struct StreamNitLogo: View {
         .shadow(color: .black.opacity(0.25), radius: 7, y: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("StreamNit")
-    }
-}
-
-struct StreamPoster: View {
-    @Environment(\.streamPalette) private var palette
-    let title: String
-    let artwork: URL?
-    var progress: Double? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ZStack(alignment: .bottom) {
-                StreamArtwork(title: title, url: artwork)
-                    .frame(width: 172, height: 248)
-                    .clipShape(RoundedRectangle(cornerRadius: 15))
-                if let progress {
-                    GeometryReader { geo in
-                        Capsule().fill(palette.accent)
-                            .frame(width: max(3, geo.size.width * min(1, max(0, progress))), height: 4)
-                    }.frame(height: 4)
-                }
-            }
-            Text(title).font(.callout.weight(.medium)).lineLimit(2).frame(width: 172, alignment: .leading)
-        }
     }
 }
 

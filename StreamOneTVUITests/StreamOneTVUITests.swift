@@ -177,7 +177,7 @@ final class StreamOneTVUITests: XCTestCase {
 
     func testStreamNitLiveNavigationWithFiftySevenThousandChannels() {
         let app = XCUIApplication()
-        app.launchArguments += ["-StreamOneTV.appearance", "streamnit"]
+        app.launchArguments += ["-StreamOneTV.appearance", "midnight"]
         app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
         app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "live"
         app.launchEnvironment["STREAMONE_UI_TESTING_LARGE_LIBRARY"] = "1"
@@ -204,30 +204,31 @@ final class StreamOneTVUITests: XCTestCase {
 
     func testThemeSelectionPersistsAndNavigationOrder() {
         let app = launch(section: "settings")
-        let streamNit = app.buttons["settings-option-streamnit"]
-        let cinematic = app.buttons["settings-option-cinematic"]
-        let adaptive = app.buttons["settings-option-adaptive"]
-        XCTAssertTrue(streamNit.waitForExistence(timeout: 15))
-        let themes = [streamNit, cinematic, adaptive]
+        let themes = ["midnight", "warmdusk", "deepocean"].map { app.buttons["settings-option-" + $0] }
+        XCTAssertTrue(themes[0].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["settings-option-streamnit"].exists)
+        XCTAssertFalse(app.buttons["settings-option-cinematic"].exists)
+        XCTAssertFalse(app.buttons["settings-option-adaptive"].exists)
         focusTheme(at: 0, in: themes)
         XCUIRemote.shared.press(.select)
+        XCTAssertTrue(themes[0].isSelected)
         let tabs = ["search", "home", "live", "movies", "series", "guide", "settings"].map { app.buttons["navigation-" + $0] }
         XCTAssertTrue(tabs.allSatisfy { $0.exists })
         let positions = tabs.map { $0.frame.midX }
         XCTAssertEqual(positions, positions.sorted())
         focusTheme(at: 2, in: themes)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(adaptive.isSelected)
+        XCTAssertTrue(themes[2].isSelected)
         app.terminate()
         app.launch()
-        XCTAssertTrue(adaptive.waitForExistence(timeout: 15))
-        XCTAssertTrue(adaptive.isSelected)
+        XCTAssertTrue(themes[2].waitForExistence(timeout: 15))
+        XCTAssertTrue(themes[2].isSelected)
         focusTheme(at: 1, in: themes)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(cinematic.isSelected)
+        XCTAssertTrue(themes[1].isSelected)
         focusTheme(at: 0, in: themes)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(streamNit.isSelected)
+        XCTAssertTrue(themes[0].isSelected)
     }
 
     private func focusTheme(at target: Int, in themes: [XCUIElement]) {
@@ -243,7 +244,7 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     func testNativeSearchFocusAndFilters() {
-        let app = showcase(section: "search", theme: "Cinematic")
+        let app = showcase(section: "search", theme: "Midnight")
         let field = nativeSearchField(app)
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         focusSearchField(field, in: app)
@@ -328,25 +329,22 @@ final class StreamOneTVUITests: XCTestCase {
     }
 
     func testPremiumScreenshots() {
-      for theme in ["StreamNit", "Cinematic", "Adaptive"] {
-        let newTheme = theme == "StreamNit"
+      for theme in ["Midnight", "WarmDusk", "DeepOcean"] {
+        // Every theme uses the same layout, so the longer walkthroughs run once.
+        let detailed = theme == "Midnight"
         let home = showcase(section: "home", theme: theme)
-        if newTheme {
-            XCTAssertTrue(home.buttons["home-item-movies:movie-1"].firstMatch.waitForExistence(timeout: 15))
-            // The same channel also appears below in Favorite Channels.
-            let recent = home.buttons.matching(identifier: "home-item-live:test-1").firstMatch
-            focus(recent, with: .up)
-            XCTAssertTrue(recent.exists && recent.hasFocus)
-        } else {
-            XCTAssertTrue(home.staticTexts["STREAMNIT"].waitForExistence(timeout: 15))
-        }
+        XCTAssertTrue(home.buttons["home-item-movies:movie-1"].firstMatch.waitForExistence(timeout: 15))
+        // The same channel also appears below in Favorite Channels.
+        let recent = home.buttons.matching(identifier: "home-item-live:test-1").firstMatch
+        focus(recent, with: .up)
+        XCTAssertTrue(recent.exists && recent.hasFocus)
         capture(home, name: theme + "-Home")
         home.terminate()
 
         let live = showcase(section: "live", theme: theme)
         let channel = live.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
-        if newTheme {
+        if detailed {
             capture(live, name: theme + "-LiveTVCategoryFocus")
             let preview = live.buttons["streamNitPreviewPlay"]
             guard preview.waitForExistence(timeout: 15) else {
@@ -359,7 +357,7 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertTrue(channel.hasFocus)
         }
         capture(live, name: theme + "-LiveTV")
-        if newTheme {
+        if detailed {
             let preview = live.buttons["streamNitPreviewPlay"]
             focus(preview, with: .right)
             XCTAssertTrue(preview.hasFocus)
@@ -384,7 +382,7 @@ final class StreamOneTVUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed)
         }
         capture(live, name: theme + "-FullscreenPlayback")
-        if newTheme {
+        if detailed {
             XCUIRemote.shared.press(.left)
             let activeChannel = live.buttons["playback-channel-test-1"]
             XCTAssertTrue(activeChannel.waitForExistence(timeout: 8))
@@ -404,7 +402,7 @@ final class StreamOneTVUITests: XCTestCase {
         let options = live.buttons["playbackOptionsButton"]
         XCTAssertTrue(options.waitForExistence(timeout: 8))
         capture(live, name: theme + "-PlaybackControls")
-        if newTheme {
+        if detailed {
             focus(options, with: .right)
             XCUIRemote.shared.press(.select)
             XCTAssertTrue(live.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
@@ -412,7 +410,7 @@ final class StreamOneTVUITests: XCTestCase {
         }
         live.terminate()
 
-        if newTheme {
+        if detailed {
             let favorites = showcase(section: "live", theme: theme)
             let all = favorites.buttons["category-__all__"]
             let category = favorites.buttons["category-__favorites__"]
@@ -466,8 +464,8 @@ final class StreamOneTVUITests: XCTestCase {
         let option = settings.buttons["settings-option-" + theme.lowercased()]
         XCTAssertTrue(option.waitForExistence(timeout: 15))
         capture(settings, name: theme + "-Settings")
-        let themeOptions = ["streamnit", "cinematic", "adaptive"].map { settings.buttons["settings-option-" + $0] }
-        if let index = ["StreamNit", "Cinematic", "Adaptive"].firstIndex(of: theme) {
+        let themeOptions = ["midnight", "warmdusk", "deepocean"].map { settings.buttons["settings-option-" + $0] }
+        if let index = ["Midnight", "WarmDusk", "DeepOcean"].firstIndex(of: theme) {
             focusTheme(at: index, in: themeOptions)
         }
         capture(settings, name: theme + "-ThemeSelection")

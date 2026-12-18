@@ -2,8 +2,6 @@ import SwiftUI
 
 struct LiveTVView: View {
     @Environment(\.streamPalette) private var palette
-    @EnvironmentObject private var themeArtwork: StreamThemeArtwork
-    @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @ObservedObject var viewModel: LiveTVViewModel
     let account: XtreamAccount
     @ObservedObject var playlistManager: PlaylistManager
@@ -23,10 +21,7 @@ struct LiveTVView: View {
     @FocusState private var previewFocused: Bool
 
     var body: some View {
-        Group {
-            if palette.isStreamNit { streamNitLibrary }
-            else { glassLibrary }
-        }
+        library
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             focusedCategory = viewModel.selectedCategoryID ?? "__all__"
@@ -34,10 +29,6 @@ struct LiveTVView: View {
         }
         .onChange(of: viewModel.categories) { values in
             categoryNames = Dictionary(values.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        }
-        .task(id: StreamArtworkSelection(url: viewModel.selectedChannel?.logoURL, appearance: appearance)) {
-            await themeArtwork.update(url: viewModel.selectedChannel?.logoURL,
-                                      enabled: StreamAppearance.resolve(appearance) == .adaptive)
         }
         .onDisappear {
             previewTask?.cancel()
@@ -56,9 +47,6 @@ struct LiveTVView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { stopPreview() }
-        }
-        .onChange(of: appearance) { value in
-            if StreamAppearance.resolve(value) != .streamNit { stopPreview() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .streamOneAccountDataCleared)) { notification in
             guard notification.object as? String == viewModel.accountScope else { return }
@@ -90,7 +78,7 @@ struct LiveTVView: View {
                 queueCount: request.queueCount, initialQueueIndex: request.queueIndex,
                 queueItemAtIndex: { index in
                     guard let item = viewModel.playbackQueueItem(at: index),
-                          !palette.isStreamNit || !StreamNitStyle.isSeparator(item.title) else { return nil }
+                          !StreamNitStyle.isSeparator(item.title) else { return nil }
                     return item
                 },
                 onQueueItemChanged: { viewModel.selectPlayingChannel(id: $0.id) },
@@ -102,19 +90,7 @@ struct LiveTVView: View {
         }
     }
 
-    private var glassLibrary: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            header
-            HStack(alignment: .top, spacing: 32) {
-                categories.frame(width: 370).focusSection()
-                Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1)
-                channels.frame(maxWidth: .infinity).focusSection()
-            }
-        }
-        .padding(.horizontal, 58).padding(.vertical, 24)
-    }
-
-    private var streamNitLibrary: some View {
+    private var library: some View {
         HStack(alignment: .top, spacing: 24) {
             categories
                 .padding(.horizontal, 16).padding(.vertical, 26)
@@ -217,7 +193,7 @@ struct LiveTVView: View {
             }
         } else {
             Text("Select a channel").font(StreamNitStyle.font(32, bold: true))
-                .foregroundStyle(StreamNitStyle.secondary)
+                .foregroundStyle(palette.accent)
         }
     }
 
@@ -238,21 +214,13 @@ struct LiveTVView: View {
             }
             if let next = viewModel.nextProgramme {
                 Text("Next: \(next.title)").font(StreamNitStyle.font(23))
-                    .foregroundStyle(StreamNitStyle.secondary).lineLimit(3)
+                    .foregroundStyle(palette.accent).lineLimit(3)
             }
         }
     }
 
-    private var header: some View {
-        HStack {
-            StreamSectionHeading(title: "Live TV")
-            Spacer()
-            channelSearch(width: 330, height: 50)
-        }
-    }
-
     private func channelSearch(width: CGFloat, height: CGFloat) -> some View {
-        TextField(palette.isStreamNit ? "Search" : "Search channels", text: $viewModel.searchText)
+        TextField("Search", text: $viewModel.searchText)
             .textFieldStyle(.plain)
             .frame(width: width, height: height)
             .accessibilityLabel("Search channels")
@@ -260,65 +228,42 @@ struct LiveTVView: View {
     }
 
     private var categories: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !palette.isStreamNit {
-                Text("Browse").font(.headline.weight(.medium)).foregroundStyle(StreamDesign.muted).padding(.leading, 14)
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: palette.isStreamNit ? 4 : 7) {
-                    if !viewModel.recentlyWatchedChannelIDs.isEmpty {
-                        category("Recently Watched", icon: "clock.arrow.circlepath", id: "__recent__", selected: viewModel.showingRecentlyWatched) {
-                            viewModel.selectRecentlyWatched()
-                        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                if !viewModel.recentlyWatchedChannelIDs.isEmpty {
+                    category("Recently Watched", icon: "clock.arrow.circlepath", id: "__recent__", selected: viewModel.showingRecentlyWatched) {
+                        viewModel.selectRecentlyWatched()
                     }
-                    category(palette.isStreamNit ? "Favorites" : "Favourites", icon: "heart", id: "__favorites__",
-                             selected: viewModel.showingFavorites) { viewModel.selectFavorites() }
-                    category("All Live Streams", icon: "tv", id: "__all__", selected: viewModel.selectedCategoryID == nil &&
-                             !viewModel.showingFavorites && !viewModel.showingRecentlyWatched && !viewModel.showingRecentlyAdded) { viewModel.selectAll() }
-                    if palette.isStreamNit {
-                        Text("My Playlist").font(StreamNitStyle.font(30, bold: true))
-                            .padding(.leading, 30).padding(.top, 25).padding(.bottom, 10)
+                }
+                category("Favorites", icon: "heart", id: "__favorites__",
+                         selected: viewModel.showingFavorites) { viewModel.selectFavorites() }
+                category("All Live Streams", icon: "tv", id: "__all__", selected: viewModel.selectedCategoryID == nil &&
+                         !viewModel.showingFavorites && !viewModel.showingRecentlyWatched && !viewModel.showingRecentlyAdded) { viewModel.selectAll() }
+                Text("My Playlist").font(StreamNitStyle.font(30, bold: true))
+                    .padding(.leading, 30).padding(.top, 25).padding(.bottom, 10)
+                if !viewModel.recentlyAddedChannelIDs.isEmpty {
+                    category("Recently Added", icon: "clock.badge.plus", id: "__added__", selected: viewModel.showingRecentlyAdded) {
+                        viewModel.selectRecentlyAdded()
                     }
-                    if !viewModel.recentlyAddedChannelIDs.isEmpty {
-                        category("Recently Added", icon: "clock.badge.plus", id: "__added__", selected: viewModel.showingRecentlyAdded) {
-                            viewModel.selectRecentlyAdded()
-                        }
+                }
+                ForEach(viewModel.categories) { item in
+                    category(item.name, icon: item.id.hasPrefix("custom-") ? "folder" : "line.3.horizontal", id: item.id, selected: viewModel.selectedCategoryID == item.id) {
+                        viewModel.selectCategory(item)
                     }
-                    ForEach(viewModel.categories) { item in
-                        category(item.name, icon: item.id.hasPrefix("custom-") ? "folder" : "line.3.horizontal", id: item.id, selected: viewModel.selectedCategoryID == item.id) {
-                            viewModel.selectCategory(item)
-                        }
-                    }
-                }.padding(palette.isStreamNit ? 0 : 6)
+                }
             }
         }
     }
 
     private func category(_ title: String, icon: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) {
-            if palette.isStreamNit { streamNitCategory(title, icon: icon) }
-            else {
-            HStack(spacing: 12) {
-                Image(systemName: icon).font(.callout).frame(width: 22)
-                    .foregroundStyle(selected ? palette.accent : StreamDesign.muted)
-                Text(title).lineLimit(id.hasPrefix("__") ? 1 : 2)
-                    .minimumScaleFactor(0.85).multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-            }.font(.callout.weight(selected ? .semibold : .medium)).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            }
-        }
-        return styledCategory(button, selected: selected)
+        Button(action: action) { categoryLabel(title, icon: icon) }
+        .buttonStyle(StreamNitButtonStyle(radius: 36, selected: selected))
         .focused($focusedCategory, equals: id)
         .accessibilityIdentifier("category-\(id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    @ViewBuilder private func styledCategory<Label: View>(_ button: Button<Label>, selected: Bool) -> some View {
-        if palette.isStreamNit { button.buttonStyle(StreamNitButtonStyle(radius: 36, selected: selected)) }
-        else { button.buttonStyle(StreamSidebarStyle(selected: selected)) }
-    }
-
-    private func streamNitCategory(_ title: String, icon: String) -> some View {
+    private func categoryLabel(_ title: String, icon: String) -> some View {
         let display = StreamNitStyle.displayName(title)
         let suffixes = ["PREMIUM RAW", "GOLD RAW", "VIP RAW", "PREMIUM", "GOLD", "VIP", "KIDS", "HD"]
         let badge = suffixes.first { display.uppercased().hasSuffix(" " + $0) }
@@ -335,7 +280,7 @@ struct LiveTVView: View {
             Spacer(minLength: 0)
             if let badge {
                 Text(badge).font(StreamNitStyle.font(15, bold: true)).tracking(2)
-                    .foregroundStyle(StreamNitStyle.secondary).lineLimit(1)
+                    .foregroundStyle(palette.accent).lineLimit(1)
             }
         }
         .padding(.horizontal, 30)
@@ -358,12 +303,12 @@ struct LiveTVView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
                             ForEach(viewModel.visibleChannels) { channel in card(channel).id(channel.id) }
                             more
-                        }.padding(palette.isStreamNit ? 0 : 8)
+                        }
                     } else {
-                        LazyVStack(spacing: palette.isStreamNit ? 14 : (compact ? 5 : 9)) {
+                        LazyVStack(spacing: 14) {
                             ForEach(viewModel.visibleChannels) { channel in card(channel).id(channel.id) }
                             more
-                        }.padding(palette.isStreamNit ? 0 : 8)
+                        }
                     }
                 }
                 .onChange(of: focusedChannel) { id in
@@ -381,47 +326,31 @@ struct LiveTVView: View {
     }
 
     @ViewBuilder private func card(_ channel: LiveChannel) -> some View {
-        if !palette.isStreamNit || !StreamNitStyle.isSeparator(channel.name) {
+        if !StreamNitStyle.isSeparator(channel.name) {
             channelButton(channel)
         }
     }
 
     private func channelButton(_ channel: LiveChannel) -> some View {
-        let displayName = palette.isStreamNit ? StreamNitStyle.displayName(channel.name) : channel.name
-        let button = Button {
+        let displayName = StreamNitStyle.displayName(channel.name)
+        return Button {
             previewTask?.cancel()
             viewModel.selectChannel(channel)
             beginPlayback(channel)
         } label: {
             Group {
-                if palette.isStreamNit && !grid {
-                    streamNitChannel(channel, title: displayName)
-                } else if grid {
+                if grid {
                     VStack(spacing: 8) {
                         StreamArtwork(title: channel.name, url: channel.logoURL, localData: channel.customLogoData, fill: false)
                             .frame(width: 100, height: 58)
                         Text(displayName).lineLimit(2).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity, minHeight: 116)
                 } else {
-                    HStack(spacing: 18) {
-                        StreamArtwork(title: channel.name, url: channel.logoURL, localData: channel.customLogoData, fill: false)
-                            .frame(width: compact ? 66 : 88, height: compact ? 38 : 50)
-                            .background(palette.raised.opacity(0.85))
-                            .clipShape(RoundedRectangle(cornerRadius: 11))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(channel.name).font(.headline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                            Text(viewModel.selectedChannel?.id == channel.id ?
-                                 (viewModel.currentProgramme?.title ?? channel.categoryID.flatMap { categoryNames[$0] } ?? "Live TV") :
-                                 (channel.categoryID.flatMap { categoryNames[$0] } ?? "Live TV"))
-                                .font(.caption).foregroundStyle(StreamDesign.muted).lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                        if viewModel.isFavorite(channel) { Image(systemName: "heart.fill").foregroundStyle(palette.accent) }
-                    }.frame(maxWidth: .infinity, minHeight: compact ? 40 : 54, alignment: .leading)
+                    channelRow(channel, title: displayName)
                 }
             }
         }
-        return styledChannel(button, selected: viewModel.selectedChannel?.id == channel.id)
+        .buttonStyle(StreamNitButtonStyle(selected: viewModel.selectedChannel?.id == channel.id))
         .focused($focusedChannel, equals: channel.id)
         .contextMenu {
             Button(viewModel.isFavorite(channel) ? "Remove Favourite" : "Add Favourite") {
@@ -431,12 +360,7 @@ struct LiveTVView: View {
         .accessibilityIdentifier("channel-\(channel.id)")
     }
 
-    @ViewBuilder private func styledChannel<Label: View>(_ button: Button<Label>, selected: Bool) -> some View {
-        if palette.isStreamNit { button.buttonStyle(StreamNitButtonStyle(selected: selected)) }
-        else { button.buttonStyle(StreamFocusStyle(compact: true)) }
-    }
-
-    private func streamNitChannel(_ channel: LiveChannel, title: String) -> some View {
+    private func channelRow(_ channel: LiveChannel, title: String) -> some View {
         HStack(spacing: 28) {
             StreamArtwork(title: title, url: channel.logoURL, localData: channel.customLogoData, fill: false)
                 .frame(width: 150, height: compact ? 70 : 92)
@@ -446,7 +370,7 @@ struct LiveTVView: View {
                 Text(title).font(StreamNitStyle.font(31, bold: true)).lineLimit(2)
                 let category = channel.categoryID.flatMap { categoryNames[$0] }.map(StreamNitStyle.displayName)
                 if let subtitle = (viewModel.selectedChannel?.id == channel.id ? viewModel.currentProgramme?.title : nil) ?? category {
-                    Text(subtitle).font(StreamNitStyle.font(22)).foregroundStyle(StreamNitStyle.secondary).lineLimit(1)
+                    Text(subtitle).font(StreamNitStyle.font(22)).foregroundStyle(palette.accent).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)

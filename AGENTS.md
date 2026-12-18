@@ -28,6 +28,10 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 
 New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand.
 
+## Design rules
+
+- The themes are Midnight (default), Warm Dusk and Deep Ocean. They share one layout and differ only in `StreamPalette`. Take colors from the palette, not from fixed values.
+
 ## Playback rules
 
 - Only one engine and one provider connection at a time. Stop the current engine before the next one starts.

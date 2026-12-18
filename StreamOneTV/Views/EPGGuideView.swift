@@ -16,7 +16,7 @@ struct EPGGuideView: View {
             StreamSectionHeading(title: "TV Guide", subtitle: "Now and next")
             categoryStrip
             HStack(alignment: .top, spacing: 28) {
-                channelList.streamNitPanel(palette.isStreamNit).frame(width: 520)
+                channelList.streamNitPanel().frame(width: 520)
                 programmeDetails
             }
         }
@@ -112,7 +112,7 @@ struct EPGGuideView: View {
                         .frame(width: 76, height: 50)
                 }
                 Text(viewModel.selectedChannel?.name ?? "Choose a channel")
-                    .font(palette.isStreamNit ? StreamNitStyle.font(38, bold: true) : .title2.weight(.semibold))
+                    .font(StreamNitStyle.font(38, bold: true))
                     .accessibilityIdentifier("guideSelectedChannel")
             }
             if viewModel.isLoadingProgrammes {
@@ -147,10 +147,7 @@ struct EPGGuideView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, minHeight: 470, alignment: .topLeading)
-        .background {
-            if palette.isStreamNit { StreamNitPanel() }
-            else { RoundedRectangle(cornerRadius: 18).fill(palette.surface) }
-        }
+        .background { StreamNitPanel() }
     }
 
     private func programmeCard(label: String, programme: EPGProgram) -> some View {

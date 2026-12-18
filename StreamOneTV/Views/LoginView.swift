@@ -61,10 +61,8 @@ struct LoginView: View {
             }
             .frame(maxWidth: 760)
         }
-        .padding(palette.isStreamNit ? 48 : 0)
-        .background {
-            if palette.isStreamNit { StreamNitPanel() }
-        }
+        .padding(48)
+        .background { StreamNitPanel() }
         .padding(70)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(palette.accent)

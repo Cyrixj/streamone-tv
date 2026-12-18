@@ -30,8 +30,7 @@ enum HomeSection: String, CaseIterable, Identifiable {
 struct HomeView: View {
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @FocusState private var focusedNavigation: HomeSection?
-    @StateObject private var themeArtwork = StreamThemeArtwork()
-    private var palette: StreamPalette { .make(.resolve(appearance), tint: themeArtwork.tint) }
+    private var palette: StreamPalette { .make(.resolve(appearance)) }
     private var loginNotice: String? {
         #if STREAMONE_UI_TESTING
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LOGIN"] == "1" { return nil }
@@ -79,10 +78,9 @@ struct HomeView: View {
                 }
             }
         }
-        .ignoresSafeArea(edges: palette.isStreamNit ? .all : [])
-        .font(palette.isStreamNit ? StreamNitStyle.font(28) : .body)
+        .ignoresSafeArea()
+        .font(StreamNitStyle.font(28))
         .environment(\.streamPalette, palette)
-        .environmentObject(themeArtwork)
         .preferredColorScheme(.dark)
         .tint(palette.accent)
         .onAppear(perform: configureUITestSession)
@@ -105,11 +103,7 @@ struct HomeView: View {
             }
         }
         .onChange(of: selectedSection) { section in
-            themeArtwork.clear()
             UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
-        }
-        .onChange(of: appearance) { value in
-            if StreamAppearance.resolve(value) != .adaptive { themeArtwork.clear() }
         }
         .onChange(of: scenePhase) { phase in
             session.playlistManager?.setActive(phase == .active)
@@ -122,15 +116,7 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private var navigation: some View {
-        if palette.isStreamNit {
-            streamNitNavigation
-        } else {
-            glassNavigation
-        }
-    }
-
-    private var streamNitNavigation: some View {
+    private var navigation: some View {
         ZStack(alignment: .leading) {
             StreamNitLogo().padding(.leading, selectedSection == .home ? 90 : 60)
             HStack(spacing: 4) {
@@ -167,32 +153,6 @@ struct HomeView: View {
         initialMediaID = nil
         initialResumeID = nil
         selectedSection = section
-    }
-
-    private var glassNavigation: some View {
-        ZStack(alignment: .leading) {
-            HStack(spacing: 9) {
-                Image(systemName: "play.rectangle.fill").font(.title3).foregroundStyle(palette.accent)
-                Text("StreamNit").font(.headline.weight(.semibold))
-            }
-            HStack(spacing: 3) {
-                ForEach(HomeSection.allCases) { section in
-                    Button { openSection(section) } label: {
-                        Text(section.title)
-                    }
-                    .buttonStyle(StreamNavigationStyle(selected: selectedSection == section))
-                    .accessibilityIdentifier("navigation-" + section.rawValue)
-                    .accessibilityAddTraits(selectedSection == section ? .isSelected : [])
-                }
-            }
-            .padding(5)
-            .background { StreamGlassCapsule() }
-            .overlay { Capsule().strokeBorder(Color.white.opacity(0.13), lineWidth: 1) }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 58)
-        .padding(.top, 10).padding(.bottom, 8)
-        .focusSection()
     }
 
     @ViewBuilder
@@ -247,7 +207,7 @@ struct HomeView: View {
             FavoritesStore(accountScope: scope, namespace: "movies").save(["movie-1"])
             FavoritesStore(accountScope: scope, namespace: "series").save(["series-1"])
             let history = PlaybackProgressStore(accountScope: scope)
-            if UITestXtreamService.streamNitShowcase {
+            if UITestXtreamService.isShowcase {
                 for channel in UITestXtreamService.showcaseChannels.reversed() {
                     history.save(mediaID: "live:\(channel.id)", title: channel.name, kind: "live", position: 0, duration: 0)
                 }
@@ -271,9 +231,8 @@ struct HomeView: View {
 
 #if STREAMONE_UI_TESTING
 private struct UITestXtreamService: XtreamServicing {
-    static var streamNitShowcase: Bool {
-        ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1" &&
-            UserDefaults.standard.string(forKey: StreamAppearance.storageKey) == StreamAppearance.streamNit.rawValue
+    static var isShowcase: Bool {
+        ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SHOWCASE"] == "1"
     }
 
     static let showcaseChannels = [
@@ -308,7 +267,7 @@ private struct UITestXtreamService: XtreamServicing {
             LiveChannel(id: "test-2", name: "Test Channel Two", logoURL: artwork(2), categoryID: "test-sports", streamURL: fixtureURL,
                         addedAt: Date(timeIntervalSince1970: 1_700_000_100))
         ]
-        if Self.streamNitShowcase {
+        if Self.isShowcase {
             channels += Self.showcaseChannels.map { channel in
                 LiveChannel(id: channel.id, name: channel.name, logoURL: channel.logoURL, categoryID: channel.categoryID,
                             streamURL: fixtureURL)
@@ -339,7 +298,7 @@ private struct UITestXtreamService: XtreamServicing {
              "stream_url": "http://127.0.0.1:18769/fixture.mp4", "stream_icon": artwork(1).absoluteString,
              "added": "1700000000", "plot": "An original test fixture.", "genre": "Fixture"]
         ]
-        if Self.streamNitShowcase {
+        if Self.isShowcase {
             for (index, title) in ["Firefly Coast", "Early Morning Ride", "Across the Sound", "Field Notes", "Cloud Atlas Station"].enumerated() {
                 fixtures.append(["stream_id": "showcase-film-\(index)", "name": title, "category_id": "test-films",
                                  "stream_icon": artwork(2 + index % 2).absoluteString, "added": String(1_699_999_999 - index)])

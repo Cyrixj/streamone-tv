@@ -15,7 +15,7 @@ def export(source, destination):
         "FullscreenPlayback|PlaybackControls|PlaybackDiagnostics|PlaybackError|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|"
         "SearchResults|Search|Settings|ThemeSelection|Login"
     )
-    pattern = re.compile(r"StreamOneTV-((?:(?:StreamNit|Cinematic|Adaptive)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
+    pattern = re.compile(r"StreamOneTV-((?:(?:Midnight|WarmDusk|DeepOcean)-)?(?:" + names + r"))(?=[^A-Za-z]|$)")
     root = source.resolve()
     count = 0
     for test in manifest:

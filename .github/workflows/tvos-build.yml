@@ -9,6 +9,7 @@ on:
       - feature/premium-refinement
       - fix/playback-routing
       - feature/metal-player
+      - feature/dark-themes
   workflow_dispatch:
     inputs:
       visual_4k:

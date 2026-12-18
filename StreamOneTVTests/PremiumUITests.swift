@@ -21,20 +21,23 @@ private struct SessionFixture: XtreamServicing {
 }
 
 final class PremiumUITests: XCTestCase {
-    func testGlassAppearanceDefaultsAndPersistence() throws {
+    func testThemesDefaultsAndPersistence() throws {
         let suite = "StreamOneTV.test." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertEqual(StreamAppearance.resolve(defaults.string(forKey: StreamAppearance.storageKey)), .streamNit)
-        defaults.set(StreamAppearance.adaptive.rawValue, forKey: StreamAppearance.storageKey)
-        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
-        XCTAssertEqual(StreamAppearance.resolve(reopened.string(forKey: StreamAppearance.storageKey)), .adaptive)
-        XCTAssertEqual(StreamAppearance.resolve("unknown"), .streamNit)
-        XCTAssertEqual(StreamAppearance.resolve("cinematic"), .cinematic)
+        XCTAssertEqual(StreamAppearance.allCases.map(\.title), ["Midnight", "Warm Dusk", "Deep Ocean"])
         XCTAssertEqual(StreamAppearance.storageKey, "StreamOneTV.appearance")
-        XCTAssertTrue(StreamPalette.make(.streamNit).isStreamNit)
-        XCTAssertNotEqual(StreamPalette.make(.cinematic), StreamPalette.make(.adaptive))
-        XCTAssertNotEqual(StreamPalette.make(.adaptive), StreamPalette.make(.adaptive, tint: StreamRGB(1, 0, 0)))
+        XCTAssertEqual(StreamAppearance.resolve(defaults.string(forKey: StreamAppearance.storageKey)), .midnight)
+        defaults.set(StreamAppearance.deepOcean.rawValue, forKey: StreamAppearance.storageKey)
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertEqual(StreamAppearance.resolve(reopened.string(forKey: StreamAppearance.storageKey)), .deepOcean)
+        for removed in ["streamnit", "cinematic", "adaptive", "unknown"] {
+            XCTAssertEqual(StreamAppearance.resolve(removed), .midnight, removed)
+        }
+        let palettes = StreamAppearance.allCases.map { StreamPalette.make($0) }
+        XCTAssertNotEqual(palettes[0], palettes[1])
+        XCTAssertNotEqual(palettes[1], palettes[2])
+        XCTAssertNotEqual(palettes[0], palettes[2])
     }
 
     func testNavigationOrderAndPlaybackPresentation() {

@@ -1,5 +1,9 @@
 # StreamNit Development Status
 
+## Dark themes checkpoint
+
+Branch `feature/dark-themes`, based on `feature/metal-player`. Not merged. Midnight, Warm Dusk and Deep Ocean replace the StreamNit, Cinematic Glass and Adaptive Glass themes, following the owner's approved designs. All screens keep the StreamNit layout. The old glass layouts and artwork sampling are removed. A saved choice of a removed theme opens as Midnight. The appearance setting is the only stored value affected.
+
 ## Metal player checkpoint
 
 Branch `feature/metal-player`, based on `fix/playback-routing`. Not merged. It adds KSPlayer (GPL v3) as the Metal player for Apple TV devices. Live TV tries Metal, AVPlayer, then VLC, and Settings can change that order. A channel remembers the player that showed a picture. The channel banner and the playback controls show the player, resolution and sound, for example "Metal • 1080p • Stereo".

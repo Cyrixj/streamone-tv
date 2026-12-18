@@ -12,6 +12,9 @@ struct StreamSettingsView: View {
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
     @AppStorage(ConnectionPreferences.engineOrderKey) private var engineOrder = ""
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
+    private var theme: Binding<String> {
+        Binding(get: { StreamAppearance.resolve(appearance).rawValue }, set: { appearance = $0 })
+    }
     @State private var showingPlaylist = false
     @State private var showingDiagnostics = false
     @State private var confirmSignOut = false
@@ -26,7 +29,7 @@ struct StreamSettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 StreamSectionHeading(title: "Settings")
                 section("Appearance") {
-                    optionRow("Theme", selection: $appearance,
+                    optionRow("Theme", selection: theme,
                               values: StreamAppearance.allCases.map { ($0.rawValue, $0.title) })
                     optionRow("Startup screen", selection: $startup,
                               values: StartupSection.allCases.map { ($0.rawValue, $0.title) })
@@ -84,7 +87,7 @@ struct StreamSettingsView: View {
             .frame(maxWidth: 1050, alignment: .leading)
             .padding(.horizontal, 58).padding(.vertical, 26)
         }
-        .defaultFocus($focusedOption, "Theme-" + appearance)
+        .defaultFocus($focusedOption, "Theme-" + theme.wrappedValue)
         .confirmationDialog("Sign out and remove saved login?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive, action: onDisconnect)
             Button("Cancel", role: .cancel) {}
@@ -112,10 +115,7 @@ struct StreamSettingsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24)
-        .background {
-            if palette.isStreamNit { StreamNitPanel() }
-            else { RoundedRectangle(cornerRadius: StreamDesign.radius).fill(palette.surface) }
-        }
+        .background { StreamNitPanel() }
     }
 
     private func optionRow(_ title: String, selection: Binding<String>, values: [(String, String)]) -> some View {
