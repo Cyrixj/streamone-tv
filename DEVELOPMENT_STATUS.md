@@ -4,6 +4,8 @@
 
 The user's physical test confirmed StreamNit launch, account preservation, discovery, pairing, correct Up/Down switching and HTTP warning removal. It found HTTP 400 during playlist sync, with version 4 saved on Windows and version 0 on Apple TV. The precise rejection cause was unavailable in the previous generic response. The repair sends the rule request before optional metadata and adds coded, sanitized rejection details. The user's existing Windows configuration was not touched. See [physical sync report](STREAMNIT_SYNC_400_REPORT.md). Physical retesting is pending.
 
+The repaired tvOS source at `70eef14` passed its unsigned device IPA workflow and the complete simulator suite of 65 unit and 13 UI tests. The final Windows diagnostic launcher passed its HTTPS endpoint, Edge browser and unit checks. The exact physical 400 remains unconfirmed until the user tests these artifacts. [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50296597270) · [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50296600289) · [Windows launcher](https://github.com/Cyrixj/streamone-tv/actions/runs/50297333886)
+
 ## Playlist integration checkpoint
 
 Integration is isolated on `feature/streamnit-playlist-integration`. The earlier StreamNit IPA passed the user's physical Home, Live TV and playback checks. The integration adds DNS-SD discovery with pinned reconnection, refreshes Home shelves when playlist rules change, and distinguishes saved, offered and TV-confirmed versions. Down now advances in the live queue and Up goes back. Provider HTTP login proceeds without confirmation. The integrated build awaits physical Apple TV and Windows testing before any merge. [Integration report](STREAMNIT_PLAYLIST_INTEGRATION_REPORT.md)
