@@ -8,7 +8,9 @@ destination="$root/Vendor/Metal"
 ksplayer="bc29aaf331ee3cb2b0113ab6b00eb4f6aba2fb24"
 ffmpegkit="20e3ba2a4c36978fed7b12a56839fadd92e901ea"
 libraries=(Libavcodec Libavdevice Libavfilter Libavformat Libavutil Libswresample Libswscale libfribidi libplacebo libzvbi)
-version="KSPlayer $ksplayer FFmpegKit $ffmpegkit"
+# KSPlayer contains this library. Only its module is needed, to compile against KSPlayer.
+compile_only=(libdovi)
+version="KSPlayer $ksplayer FFmpegKit $ffmpegkit with ${compile_only[*]}"
 
 if [[ -d "$destination" ]]; then
   if [[ -f "$destination/version.txt" && "$(cat "$destination/version.txt")" == "$version" ]]; then
@@ -36,16 +38,19 @@ fetch() {
 
 fetch KSPlayer "$ksplayer" Sources/KSPlayer.xcframework/tvos-arm64/KSPlayer.framework
 paths=()
-for library in "${libraries[@]}"; do
+for library in "${libraries[@]}" "${compile_only[@]}"; do
   paths+=("Sources/$library.xcframework/tvos-arm64/$library.framework")
 done
 fetch FFmpegKit "$ffmpegkit" "${paths[@]}"
 
 stage="$temporary/Metal"
-mkdir "$stage"
+mkdir -p "$stage/CompileOnly"
 mv "$temporary/KSPlayer/Sources/KSPlayer.xcframework/tvos-arm64/KSPlayer.framework" "$stage/"
 for library in "${libraries[@]}"; do
   mv "$temporary/FFmpegKit/Sources/$library.xcframework/tvos-arm64/$library.framework" "$stage/"
+done
+for library in "${compile_only[@]}"; do
+  mv "$temporary/FFmpegKit/Sources/$library.xcframework/tvos-arm64/$library.framework" "$stage/CompileOnly/"
 done
 mv "$temporary/KSPlayer/LICENSE" "$stage/KSPlayer-LICENSE.txt"
 mv "$temporary/FFmpegKit/LICENSE" "$stage/FFmpegKit-LICENSE.txt"

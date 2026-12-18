@@ -377,7 +377,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = StreamNit;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				"FRAMEWORK_SEARCH_PATHS[sdk=appletvos*]" = "$(inherited) $(SRCROOT)/Vendor/Metal";
+				"FRAMEWORK_SEARCH_PATHS[sdk=appletvos*]" = "$(inherited) $(SRCROOT)/Vendor/Metal $(SRCROOT)/Vendor/Metal/CompileOnly";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG STREAMONE_UI_TESTING";
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
@@ -400,7 +400,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = StreamNit;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				"FRAMEWORK_SEARCH_PATHS[sdk=appletvos*]" = "$(inherited) $(SRCROOT)/Vendor/Metal";
+				"FRAMEWORK_SEARCH_PATHS[sdk=appletvos*]" = "$(inherited) $(SRCROOT)/Vendor/Metal $(SRCROOT)/Vendor/Metal/CompileOnly";
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.streamone.tv;
 				PRODUCT_NAME = "$(TARGET_NAME)";
