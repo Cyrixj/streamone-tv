@@ -125,6 +125,7 @@ jobs:
           mkdir -p "$stage/Payload"
           ditto "$APP_PATH" "$stage/Payload/StreamOneTV.app"
           (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$ipa")
+          shasum -a 256 "$ipa"
           echo "report_path=$report" >> "$GITHUB_OUTPUT"
 
           python3 - "$stage/Payload/StreamOneTV.app" "$ipa" "$report" "$TVOS_SDK_VERSION" StreamOneTV/Assets.xcassets "$RUNNER_TEMP/xcodebuild-tvos-device.log" <<'PY'

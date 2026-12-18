@@ -6,6 +6,8 @@ Branch `fix/playback-routing`, based on `a7de997`. Not merged. It contains the s
 
 The first real simulator run passed all 13 UI tests and 69 of 70 unit tests. The failing test exposed a late AVPlayer progress update that undid a system pause. That is fixed on this branch. [First run](https://github.com/Cyrixj/streamone-tv/actions/runs/50324778457)
 
+Production source `ae6deea` passed all 70 unit tests and 13 UI tests, including playlist synchronization. The unsigned ARM64 IPA passed its package checks. The SHA-256 of its artifact ZIP is `cd467eaa76e785d228a9935bd912c0ff63108d80cbd525e5a88d8c65302fc964`. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728522) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728580)
+
 Open items:
 
 - Physical playback test of this branch, listed in the report.

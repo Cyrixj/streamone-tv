@@ -25,9 +25,9 @@ The 18-second limit for a missing picture stays until layer-ready times have bee
 
 ## Verification
 
-The playback engine and coordinator were compiled with Swift 6.0.3 on Linux against simplified stand-ins for AVFoundation and TVVLCKit. All 20 scenarios (54 checks) passed, and most failed on `a7de997` as expected. The stand-ins are not Apple's frameworks.
+Production source `ae6deea` was built with Xcode, AVFoundation and TVVLCKit on GitHub Actions. All 70 unit tests and 13 UI tests passed, including VLC channel switching, the failure screen, a 22-second system pause and a return from the background. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728522) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728580)
 
-Still required: the Xcode build, the simulator unit and UI tests, the device IPA and the physical checks below.
+Reconnection, ended live playlists and films in the background were tested only in a Linux harness with simplified stand-ins for AVFoundation and TVVLCKit (20 scenarios, 54 checks). Audio interruptions and everything below still need the Apple TV.
 
 ## Physical checks
 
