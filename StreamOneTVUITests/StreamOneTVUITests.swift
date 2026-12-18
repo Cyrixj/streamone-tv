@@ -114,7 +114,7 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed, app.debugDescription)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["hidePlaybackControlsButton"].waitForExistence(timeout: 5))
-        XCUIRemote.shared.press(.up)
+        XCUIRemote.shared.press(.down)
         XCTAssertTrue(app.staticTexts["Test Channel One"].exists)
         XCUIRemote.shared.press(.menu)
         XCUIRemote.shared.press(.down)
