@@ -84,6 +84,7 @@ struct HomeView: View {
         .preferredColorScheme(.dark)
         .tint(palette.accent)
         .onAppear(perform: configureUITestSession)
+        .onAppear { TVDisplayMode.startCounting() }
         .task {
             #if STREAMONE_UI_TESTING
             if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LOGIN"] == "1" {

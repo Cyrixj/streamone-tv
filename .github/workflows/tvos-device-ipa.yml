@@ -282,6 +282,10 @@ jobs:
                       if f"Frameworks/{name}" not in embedded_frameworks:
                           raise ValueError(f"{image} needs {name}, which is not embedded.")
 
+              switching = [str(image) for image in macho_files
+                           if b"setPreferredDisplayCriteria" in (app / image).read_bytes()]
+              print("Can switch the TV display mode:", ", ".join(switching))
+
               prefix = "Payload/StreamOneTV.app/"
               required_entries = {prefix + "Info.plist", prefix + executable_name}
               if assets.is_file():

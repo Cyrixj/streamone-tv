@@ -1,9 +1,9 @@
 import AVFoundation
+import AVKit
 import Combine
 import Foundation
 import UIKit
 #if canImport(KSPlayer) && !targetEnvironment(simulator)
-import AVKit
 import KSPlayer
 #endif
 
@@ -51,16 +51,31 @@ enum MetalPlayer {
     }()
 
     static var isAvailable: Bool { makeBackend != nil }
+}
 
-    // KSPlayer can match the TV's display mode to the video. Return to the normal mode on exit.
-    static func restoreDisplayMode() {
-        #if canImport(KSPlayer) && !targetEnvironment(simulator)
+// Matching the TV's mode to each video turns the screen black for a second or two whenever
+// playback starts or ends, so the app stays in the mode set in the Apple TV's settings.
+@MainActor
+enum TVDisplayMode {
+    // Counted since launch for Diagnostics. Any switch comes from a player library or tvOS.
+    private(set) static var switches = 0
+    private static var observer: NSObjectProtocol?
+
+    static func startCounting() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: .AVDisplayManagerModeSwitchStart,
+                                                          object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { switches += 1 }
+        }
+    }
+
+    // Withdraws a mode that a player library requested.
+    static func reset() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows where window.avDisplayManager.preferredDisplayCriteria != nil {
                 window.avDisplayManager.preferredDisplayCriteria = nil
             }
         }
-        #endif
     }
 }
 
@@ -335,6 +350,11 @@ final class MetalPlaybackEngine: ObservableObject {
 }
 
 #if canImport(KSPlayer) && !targetEnvironment(simulator)
+private final class MetalPlayerOptions: KSOptions {
+    // KSPlayer switches the TV's display mode here and nowhere else. See TVDisplayMode.
+    override func updateVideo(refreshRate: Float, isDovi: Bool, formatDescription: CMFormatDescription) {}
+}
+
 @MainActor
 private final class KSPlayerBackend: MetalPlayerBackend {
     var onEvent: ((MetalPlayerEvent) -> Void)?
@@ -347,7 +367,7 @@ private final class KSPlayerBackend: MetalPlayerBackend {
         self.isLive = isLive
         // Stream addresses contain credentials, so keep the library's log quiet.
         KSOptions.logLevel = .panic
-        let options = KSOptions()
+        let options = MetalPlayerOptions()
         options.isLive = isLive
         options.isSecondOpen = true
         options.registerRemoteControll = false
