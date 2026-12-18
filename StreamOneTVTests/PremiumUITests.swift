@@ -116,28 +116,38 @@ final class PremiumUITests: XCTestCase {
     }
 
     @MainActor
-    func testHTTPAcknowledgementIsExplicitAndScopedToServer() async throws {
-        let suite = "StreamOneTV.test." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testSavedHTTPLoginRestoresAutomatically() async {
         let store = MemoryCredentials("http://provider.example/portal/")
         var calls = 0
         let authenticate: ProviderAuthenticator = { _ in
             calls += 1
             return (SessionFixture(), XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
         }
-        let first = AppSessionViewModel(credentialStore: store, defaults: defaults, authenticate: authenticate)
+        let first = AppSessionViewModel(credentialStore: store, authenticate: authenticate)
         await first.restoreSession()
-        XCTAssertEqual(first.restoration, .httpConsent)
-        XCTAssertEqual(calls, 0)
-        await first.confirmSavedHTTP()
+        XCTAssertEqual(first.restoration, .ready)
+        XCTAssertNotNil(first.service)
         XCTAssertEqual(calls, 1)
-        let next = AppSessionViewModel(credentialStore: store, defaults: defaults, authenticate: authenticate)
+        let next = AppSessionViewModel(credentialStore: store, authenticate: authenticate)
         await next.restoreSession()
         XCTAssertEqual(calls, 2)
         XCTAssertNotNil(next.service)
-        XCTAssertTrue(ConnectionPreferences.acknowledged(try XtreamServerURL("http://provider.example/portal/player_api.php"), defaults: defaults))
-        XCTAssertFalse(ConnectionPreferences.acknowledged(try XtreamServerURL("http://other.example/portal"), defaults: defaults))
+    }
+
+    @MainActor
+    func testManualHTTPLoginAuthenticatesAndCanBeRemembered() async {
+        let store = MemoryCredentials("http://provider.example/portal")
+        var received: ProviderCredentials?
+        var connected = false
+        let model = LoginViewModel(credentialStore: store, authenticate: { credentials in
+            received = credentials
+            return (SessionFixture(), XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
+        }) { _, _ in connected = true }
+        await model.connect()
+        XCTAssertTrue(connected)
+        XCTAssertEqual(received?.serverURL, "http://provider.example/portal")
+        XCTAssertEqual(store.credentials?.serverURL, received?.serverURL)
+        XCTAssertNil(model.errorMessage)
     }
 
     func testStartupChoicesAndFallback() throws {

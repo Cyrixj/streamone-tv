@@ -295,7 +295,7 @@ jobs:
                   "Validation: PASSED",
                   f"Bundle identifier: {bundle_id}",
                   f"Display name: {display_name}",
-                  "HTTP provider URLs: ATS permits the connection; app requires an explicit unencrypted-HTTP confirmation",
+                  "HTTP provider URLs: ATS permits the provider connection",
                   f"Executable: {executable_name}",
                   "Architecture: arm64",
                   "Mach-O platform: tvOS device; simulator platform binaries: 0",

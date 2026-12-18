@@ -179,8 +179,8 @@ struct PlaybackScreen: View {
         .onMoveCommand { direction in
             guard !showingDiagnostics, interaction.allowsChannelSwitch, !terminalState else { return }
             switch direction {
-            case .up: if isLive { switchChannel(step: 1) }
-            case .down: if isLive { switchChannel(step: -1) }
+            case .up: if isLive { switchChannel(step: -1) }
+            case .down: if isLive { switchChannel(step: 1) }
             case .left: if isLive { openOverlay(.channels) }
             case .right: if isLive { openOverlay(.programme) }
             @unknown default: break

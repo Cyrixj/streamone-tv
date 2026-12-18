@@ -7,7 +7,6 @@ enum XtreamAPIError: LocalizedError {
     case accountExpired
     case connectionFailed
     case providerUnavailable
-    case insecureHTTPConfirmationRequired
 
     var errorDescription: String? {
         switch self {
@@ -23,8 +22,6 @@ enum XtreamAPIError: LocalizedError {
             return "Couldn't reach the provider. Check the server address and network connection."
         case .providerUnavailable:
             return "The provider is unavailable right now. Try again later."
-        case .insecureHTTPConfirmationRequired:
-            return "Confirm the unencrypted HTTP connection before sending login details."
         }
     }
 }

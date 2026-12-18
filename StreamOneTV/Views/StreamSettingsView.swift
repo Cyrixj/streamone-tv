@@ -41,8 +41,6 @@ struct StreamSettingsView: View {
                 }
                 section("Account") {
                     if let date = account.expirationDate { Text("Account expires " + date.formatted()) }
-                    Text("HTTP providers use an unencrypted connection. HTTPS uses standard certificate verification.")
-                        .font(.caption).foregroundStyle(StreamDesign.muted)
                     Button("Clear saved viewing data") { confirmClearData = true }.buttonStyle(StreamFocusStyle())
                     Button("Sign out", role: .destructive) { confirmSignOut = true }.buttonStyle(StreamFocusStyle())
                 }

@@ -6,7 +6,6 @@ struct LoginView: View {
     let notice: String?
 
     @FocusState private var focusedField: Field?
-    @State private var showingHTTPConfirmation = false
 
     private enum Field: Hashable {
         case server, username, password, remember, connect
@@ -36,14 +35,6 @@ struct LoginView: View {
                     .toggleStyle(StreamToggleStyle())
                     .focused($focusedField, equals: .remember)
                     .accessibilityIdentifier("rememberLoginToggle")
-
-                if viewModel.requiresHTTPConfirmation {
-                    Label("This server uses unencrypted HTTP. Your username and password can be seen by others on the network.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("httpSecurityWarning")
-                }
 
                 if let notice {
                     Text(notice).font(.callout).foregroundStyle(.secondary)
@@ -78,14 +69,6 @@ struct LoginView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(palette.accent)
         .onAppear { focusedField = .server }
-        .confirmationDialog("Use an unencrypted connection?", isPresented: $showingHTTPConfirmation, titleVisibility: .visible) {
-            Button("Send Login over HTTP", role: .destructive) {
-                Task { await viewModel.connect(confirmedInsecureHTTP: true) }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("HTTP does not encrypt your provider login. Continue only if you trust this network and provider.")
-        }
     }
 
     private func credentialField(_ title: String, hint: String, text: Binding<String>, field: Field, identifier: String) -> some View {
@@ -112,10 +95,6 @@ struct LoginView: View {
     }
 
     private func connect() {
-        if viewModel.requiresHTTPConfirmation {
-            showingHTTPConfirmation = true
-        } else {
-            Task { await viewModel.connect() }
-        }
+        Task { await viewModel.connect() }
     }
 }

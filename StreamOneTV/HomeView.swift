@@ -63,16 +63,6 @@ struct HomeView: View {
                         ProgressView()
                         Text("Restoring your session…").foregroundStyle(StreamDesign.muted)
                     }
-                case .httpConsent:
-                    VStack(spacing: 22) {
-                        Image(systemName: "exclamationmark.shield").font(.largeTitle).foregroundStyle(.orange)
-                        Text("Unencrypted provider connection").font(.title2.weight(.bold))
-                        Text("This saved provider uses HTTP. Your login and stream traffic can be seen on the network. Confirm once to reconnect automatically.")
-                            .font(.callout).foregroundStyle(StreamDesign.muted).multilineTextAlignment(.center)
-                        Button("Allow HTTP and reconnect") { Task { await session.confirmSavedHTTP() } }
-                            .buttonStyle(StreamFocusStyle())
-                        Button("Change account") { session.useManualLogin() }.buttonStyle(StreamFocusStyle())
-                    }.frame(maxWidth: 760)
                 case .offline:
                     VStack(spacing: 22) {
                         Image(systemName: "wifi.exclamationmark").font(.largeTitle)

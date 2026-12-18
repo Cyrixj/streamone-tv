@@ -12,22 +12,16 @@ final class LoginViewModel: ObservableObject {
     @Published private(set) var fieldErrors: [String: String] = [:]
 
     private let credentialStore: CredentialStoring
+    private let authenticate: ProviderAuthenticator
     private let onAuthenticated: (any XtreamServicing, XtreamAccount) -> Void
-
-    var usesInsecureHTTP: Bool {
-        (try? XtreamServerURL(serverAddress))?.usesInsecureHTTP ?? false
-    }
-
-    var requiresHTTPConfirmation: Bool {
-        guard let server = try? XtreamServerURL(serverAddress) else { return false }
-        return !ConnectionPreferences.acknowledged(server)
-    }
 
     init(
         credentialStore: CredentialStoring,
+        authenticate: @escaping ProviderAuthenticator = authenticateProvider,
         onAuthenticated: @escaping (any XtreamServicing, XtreamAccount) -> Void
     ) {
         self.credentialStore = credentialStore
+        self.authenticate = authenticate
         self.onAuthenticated = onAuthenticated
         if let saved = try? credentialStore.load() {
             serverAddress = saved.serverURL
@@ -37,7 +31,7 @@ final class LoginViewModel: ObservableObject {
         }
     }
 
-    func connect(confirmedInsecureHTTP: Bool = false) async {
+    func connect() async {
         errorMessage = nil
         fieldErrors = [:]
 
@@ -55,12 +49,6 @@ final class LoginViewModel: ObservableObject {
             fieldErrors["server"] = XtreamAPIError.invalidServerAddress.localizedDescription
             return
         }
-        guard ConnectionPreferences.acknowledged(server) || confirmedInsecureHTTP else {
-            errorMessage = XtreamAPIError.insecureHTTPConfirmationRequired.localizedDescription
-            return
-        }
-        if confirmedInsecureHTTP { ConnectionPreferences.acknowledge(server) }
-
         isConnecting = true
         defer { isConnecting = false }
 
@@ -71,8 +59,7 @@ final class LoginViewModel: ObservableObject {
         )
 
         do {
-            let service = try XtreamAPIService(serverURL: server.baseURL.absoluteString, credentials: credentials)
-            let account = try await service.authenticate()
+            let (service, account) = try await authenticate(credentials)
             if rememberLogin {
                 do {
                     try credentialStore.save(credentials)
@@ -83,7 +70,7 @@ final class LoginViewModel: ObservableObject {
             } else {
                 try credentialStore.delete()
             }
-            onAuthenticated(service.configured(for: account), account)
+            onAuthenticated(service, account)
         } catch let error as XtreamAPIError {
             errorMessage = error.localizedDescription
         } catch is CredentialStoreError {

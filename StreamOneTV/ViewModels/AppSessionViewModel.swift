@@ -3,9 +3,15 @@ import Combine
 
 typealias ProviderAuthenticator = (ProviderCredentials) async throws -> (any XtreamServicing, XtreamAccount)
 
+func authenticateProvider(_ credentials: ProviderCredentials) async throws -> (any XtreamServicing, XtreamAccount) {
+    let service = try XtreamAPIService(serverURL: credentials.serverURL, credentials: credentials)
+    let account = try await service.authenticate()
+    return (service.configured(for: account), account)
+}
+
 @MainActor
 final class AppSessionViewModel: ObservableObject {
-    enum Restoration: Equatable { case pending, restoring, httpConsent, offline, ready }
+    enum Restoration: Equatable { case pending, restoring, offline, ready }
 
     @Published private(set) var service: (any XtreamServicing)?
     @Published private(set) var account: XtreamAccount?
@@ -16,18 +22,11 @@ final class AppSessionViewModel: ObservableObject {
 
     let credentialStore: CredentialStoring
     private let authenticate: ProviderAuthenticator
-    private let defaults: UserDefaults
     private var generation = UUID()
-    private var savedCredentials: ProviderCredentials?
 
-    init(credentialStore: CredentialStoring = KeychainCredentialStore(), defaults: UserDefaults = .standard,
-         authenticate: @escaping ProviderAuthenticator = { credentials in
-             let service = try XtreamAPIService(serverURL: credentials.serverURL, credentials: credentials)
-             let account = try await service.authenticate()
-             return (service.configured(for: account), account)
-         }) {
+    init(credentialStore: CredentialStoring = KeychainCredentialStore(),
+         authenticate: @escaping ProviderAuthenticator = authenticateProvider) {
         self.credentialStore = credentialStore
-        self.defaults = defaults
         self.authenticate = authenticate
     }
 
@@ -39,12 +38,6 @@ final class AppSessionViewModel: ObservableObject {
         do {
             guard let credentials = try credentialStore.load() else {
                 restoration = .ready
-                return
-            }
-            savedCredentials = credentials
-            let server = try XtreamServerURL(credentials.serverURL)
-            guard ConnectionPreferences.acknowledged(server, defaults: defaults) else {
-                restoration = .httpConsent
                 return
             }
             let (service, account) = try await authenticate(credentials)
@@ -69,14 +62,6 @@ final class AppSessionViewModel: ObservableObject {
                 restoration = .offline
             }
         }
-    }
-
-    func confirmSavedHTTP() async {
-        guard restoration == .httpConsent, let credentials = savedCredentials,
-              let server = try? XtreamServerURL(credentials.serverURL) else { return }
-        ConnectionPreferences.acknowledge(server, defaults: defaults)
-        restoration = .pending
-        await restoreSession()
     }
 
     func useManualLogin() {
@@ -104,7 +89,6 @@ final class AppSessionViewModel: ObservableObject {
         service = nil
         account = nil
         liveViewModel = nil
-        savedCredentials = nil
         restoration = .ready
         do {
             try credentialStore.delete()

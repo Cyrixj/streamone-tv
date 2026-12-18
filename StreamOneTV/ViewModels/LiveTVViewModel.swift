@@ -276,7 +276,7 @@ final class LiveTVViewModel: ObservableObject {
 
     func playbackQueueIndex(for channel: LiveChannel) -> Int {
         guard let position = channelIndex.position(forID: channel.id) else { return 0 }
-        return page.currentPositions.firstIndex(of: position) ?? page.positions.firstIndex(of: position) ?? 0
+        return page.positions.firstIndex(of: position) ?? 0
     }
 
     func playbackQueueItem(at index: Int) -> PlaybackQueueItem? {
