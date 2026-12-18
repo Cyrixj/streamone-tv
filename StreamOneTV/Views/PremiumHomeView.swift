@@ -176,23 +176,30 @@ struct PremiumHomeView: View {
     }
 
     private var streamNitHome: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 40) {
-                recentlyWatched
-                streamNitShelf("Recently Added Movies", items: model.addedMovies)
-                LazyVStack(alignment: .leading, spacing: 40) {
-                    streamNitShelf("Continue Watching", items: model.continuing)
-                    streamNitShelf("Favorite Channels", items: model.favoriteChannels)
-                    streamNitShelf("Recently Added Series", items: model.addedSeries)
-                    streamNitShelf("Favorite Movies", items: model.favoriteMovies)
-                    streamNitShelf("Favorite Series", items: model.favoriteSeries)
-                    customGroups
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 40) {
+                    recentlyWatched.id("recently-watched")
+                    streamNitShelf("Recently Added Movies", items: model.addedMovies)
+                    VStack(alignment: .leading, spacing: 40) {
+                        streamNitShelf("Continue Watching", items: model.continuing)
+                        streamNitShelf("Favorite Channels", items: model.favoriteChannels)
+                        streamNitShelf("Recently Added Series", items: model.addedSeries)
+                        streamNitShelf("Favorite Movies", items: model.favoriteMovies)
+                        streamNitShelf("Favorite Series", items: model.favoriteSeries)
+                        customGroups
+                    }
+                    .padding(.top, model.addedMovies.isEmpty ? 0 : 94)
                 }
-                .padding(.top, model.addedMovies.isEmpty ? 0 : 94)
+                .padding(.horizontal, 90)
+                .padding(.top, 14)
+                .padding(.bottom, 60)
             }
-            .padding(.horizontal, 90)
-            .padding(.top, 14)
-            .padding(.bottom, 60)
+            .onChange(of: model.recentChannels.first?.id) { id in
+                if id != nil, focusedShelfItem == nil || focusedShelfItem == "recent-start" {
+                    scroll.scrollTo("recently-watched", anchor: .top)
+                }
+            }
         }
         .defaultFocus($focusedShelfItem, "recent-start")
         .accessibilityIdentifier("streamNitHome")
