@@ -461,6 +461,32 @@ function drawSync(root) {
     await api("/api/reset-pairing", {}); await refreshStatus(); draw();
   }), "danger"));
   root.append(devices);
+  const diagnostics = panel("Diagnostic report");
+  const report = element("pre", "", "muted");
+  diagnostics.append(button("Copy diagnostic report", async () => {
+    await refreshStatus();
+    const categories = data?.categories || [];
+    const visible = categories.filter(c => rules.fullLibrary ||
+      (rules.categories?.[c.kind + ":" + c.id]?.visible ?? rules.newCategoryPolicy === "enable")).length;
+    const lines = [
+      "StreamNit Playlist Manager synchronization",
+      "Library: " + (profile?.slice(0, 8) || "none"),
+      "Saved version: " + (data?.savedVersion ?? data?.rules?.version ?? "unknown"),
+      "Full Library Mode: " + Boolean(data?.fullLibrary ?? rules.fullLibrary),
+      "Categories: " + categories.length + " total, " + visible + " active, " + (categories.length - visible) + " hidden",
+      "Cached categories: " + (data?.catalogCounts?.length ?? 0),
+      "Pending catalog requests: " + (data?.requested?.length ?? 0),
+      ...(data?.devices || []).map((device, index) =>
+        "Apple TV " + (index + 1) + ": offered " + (device.offeredVersion ?? "none") +
+        ", confirmed " + (device.appliedVersion ?? "none") +
+        ", last seen " + (device.lastSeen ?? "never"))
+    ];
+    report.textContent = lines.join("\n");
+    try { await navigator.clipboard.writeText(report.textContent); }
+    catch { report.textContent += "\nSelect this report to copy it."; }
+  }));
+  diagnostics.append(report);
+  root.append(diagnostics);
 }
 async function refreshOverview() {
   overview = await api("/api/overview");
