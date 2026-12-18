@@ -31,7 +31,7 @@ Photos from the Apple TV on `ae6deea` showed a working video layer and a decoder
 
 ## Not changed
 
-The property of the stream that AVPlayer rejects is still unknown. Display mode matching for HDR is not included.
+The leading explanation is segments without IDR keyframes. The test stream `fixture-noidr.m3u8` gave the same silent decoder in AVPlayer on the simulator, and VLC displayed it. The provider stream has not been examined. Display mode matching for HDR is not included.
 
 ## Verification
 

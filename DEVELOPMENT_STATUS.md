@@ -8,11 +8,13 @@ The first real simulator run passed all 13 UI tests and 69 of 70 unit tests. The
 
 Production source `ae6deea` passed all 70 unit tests and 13 UI tests, including playlist synchronization. The unsigned ARM64 IPA passed its package checks. The SHA-256 of its artifact ZIP is `cd467eaa76e785d228a9935bd912c0ff63108d80cbd525e5a88d8c65302fc964`. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728522) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50330728580)
 
+Latest production source `63a9c90` adds the 5-second switch and channel memory. All unit and UI tests passed. The unsigned IPA has SHA-256 `55b2954c48a1c1623525a02fa205050c25eccf5ae51541a87958e526335c9804`. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50341092241) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50341092242)
+
 Open items:
 
 - Physical playback test of this branch, listed in the report.
 - Physical synchronization test of `70eef14`: Windows version 4 with 14 enabled categories should reach the Apple TV.
-- Some HLS channels play sound without a picture in AVPlayer. Photos from the Apple TV on `ae6deea` show the layer attached and on screen, 1080p H.264 recognised, 0 frames per second and no decoded picture. The video layer is ruled out for that channel. What AVPlayer rejects in the stream is still unknown, and `hls_probe.py` output would show it.
+- Some HLS channels play sound without a picture in AVPlayer. Photos from the Apple TV on `ae6deea` show the layer attached and on screen, 1080p H.264 recognised, 0 frames per second and no decoded picture. The video layer is ruled out for that channel. A generated HLS stream without IDR keyframes produces the same silent decoder in AVPlayer on the simulator, and VLC plays it. That is the leading explanation. The provider stream itself has not been examined.
 - Physical test of the 5-second switch to VLC and the per-channel memory.
 
 ## Physical sync repair checkpoint
