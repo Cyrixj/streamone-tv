@@ -4,6 +4,8 @@
 
 Integration is isolated on `feature/streamnit-playlist-integration`. The earlier StreamNit IPA passed the user's physical Home, Live TV and playback checks. The integration adds DNS-SD discovery with pinned reconnection, refreshes Home shelves when playlist rules change, and distinguishes saved, offered and TV-confirmed versions. Down now advances in the live queue and Up goes back. Provider HTTP login proceeds without confirmation. The integrated build awaits physical Apple TV and Windows testing before any merge. [Integration report](STREAMNIT_PLAYLIST_INTEGRATION_REPORT.md)
 
+The production source at `6a108f5` passed 65 tvOS unit tests and 13 UI tests. Its unsigned ARM64 IPA and the Windows launcher built from `f69febd` are archived locally. First pairing still uses a fingerprint and approval code. Native LAN discovery and reconnection require physical verification. [tvOS tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50287028287) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50287032323) · [Windows launcher](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060)
+
 ## StreamNit redesign checkpoint
 
 The tvOS redesign is on `feature/streamnit-ui-redesign`, based on physically verified playback-stable source. The branch retains the existing account and playback services and adds the StreamNit theme, layered icon, refreshed navigation, and Live TV preview using the existing playback coordinator. Physical testing and merge approval are outstanding. [StreamNit UI report](STREAMNIT_UI_REPORT.md)

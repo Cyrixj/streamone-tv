@@ -27,3 +27,33 @@ Down advances and Up goes back in the active channel queue during fullscreen vid
 4. Test Down and Up through a reordered or filtered category, Favorites and a custom group. Open an interactive overlay and confirm directional focus and Back. Recheck direct HTTP login and saved login with an authorized provider.
 
 The existing refinement benchmark and earlier physically validated StreamNit results are documented in the [Playlist Manager checkpoint](https://github.com/Cyrixj/streamone-tv/blob/064653b/PLAYLIST_MANAGER_CHECKPOINT.md) and [StreamNit UI report](STREAMNIT_UI_REPORT.md).
+
+## Builds
+
+- Windows companion, browser integration and unit checks passed for `f69febd`. The self-contained launcher is in the original workspace at `ci-artifacts/streamnit-playlist-integration/windows/StreamNit-PlaylistManager.exe`. [Windows run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060) · [Windows artifact](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060/artifacts/17221632256)
+- The device workflow passed for `6a108f5`. The local file is `ci-artifacts/streamnit-playlist-integration/device/StreamNit-tvOS-unsigned.ipa`. The ZIP, ARM64 executable, `com.streamone.tv` bundle identifier and Bonjour declaration were independently verified. SHA-256 is `4462800dd84217c2845e5cf3ba492b6a3cf8b35a5c227973b2ae89964e9307fa`. Subsequent commits change Windows, docs or tests only. [Device run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287032323) · [IPA artifact](https://github.com/Cyrixj/streamone-tv/actions/runs/50287032323/artifacts/17222593036)
+
+## Automated verification
+
+The IPA's production source passed 65 unit tests and 13 UI tests on the hosted tvOS simulator. The loopback playlist test confirmed that an updated rule renamed the visible category and removed the hidden Sports category and channel from Live TV. The remote test exercised both directions, playback controls and channel overlays. Both direct and saved HTTP login tests passed. The Windows integration separately verified saving, version conflict handling, restart persistence, pairing revocation and the browser interface with the real Windows service. A physical Windows-to-Apple TV test is still needed to cover discovery, a changed LAN address and the live save-to-screen path on the user's network. [Simulator run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287028287) · [Windows integration run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060)
+
+## Generated-library benchmark
+
+Times are seconds on the hosted Apple Silicon simulator. Filter + index includes the pass over the complete generated catalog.
+
+| Total | Active | Full index | Full search | Filter + index | Active search |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 30,000 | 500 | 0.037 | 0.024 | 0.036 | 0.009 |
+| 30,000 | 1,000 | 0.028 | 0.046 | 0.020 | 0.001 |
+| 30,000 | 5,000 | 0.030 | 0.034 | 0.037 | 0.006 |
+| 30,000 | 10,000 | 0.029 | 0.035 | 0.045 | 0.012 |
+| 60,000 | 500 | 0.077 | 0.057 | 0.039 | 0.000 |
+| 60,000 | 1,000 | 0.076 | 0.052 | 0.033 | 0.001 |
+| 60,000 | 5,000 | 0.089 | 0.075 | 0.045 | 0.006 |
+| 60,000 | 10,000 | 0.097 | 0.071 | 0.067 | 0.009 |
+| 100,000 | 500 | 0.120 | 0.098 | 0.062 | 0.000 |
+| 100,000 | 1,000 | 0.122 | 0.111 | 0.071 | 0.001 |
+| 100,000 | 5,000 | 0.125 | 0.107 | 0.062 | 0.004 |
+| 100,000 | 10,000 | 0.103 | 0.100 | 0.088 | 0.010 |
+
+The Windows runner measured 244 ms to upload and persist 100,000 generated items. Acquiring and decoding a complete provider catalog remains a cost when category-specific requests are unavailable. Physical startup, memory, artwork and EPG performance, discovery latency and reconnect latency remain unmeasured. [Simulator benchmark](https://github.com/Cyrixj/streamone-tv/actions/runs/50287028287) · [Windows benchmark](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060)
