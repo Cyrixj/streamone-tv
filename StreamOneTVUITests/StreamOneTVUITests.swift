@@ -155,7 +155,7 @@ final class StreamOneTVUITests: XCTestCase {
         openFirstLiveChannel(app)
         let diagnostics = app.buttons["playbackFailureDiagnosticsButton"]
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 30))
-        capture(app, name: "StreamNit-PlaybackError")
+        capture(app, name: "Midnight-PlaybackError")
         focus(diagnostics, with: .right)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.staticTexts["Playback Diagnostics"].waitForExistence(timeout: 10))
