@@ -7,6 +7,7 @@ on:
       - feature/playlist-manager
       - feature/premium-ui
       - feature/premium-refinement
+      - fix/playback-routing
   workflow_dispatch:
     inputs:
       visual_4k:

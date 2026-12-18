@@ -374,6 +374,8 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertTrue(rendered, vlc.diagnostics.reason)
         XCTAssertTrue(coordinator.diagnostics.failures.contains { $0.contains("AVPlayer") && $0.contains("Video output") })
         XCTAssertNotNil(coordinator.previousAVDiagnostics?.native?.firstAdvanceSeconds)
+        XCTAssertEqual(coordinator.previousAVDiagnostics?.native?.layerAttached, false)
+        XCTAssertEqual(coordinator.previousAVDiagnostics?.native?.frameProbe, "Not started")
     }
 
     @MainActor

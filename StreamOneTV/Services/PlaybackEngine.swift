@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import UIKit
 
 enum PlaybackFormat: String, Equatable, Sendable {
     case hls = "HLS"
@@ -180,6 +181,10 @@ struct AVPlaybackDiagnostics: Equatable {
     var layerReadySeconds: Double?
     var videoTracks: Int?
     var enabledVideoTracks: Int?
+    var layerAttached: Bool?
+    var layerOnScreen: Bool?
+    var framesPerSecond: Int?
+    var frameProbe = "Not started"
     var errors: [PlaybackErrorCode] = []
     var errorLog: [PlaybackErrorCode] = []
     var accessStartup: Double?
@@ -675,6 +680,13 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil || layerReady ? .video :
             (audioTrack != nil && itemTracks.allSatisfy { $0.assetTrack != nil } ? .audioOnly : .unknown)
         if hasDimensions { info.resolution = "\(Int(size.width)) × \(Int(size.height))" }
+        if !layerReady, var native = diagnostics.native {
+            // These separate a decoder that sends no frames from a layer that cannot show them.
+            native.layerAttached = videoLayer?.player === player
+            native.layerOnScreen = (videoLayer?.delegate as? UIView).map { $0.window != nil && !$0.bounds.isEmpty }
+            native.framesPerSecond = enabledVideo.first.map { $0.currentVideoFrameRate.isFinite ? Int($0.currentVideoFrameRate.rounded()) : 0 }
+            if diagnostics.native != native { diagnostics.native = native }
+        }
         if layerReady, diagnostics.native?.layerReadySeconds == nil {
             diagnostics.native?.layerReadySeconds = ProcessInfo.processInfo.systemUptime - startedAt
         }
@@ -693,6 +705,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             if probe.hasNewPixelBuffer(forItemTime: time),
                let frame = probe.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
                 info.pixelFormat = PlaybackVideoDiagnostics.fourCC(CVPixelBufferGetPixelFormatType(frame)) ?? "Decoded frame"
+                diagnostics.native?.frameProbe = "Picture decoded"
                 removeDecoderProbe(from: item)
             } else if let probeDeadline, ProcessInfo.processInfo.systemUptime >= probeDeadline {
                 removeDecoderProbe(from: item)
@@ -738,6 +751,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         probe.suppressesPlayerRendering = false
         item.add(probe)
         decoderProbe = probe
+        diagnostics.native?.frameProbe = "No picture decoded"
         probeDeadline = ProcessInfo.processInfo.systemUptime + seconds
     }
 

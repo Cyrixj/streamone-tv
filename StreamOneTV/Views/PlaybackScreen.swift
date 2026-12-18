@@ -103,6 +103,12 @@ struct PlaybackScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                    engine.enterBackground()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    engine.returnToForeground()
+                }
             if let vlc = engine.vlc {
                 VLCVideoSurface(engine: vlc)
                     .ignoresSafeArea()
@@ -188,12 +194,6 @@ struct PlaybackScreen: View {
         }
         .onPlayPauseCommand {
             handleRemotePlayback()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            engine.enterBackground()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            engine.returnToForeground()
         }
         .onExitCommand {
             guard ProcessInfo.processInfo.systemUptime - overlayDismissedAt > 0.25 else { return }
@@ -645,6 +645,7 @@ private struct PlaybackDiagnosticsView: View {
                         .buttonStyle(StreamFocusStyle(compact: true))
                     }
                     Text("Playback").font(.headline)
+                    diagnostic("App build", Self.build)
                     diagnostic("Engine", engine.engineName)
                     diagnostic("Source URL format hint", info.format.rawValue)
                     diagnostic("State", stateName(info.state))
@@ -702,6 +703,17 @@ private struct PlaybackDiagnosticsView: View {
     private func nativeDetails(_ native: AVPlaybackDiagnostics, attempt: PlaybackDiagnostics, previous: Bool) -> some View {
         Text(previous ? "Last AVPlayer attempt" : "AVFoundation").font(.headline)
         diagnostic("Candidate format hint", attempt.format.rawValue)
+        if native.layerReadySeconds == nil {
+            diagnostic("Video layer attached", native.layerAttached.map { $0 ? "Yes" : "No" })
+            diagnostic("Video layer on screen", native.layerOnScreen.map { $0 ? "Yes" : "No" })
+            diagnostic("Frames per second played", native.framesPerSecond.map { String($0) })
+            diagnostic("Decoder check", native.frameProbe)
+        }
+        if previous {
+            diagnostic("AVPlayer video codec", attempt.video.videoCodec)
+            diagnostic("AVPlayer video resolution", attempt.video.resolution)
+            diagnostic("AVPlayer HDR signal", attempt.video.hdr)
+        }
         diagnostic("Item status", native.itemStatus)
         diagnostic("Waiting reason", native.waitingReason)
         diagnostic("Time to item ready", seconds(native.itemReadySeconds))
@@ -717,6 +729,13 @@ private struct PlaybackDiagnosticsView: View {
         diagnostic("Access log indicated bitrate", bitrate(native.indicatedBitrate))
         diagnostic("Access log media requests", native.mediaRequests.map { String($0) })
         diagnostic("Access log stalls", native.stalls.map { String($0) })
+    }
+
+    private static var build: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "Unknown version"
+        guard let commit = info?["StreamNitCommit"] as? String else { return version }
+        return "\(version) · \(commit)"
     }
 
     private func seconds(_ value: Double?) -> String? {
