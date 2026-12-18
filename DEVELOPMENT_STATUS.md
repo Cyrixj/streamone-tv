@@ -4,7 +4,7 @@
 
 Branch `fix/display-switching`, based on `feature/dark-themes`. Not merged. The owner's video showed the TV going black when leaving a 4K channel and again when going to the Home Screen. KSPlayer asked tvOS to match the TV mode to the video. `MetalPlayerOptions` now turns that off. The package check confirms that TVVLCKit contains no such request. Diagnostics counts TV mode switches since launch.
 
-Production source `e41301e` passed 76 unit tests, 13 UI tests and the device package checks. The unsigned IPA has SHA-256 `28dad91016b1342e0053acd47d3bffa99cf179dd6de4c2a9191cc12ae62c3b5f`. The owner's test on the Apple TV is pending, including motion on 50 fps channels, because the TV now stays at its normal refresh rate. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50386551878) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50386547188)
+Production source `e41301e` passed 76 unit tests, 13 UI tests and the device package checks. The unsigned IPA has SHA-256 `28dad91016b1342e0053acd47d3bffa99cf179dd6de4c2a9191cc12ae62c3b5f`. On 2026-12-18 the owner reported that the blackouts seem fixed on the Apple TV. Motion on 50 fps channels is not confirmed yet. The TV now stays at its normal refresh rate. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50386551878) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50386547188)
 
 ## Dark themes checkpoint
 
