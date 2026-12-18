@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Security
 import Combine
 import Darwin
@@ -127,12 +128,16 @@ final class PlaylistManager: ObservableObject {
     @Published private(set) var pendingCode: String?
     @Published private(set) var devices: [PlaylistDevice] = []
     @Published private(set) var lastSync: Date?
+    @Published private(set) var lastAttempt: Date?
+    @Published private(set) var receivedVersion: Int?
+    @Published private(set) var companions: [PlaylistCompanion] = []
+    @Published private(set) var discoveryStatus = "Discovery is off."
     @Published private(set) var syncSeconds: Double?
     @Published private(set) var timings: [String: String] = [:]
     @Published private(set) var libraryCounts: [String: String] = [:]
     @Published private(set) var diagnosticsSummary = "Diagnostics have not been sampled."
     @Published private(set) var epgEntries = 0
-    private let scope: String
+    let scope: String
     private let base: any XtreamServicing
     private let disk: PlaylistDisk
     private let keychain: PlaylistKeychain
@@ -147,6 +152,7 @@ final class PlaylistManager: ObservableObject {
     private var notificationPending = false
     private var favoritesPending = false
     private var synchronizing = false
+    private var browser: NWBrowser?
 
     init(service: any XtreamServicing, initialRules: PlaylistRules? = nil) {
         base = service
@@ -164,16 +170,19 @@ final class PlaylistManager: ObservableObject {
 
     var address: String? { pairing?.address }
     var remoteEnabled: Bool { pairing != nil }
+    var hasPendingLibraryRefresh: Bool { notificationPending }
 
     func setActive(_ value: Bool) {
         active = value
         loop?.cancel()
         loop = nil
         guard value else {
+            stopDiscovery()
             connected = false
             if pairing != nil { status = "Paired. Synchronization paused." }
             return
         }
+        if pairing != nil { startDiscovery() }
         loop = Task { [weak self] in
             while let self, !Task.isCancelled, self.active {
                 if self.pending != nil { await self.pollPairing() }
@@ -185,21 +194,72 @@ final class PlaylistManager: ObservableObject {
     }
     func stop() { setActive(false) }
 
-    func probe(_ raw: String) async {
+    func startDiscovery() {
+        guard browser == nil else { return }
+        let next = NWBrowser(for: .bonjour(type: "_streamnit._tcp", domain: "local."), using: .tcp)
+        browser = next
+        discoveryStatus = "Searching for computers…"
+        next.browseResultsChangedHandler = { [weak self, weak next] results, _ in
+            let found = results.compactMap { PlaylistCompanion(endpoint: $0.endpoint) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            Task { @MainActor in
+                guard let self, let next, self.browser === next else { return }
+                self.companions = found
+                self.discoveryStatus = found.isEmpty ? "Searching for computers…" : "Computers found on this network."
+            }
+        }
+        next.stateUpdateHandler = { [weak self, weak next] state in
+            switch state {
+            case .failed, .waiting:
+                Task { @MainActor in
+                    guard let self, let next, self.browser === next else { return }
+                    self.companions = []
+                    self.discoveryStatus = "Discovery is unavailable. Check local network access or use Advanced."
+                }
+            default: break
+            }
+        }
+        next.start(queue: .main)
+    }
+
+    private func stopDiscovery() {
+        browser?.cancel()
+        browser = nil
+        companions = []
+        discoveryStatus = "Discovery is paused."
+    }
+
+    func restartDiscovery() {
+        stopDiscovery()
+        startDiscovery()
+    }
+
+    func selectCompanion(_ companion: PlaylistCompanion) async -> String? {
+        do {
+            let url = try await companion.resolve()
+            await probe(url.absoluteString, discovered: true)
+            return fingerprint == nil ? nil : url.absoluteString
+        } catch {
+            status = safeError(error)
+            return nil
+        }
+    }
+
+    func probe(_ raw: String, discovered: Bool = false) async {
         fingerprint = nil
         pendingCode = nil
         pending = nil
         do {
-            let url = try PlaylistSyncClient.localAddress(raw)
+            let url = try PlaylistSyncClient.localAddress(raw, discovered: discovered)
             fingerprint = try await PlaylistSyncClient(address: url, fingerprint: nil).probe()
             status = "Compare this fingerprint with the one shown on your PC."
         } catch { status = safeError(error) }
     }
 
-    func requestPairing(_ raw: String) async {
+    func requestPairing(_ raw: String, discovered: Bool = false) async {
         guard let pin = fingerprint else { return }
         do {
-            let url = try PlaylistSyncClient.localAddress(raw)
+            let url = try PlaylistSyncClient.localAddress(raw, discovered: discovered)
             let result = try await PlaylistSyncClient(address: url, fingerprint: pin).start(account: state.accountID)
             pending = (result.pairingID, url, pin)
             pendingCode = result.code
@@ -231,7 +291,7 @@ final class PlaylistManager: ObservableObject {
 
     func disable() async {
         loop?.cancel()
-        if let p = pairing, let url = try? PlaylistSyncClient.localAddress(p.address) {
+        if let p = pairing, let url = try? PlaylistSyncClient.localAddress(p.address, discovered: true) {
             await PlaylistSyncClient(address: url, fingerprint: p.fingerprint).unpair(token: p.token)
         }
         keychain.delete()
@@ -302,11 +362,23 @@ final class PlaylistManager: ObservableObject {
     }
     private func synchronize() async {
         guard !synchronizing else { return }
-        guard let p = pairing, let url = try? PlaylistSyncClient.localAddress(p.address) else { return }
+        guard let p = pairing, var url = try? PlaylistSyncClient.localAddress(p.address, discovered: true) else { return }
         synchronizing = true
         defer { synchronizing = false }
         let started = Date()
+        lastAttempt = started
         do {
+            if !connected {
+                for companion in companions.prefix(16) where p.fingerprint.hasPrefix(companion.fingerprintHint) {
+                    guard let resolved = try? await companion.resolve(), resolved != url else { continue }
+                    let candidate = PlaylistSyncClient(address: resolved, fingerprint: p.fingerprint)
+                    if (try? await candidate.probe()) == p.fingerprint {
+                        url = resolved
+                        break
+                    }
+                }
+            }
+            guard !Task.isCancelled, pairing?.token == p.token else { return }
             let client = PlaylistSyncClient(address: url, fingerprint: p.fingerprint)
             let needsCatalog = sendCatalog || (lastCatalogDate.map { Date().timeIntervalSince($0) > 600 } ?? true)
             let categories = needsCatalog ? (try? await catalogCategories()) : nil
@@ -315,6 +387,7 @@ final class PlaylistManager: ObservableObject {
                 favorites: favorites(), initialRules: sendInitial && state.hasSynced ? rules : nil)
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             if let next = response.0 {
+                receivedVersion = next.version
                 let previous = rules
                 let priorState = state
                 let favoriteIDs = Dictionary(uniqueKeysWithValues: PlaylistKind.allCases.map {
@@ -358,6 +431,11 @@ final class PlaylistManager: ObservableObject {
                     else { notifyFavoritesChanged() }
                 }
             }
+            if url.absoluteString != p.address {
+                let updatedPairing = PlaylistPairing(address: url.absoluteString, fingerprint: p.fingerprint, token: p.token)
+                try keychain.save(updatedPairing)
+                pairing = updatedPairing
+            }
             devices = response.2
             sendInitial = false
             if categories != nil { sendCatalog = false; lastCatalogDate = Date() }
@@ -369,11 +447,12 @@ final class PlaylistManager: ObservableObject {
                 requests = next.1
                 if !requests.isEmpty { try await Task.sleep(nanoseconds: 1_000_000_000) }
             }
+            guard !Task.isCancelled, pairing?.token == p.token else { return }
             lastSync = Date()
             UserDefaults.standard.set(lastSync, forKey: "StreamOneTV.playlist.lastSync." + scope)
             syncSeconds = Date().timeIntervalSince(started)
             connected = true
-            status = "Synchronized."
+            status = notificationPending ? "Configuration saved here. Library refresh pending." : "Synchronized."
         } catch {
             guard !Task.isCancelled, pairing?.token == p.token else { return }
             connected = false
@@ -396,6 +475,7 @@ final class PlaylistManager: ObservableObject {
     func playbackEnded() {
         if notificationPending { notifyLibraryChanged() }
         if favoritesPending { notifyFavoritesChanged() }
+        if connected { status = "Synchronized." }
     }
     private func applyFavorites(_ changes: [PlaylistFavoriteChange]) -> Bool {
         var changed = false
@@ -418,7 +498,8 @@ final class PlaylistManager: ObservableObject {
     }
     func recordLoad(_ kind: PlaylistKind, seconds: Double, categorySeconds: Double, active: Int, total: Int?) {
         timings[kind.rawValue] = String(format: "Load %.2fs · categories %.2fs", seconds, categorySeconds)
-        libraryCounts[kind.rawValue] = "Active " + String(active) + " · provider " + (total.map { String($0) } ?? "unknown")
+        libraryCounts[kind.rawValue] = "Active " + String(active)
+            + (total.map { " · provider \($0) · hidden \(max(0, $0 - active))" } ?? " · provider and hidden counts unavailable")
     }
     func recordIndex(_ kind: PlaylistKind, seconds: Double) {
         timings[kind.rawValue, default: ""] += String(format: " · index %.2fs", seconds)

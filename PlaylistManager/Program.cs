@@ -215,6 +215,8 @@ app.MapPost("/v1/unpair", (HttpContext ctx) =>
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     Console.WriteLine("StreamNit Playlist Manager");
+    if (Environment.GetEnvironmentVariable("STREAMONETV_NO_BROWSER") != "1")
+        CompanionAdvertisement.Start(lanPort, fingerprint);
     var browserUrl = "http://127.0.0.1:" + adminPort + "/#" + browserKey;
     Console.WriteLine("Open " + browserUrl);
     Console.WriteLine("Keep this window open while synchronizing. Press Ctrl+C to stop.");

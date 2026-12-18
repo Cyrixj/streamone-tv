@@ -138,7 +138,7 @@ function draw() {
     drawSync(root);
   } else if (!data || !rules) {
     root.append(element("h1", "Connect your Apple TV"),
-      element("p", "Open Playlist Manager in StreamOne TV settings, compare the fingerprint, then approve pairing."));
+      element("p", "Open Playlist Manager in StreamNit settings and select this PC. Verify the fingerprint before approving pairing."));
   } else if (kinds.includes(section)) drawKind(root);
   else if (section === "groups") drawGroups(root);
   else if (section === "favorites") drawFavorites(root);
@@ -425,7 +425,7 @@ function drawSettings(root) {
 function drawSync(root) {
   root.append(element("h1", "Synchronization"));
   const pairing = panel("Pairing");
-  pairing.append(element("p", "Enter one of these addresses on Apple TV. Compare the fingerprint on both screens."));
+  pairing.append(element("p", "Select this PC on Apple TV and compare the fingerprint. Use an address below if local discovery is unavailable."));
   for (const address of session.addresses) pairing.append(element("p", address, "name"));
   pairing.append(element("code", session.fingerprint));
   root.append(pairing);
@@ -439,9 +439,17 @@ function drawSync(root) {
   if (!overview?.pairing?.length) pending.append(element("p", "No pending requests.", "muted"));
   root.append(pending);
   const devices = panel("Paired devices");
+  const saved = data?.savedVersion ?? data?.rules?.version;
+  if (saved != null) devices.append(element("p", "Saved configuration · " + saved));
+  if (data?.fullLibrary ?? data?.rules?.fullLibrary) {
+    devices.append(element("p", "Full Library Mode is on. Saved visibility rules are inactive.", "muted"));
+  }
   for (const device of data?.devices || []) {
     const row = element("div", undefined, "row");
-    row.append(element("span", device.name + " · " + (device.lastSeen || "Not yet synced"), "name"),
+    const applied = device.appliedVersion >= 0 ? "Saved on Apple TV · " + device.appliedVersion : "Awaiting Apple TV confirmation";
+    const offered = device.offeredVersion == null || device.offeredVersion === device.appliedVersion
+      ? "" : " · Offered to Apple TV · " + device.offeredVersion;
+    row.append(element("span", device.name + " · " + applied + offered + " · " + (device.lastSeen || "Not yet synced"), "name"),
       button("Revoke", guarded(async () => {
         if (!confirm("Revoke this device?")) return;
         await api("/api/revoke", { deviceID: device.id }); await refreshStatus(); draw();
@@ -480,6 +488,8 @@ $("save").onclick = guarded(async () => {
   if (!rules) return;
   const result = await api("/api/save/" + profile, { expectedVersion: original.version, rules });
   rules.version = result.version; original = copy(rules); dirty = false;
+  data.savedVersion = result.version;
+  data.fullLibrary = rules.fullLibrary;
   $("save").textContent = "Save & Sync";
   notice("Saved version " + result.version + ". Apple TV will apply it when connected.");
 });

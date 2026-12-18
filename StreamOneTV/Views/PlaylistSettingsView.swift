@@ -7,37 +7,55 @@ struct PlaylistSettingsView: View {
     @State private var address = ""
     @State private var working = false
     @State private var confirmingDisable = false
+    @State private var advanced = false
+    @State private var discoveredAddress: String?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Text("Playlist Manager").font(.largeTitle.bold())
+                    StreamSectionHeading(title: "Playlist Manager")
                     Text(manager.remoteEnabled ? "Remote management enabled" : "Remote management disabled")
                         .foregroundStyle(manager.remoteEnabled ? Color.green : Color.secondary)
                     Text(manager.status).foregroundStyle(.secondary)
                     if manager.remoteEnabled {
                         Text(manager.connected ? "PC connected" : "PC not connected")
                         Text("Configuration version · " + String(manager.rules.version))
-                        if let address = manager.address { Text("PC address · " + address) }
+                        if manager.hasPendingLibraryRefresh { Text("Library refresh pending until playback ends.") }
                         if let date = manager.lastSync { Text("Last synchronized " + date.formatted()) }
                         Button("Sync Now") { perform { await manager.syncNow() } }.disabled(working)
                         Text("Connected devices").font(.headline)
                         ForEach(manager.devices) { device in Text(device.name).foregroundStyle(.secondary) }
-                        Button("Disable remote management", role: .destructive) { confirmingDisable = true }
+                        Button("Forget Computer", role: .destructive) { confirmingDisable = true }
                     } else {
-                        Text("Start the Windows Playlist Manager. Enter the HTTPS address shown in its Synchronization section. Compare the fingerprint on both screens before pairing.")
-                        TextField("https://192.168.1.10:18766", text: $address)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        Text(manager.discoveryStatus).foregroundStyle(.secondary)
+                        ForEach(manager.companions) { companion in
+                            Button { perform {
+                                if let resolved = await manager.selectCompanion(companion) {
+                                    address = resolved
+                                    discoveredAddress = resolved
+                                }
+                            } } label: {
+                                Label(companion.name, systemImage: "desktopcomputer")
+                            }.disabled(working || manager.pendingCode != nil)
+                        }
+                        Button("Retry Discovery") { manager.restartDiscovery() }
+                        Toggle("Advanced connection", isOn: $advanced).toggleStyle(StreamToggleStyle())
+                        if advanced {
+                            TextField("https://192.168.1.10:18766", text: $address)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button("Check PC fingerprint") {
+                                discoveredAddress = nil
+                                perform { await manager.probe(address) }
+                            }.disabled(working || manager.pendingCode != nil)
+                        }
                         if let fingerprint = manager.fingerprint {
                             Text("Compare this SHA-256 fingerprint with the PC").font(.headline)
                             Text(fingerprint).font(.system(.caption, design: .monospaced))
                             Button("Fingerprint matches · Request pairing") {
-                                perform { await manager.requestPairing(address) }
+                                perform { await manager.requestPairing(address, discovered: address == discoveredAddress) }
                             }.disabled(working || manager.pendingCode != nil)
-                        } else {
-                            Button("Check PC fingerprint") { perform { await manager.probe(address) } }.disabled(working)
                         }
                         if let code = manager.pendingCode {
                             Text("Pairing code").font(.headline)
@@ -49,6 +67,9 @@ struct PlaylistSettingsView: View {
                     Divider()
                     Toggle("Show library diagnostics", isOn: $diagnostics)
                     if diagnostics {
+                        if let date = manager.lastAttempt { Text("Last attempt · " + date.formatted()) }
+                        if let version = manager.receivedVersion { Text("Last received version · " + String(version)) }
+                        if let address = manager.address { Text("PC address · " + address) }
                         ForEach(PlaylistKind.allCases, id: \.self) { kind in
                             Text(kind.rawValue.capitalized + " · " + (manager.timings[kind.rawValue] ?? "Not loaded"))
                             if let count = manager.libraryCounts[kind.rawValue] { Text(count).foregroundStyle(.secondary) }
@@ -60,11 +81,13 @@ struct PlaylistSettingsView: View {
                             Text(String(format: "Last synchronization %.2fs", seconds))
                         }
                     }
-                    Button("Refresh provider categories") { manager.refresh() }
+                    Button("Refresh Library") { manager.refresh() }
                     Button("Done") { dismiss() }
                 }
                 .frame(maxWidth: 1000, alignment: .leading)
                 .padding(48)
+                .background { StreamNitPanel() }
+                .buttonStyle(StreamFocusStyle(compact: true))
             }
             .confirmationDialog("Disable remote management?", isPresented: $confirmingDisable) {
                 Button("Disable and remove pairing", role: .destructive) { perform { await manager.disable() } }
@@ -73,6 +96,7 @@ struct PlaylistSettingsView: View {
                 Text("Saved playlist customizations will remain on this Apple TV.")
             }
         }
+        .task { manager.startDiscovery() }
         .task(id: diagnostics) {
             guard diagnostics else { return }
             while !Task.isCancelled {

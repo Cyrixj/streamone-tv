@@ -75,7 +75,11 @@ final class HomeShelfModel: ObservableObject {
             let prefix = kind.rawValue + ":"
             return record.mediaID.hasPrefix(prefix) ? String(record.mediaID.dropFirst(prefix.count)) : nil
         })
-        if kind == .live && wanted.isEmpty { return }
+        if kind == .live && wanted.isEmpty {
+            recentChannels = []
+            favoriteChannels = []
+            return
+        }
         do {
             let slice: HomeLibrarySlice
             switch kind {
@@ -152,6 +156,7 @@ struct PremiumHomeView: View {
     @EnvironmentObject private var themeArtwork: StreamThemeArtwork
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @StateObject private var model: HomeShelfModel
+    @State private var shelfRevision = 0
     @FocusState private var focusedShelfItem: String?
     @ObservedObject var playlist: PlaylistManager
     let open: (PlaylistKind, String?, String?) -> Void
@@ -170,9 +175,15 @@ struct PremiumHomeView: View {
             if palette.isStreamNit { streamNitHome }
             else { glassHome }
         }
-        .task { await model.load(.live) }
-        .task { await model.load(.movies) }
-        .task { await model.load(.series) }
+        .task(id: shelfRevision) { await model.load(.live) }
+        .task(id: shelfRevision) { await model.load(.movies) }
+        .task(id: shelfRevision) { await model.load(.series) }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { notification in
+            if notification.object as? String == playlist.scope { shelfRevision += 1 }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistFavoritesChanged)) { notification in
+            if notification.object as? String == playlist.scope { shelfRevision += 1 }
+        }
     }
 
     private var streamNitHome: some View {

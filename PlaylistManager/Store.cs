@@ -22,6 +22,7 @@ public sealed class Device
     public DateTimeOffset Expires { get; set; }
     public DateTimeOffset? LastSeen { get; set; }
     public int AppliedVersion { get; set; } = -1;
+    public int? OfferedVersion { get; set; }
 }
 public sealed class State
 {
@@ -117,10 +118,10 @@ public sealed class Store
         lock (gate)
         {
             var p = ProfileFor(id);
-            return new { p.Categories, p.Favorites,
+            return new { p.Categories, p.Favorites, savedVersion = p.Rules.Version, fullLibrary = p.Rules.FullLibrary,
                 catalogCounts = p.Catalogs.Select(x => new { key = x.Key, count = x.Value.Length }).ToArray(),
                 requested = p.Requested.ToArray(),
-                devices = state.Devices.Where(d => d.AccountID == id).Select(d => new { d.ID, d.Name, d.LastSeen, d.Expires, d.AppliedVersion }).ToArray() };
+                devices = state.Devices.Where(d => d.AccountID == id).Select(d => new { d.ID, d.Name, d.LastSeen, d.Expires, d.AppliedVersion, d.OfferedVersion }).ToArray() };
         }
     }
     public object Duplicates(string id, string kind, string category)
@@ -261,6 +262,7 @@ public sealed class Store
             if (request.Categories is not null || request.Catalog is not null || request.InitialRules is not null)
                 statsCache.Clear();
             d.LastSeen = now; d.AppliedVersion = request.AppliedVersion;
+            if (d.AppliedVersion != p.Rules.Version) d.OfferedVersion = p.Rules.Version;
             if (changed) Save();
             return new { rules = d.AppliedVersion == p.Rules.Version ? null : p.Rules, requested = p.Requested.Take(1).ToArray(),
                 devices = state.Devices.Where(x => x.AccountID == d.AccountID && x.Expires > now)

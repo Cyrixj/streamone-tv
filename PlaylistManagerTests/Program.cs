@@ -39,6 +39,14 @@ try
     Check(!RulesValidation.Visible(rules, "live", "new"), "Review new category");
     Check(store.Update(account, 0, rules) == (true, 1), "Save version");
     Check(store.Update(account, 0, rules).ok == false, "Conflict");
+    var offered = JsonSerializer.SerializeToElement(store.Sync(device, new SyncRequest(account, 0), now), Wire.Json);
+    Check(offered.GetProperty("rules").GetProperty("version").GetInt32() == 1, "Saved version is offered to the paired account");
+    var waiting = JsonSerializer.SerializeToElement(store.Status(account), Wire.Json).GetProperty("devices")[0];
+    Check(waiting.GetProperty("offeredVersion").GetInt32() == 1 &&
+        waiting.GetProperty("appliedVersion").GetInt32() == 0, "An offer is not an acknowledgement");
+    var confirmed = JsonSerializer.SerializeToElement(store.Sync(device, new SyncRequest(account, 1), now), Wire.Json);
+    Check(!confirmed.TryGetProperty("rules", out var confirmedRules) || confirmedRules.ValueKind == JsonValueKind.Null,
+        "Acknowledged rules need not be sent again");
     rules.Items["live:10"] = new(LogoPNG: "invalid");
     Check(RulesValidation.Check(rules) is not null, "Invalid logo rejected");
     rules.Items.Clear();

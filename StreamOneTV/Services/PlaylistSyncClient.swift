@@ -1,6 +1,58 @@
 import Foundation
 import Security
 import CryptoKit
+import Network
+
+struct PlaylistCompanion: Identifiable {
+    let name: String
+    let fingerprintHint: String
+    let endpoint: NWEndpoint
+    var id: NWEndpoint { endpoint }
+
+    init?(endpoint: NWEndpoint) {
+        guard case let .service(instance, _, _, _) = endpoint,
+              let separator = instance.lastIndex(of: "-") else { return nil }
+        let hint = instance[instance.index(after: separator)...].uppercased()
+        guard hint.count == 16, hint.allSatisfy({ "0123456789ABCDEF".contains($0) }) else { return nil }
+        self.name = String(instance[..<separator])
+        self.fingerprintHint = hint
+        self.endpoint = endpoint
+    }
+
+    func resolve() async throws -> URL {
+        let connection = NWConnection(to: endpoint, using: .tcp)
+        let queue = DispatchQueue(label: "streamnit.companion.resolve")
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+                // State changes and the deadline share a serial queue.
+                var finished = false
+                func complete(_ result: Result<URL, Error>) {
+                    guard !finished else { return }
+                    finished = true
+                    connection.stateUpdateHandler = nil
+                    connection.cancel()
+                    continuation.resume(with: result)
+                }
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        guard case let .hostPort(.ipv4(ip), port)? = connection.currentPath?.remoteEndpoint else {
+                            complete(.failure(PlaylistConnectionError.address)); return
+                        }
+                        complete(Result { try PlaylistSyncClient.localAddress("https://\(ip):\(port.rawValue)", discovered: true) })
+                    case .failed(let error): complete(.failure(error))
+                    case .cancelled: complete(.failure(CancellationError()))
+                    default: break
+                    }
+                }
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + 5) { complete(.failure(URLError(.timedOut))) }
+            }
+        } onCancel: {
+            connection.cancel()
+        }
+    }
+}
 
 struct PlaylistPairing: Codable {
     let address: String
@@ -113,10 +165,11 @@ final class PlaylistSyncClient {
     private let delegate: PlaylistTrustDelegate
     private let session: URLSession
 
-    static func localAddress(_ raw: String) throws -> URL {
+    static func localAddress(_ raw: String, discovered: Bool = false) throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let c = URLComponents(string: trimmed), c.scheme?.lowercased() == "https",
-              let host = c.host, c.port == 18766, c.user == nil, c.password == nil,
+              let host = c.host, let port = c.port, (discovered ? (1024...65535).contains(port) : port == 18766),
+              c.user == nil, c.password == nil,
               c.query == nil, c.fragment == nil, c.path.isEmpty || c.path == "/" else {
             throw PlaylistConnectionError.address
         }
@@ -127,7 +180,7 @@ final class PlaylistSyncClient {
                 (a == 192 && b == 168) || (a == 169 && b == 254) else {
             throw PlaylistConnectionError.address
         }
-        return URL(string: "https://" + host + ":18766")!
+        return URL(string: "https://" + host + ":" + String(port))!
     }
 
     init(address: URL, fingerprint: String?) {

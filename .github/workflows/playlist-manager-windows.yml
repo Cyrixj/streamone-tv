@@ -45,6 +45,7 @@ jobs:
           dotnet publish PlaylistManager/PlaylistManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --source https://api.nuget.org/v3/index.json -o ci-artifacts/playlist-manager-win-x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path ci-artifacts/playlist-manager-win-x64/StreamOneTV-PlaylistManager.exe)) { throw 'Missing executable' }
+          Rename-Item -LiteralPath ci-artifacts/playlist-manager-win-x64/StreamOneTV-PlaylistManager.exe -NewName StreamNit-PlaylistManager.exe
       - uses: actions/upload-artifact@v4
         with:
           name: StreamNit-PlaylistManager-Windows-x64
