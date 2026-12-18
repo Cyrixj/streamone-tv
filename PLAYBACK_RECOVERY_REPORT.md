@@ -19,9 +19,19 @@ Branch `fix/playback-routing`, based on `a7de997`. Playlist sync code is unchang
 
 Diagnostics now show the build commit, whether the video layer was attached and on screen, the frame rate, the decoder check, and the codec and resolution of the last AVPlayer attempt.
 
+## Channels without a picture in AVPlayer
+
+Photos from the Apple TV on `ae6deea` showed a working video layer and a decoder that delivered no frames. The layer is not the cause on that channel.
+
+- Live TV switches to VLC after 5 seconds of playback when the layer is attached and on screen, the frame rate is 0 and the decoder check found nothing. Without all of that evidence the limit stays at 18 seconds. Films and series keep 18 seconds.
+- If VLC then shows a picture from the same address, the channel starts in VLC next time. The entry lasts 7 days, or 30 after a repeated failure. A new app build or tvOS version starts fresh.
+- Network errors, missing layers and manual engine choices are never remembered. If the remembered choice fails, it is forgotten and AVPlayer is tried.
+- Settings can forget all remembered players. Addresses are never stored.
+- A healthy channel that needs more than 5 seconds for its first picture would also move to VLC until the entry expires.
+
 ## Not changed
 
-The 18-second limit for a missing picture stays until layer-ready times have been measured on the Apple TV. The cause of the missing picture on some channels is still open. Channel memory is not included.
+The property of the stream that AVPlayer rejects is still unknown. Display mode matching for HDR is not included.
 
 ## Verification
 

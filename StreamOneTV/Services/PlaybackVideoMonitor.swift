@@ -44,6 +44,8 @@ struct PlaybackVideoMonitor {
     var shouldProbeDecoder: Bool { advancingWithoutOutput >= 3 && layout != .audioOnly }
     var timedOut: Bool { advancingWithoutOutput >= 12 && layout != .audioOnly }
     var nativeOutputTimedOut: Bool { advancingWithoutOutput >= 18 && layout != .audioOnly }
+    // Only for live TV with proof that the decoder, and not the video layer, sends nothing.
+    var nativeDecoderTimedOut: Bool { advancingWithoutOutput >= 5 && layout == .video }
 
     func failure(decoded: Bool?) -> PlaybackVideoReadiness {
         if decoded == true { return .notPresented }

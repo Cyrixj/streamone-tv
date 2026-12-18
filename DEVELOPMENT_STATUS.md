@@ -12,8 +12,8 @@ Open items:
 
 - Physical playback test of this branch, listed in the report.
 - Physical synchronization test of `70eef14`: Windows version 4 with 14 enabled categories should reach the Apple TV.
-- Some HLS channels play sound without a picture in AVPlayer. The cause is not established.
-- The 18-second limit for a missing picture waits for timings from the Apple TV. Remembering the working engine per channel comes after that.
+- Some HLS channels play sound without a picture in AVPlayer. Photos from the Apple TV on `ae6deea` show the layer attached and on screen, 1080p H.264 recognised, 0 frames per second and no decoded picture. The video layer is ruled out for that channel. What AVPlayer rejects in the stream is still unknown, and `hls_probe.py` output would show it.
+- Physical test of the 5-second switch to VLC and the per-channel memory.
 
 ## Physical sync repair checkpoint
 

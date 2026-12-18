@@ -17,6 +17,7 @@ struct StreamSettingsView: View {
     @State private var confirmClearData = false
     @State private var confirmCache = false
     @State private var cacheCleared = false
+    @State private var channelMemoryCleared = false
     @FocusState private var focusedOption: String?
 
     var body: some View {
@@ -36,8 +37,14 @@ struct StreamSettingsView: View {
                 section("Playback") {
                     optionRow("Playback engine", selection: $playback,
                               values: PlaybackEngineMode.allCases.map { ($0.rawValue, $0.rawValue) })
-                    Text("Automatic uses AVPlayer with VLC fallback.")
+                    Text("Automatic uses AVPlayer and remembers the channels that need VLC.")
                         .font(.caption).foregroundStyle(StreamDesign.muted)
+                    Button(channelMemoryCleared ? "Remembered players cleared" : "Forget remembered players") {
+                        PlaybackCompatibilityStore(accountScope: live.accountScope).clear()
+                        channelMemoryCleared = true
+                    }
+                    .buttonStyle(StreamFocusStyle())
+                    .accessibilityIdentifier("clearChannelPlayers")
                 }
                 section("Account") {
                     if let date = account.expirationDate { Text("Account expires " + date.formatted()) }

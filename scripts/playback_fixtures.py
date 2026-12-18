@@ -88,6 +88,18 @@ def generate(directory):
         '#EXT-X-STREAM-INF:BANDWIDTH=1000000,CODECS="avc1.42c01e,mp4a.40.2",AUDIO="audio"\n'
         'fixture-video.m3u8\n', encoding="utf-8",
     )
+    # Segments that open with an I-frame but never contain an IDR keyframe.
+    run(
+        "-i", str(movie), "-t", "30", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", "-x264-params",
+        "open-gop=1:bframes=2:b-adapt=0:keyint=48:min-keyint=24:scenecut=0:repeat-headers=1",
+        "-c:a", "copy", "-hls_time", "4", "-hls_list_size", "0",
+        "-hls_segment_filename", str(directory / "noidr_%03d.ts"), str(directory / "fixture-noidr-all.m3u8"),
+    )
+    # The encoder always starts with one IDR, so leave out the first segment.
+    lines = (directory / "fixture-noidr-all.m3u8").read_text(encoding="utf-8").splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith("#EXTINF"))
+    (directory / "fixture-noidr.m3u8").write_text("\n".join(lines[:first] + lines[first + 2:]) + "\n", encoding="utf-8")
     run("-i", str(movie), "-c", "copy", "-f", "mpegts", str(directory / "fixture.ts"))
     run("-i", str(movie), "-c", "copy", str(directory / "fixture.mkv"))
     run("-i", str(movie), "-map", "0:a:0", "-c", "copy", str(directory / "fixture-audio.m4a"))

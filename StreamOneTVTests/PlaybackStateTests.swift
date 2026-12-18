@@ -114,6 +114,46 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertEqual(clock.advance(to: 10.5, at: 12), 0.5)
     }
 
+    func testChannelMemoryExpiresAndIgnoresOtherVersions() throws {
+        let suite = "PlaybackCompatibilityTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let day: TimeInterval = 86_400
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let store = PlaybackCompatibilityStore(accountScope: "fixture", defaults: defaults, environment: "one")
+        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start))
+        store.recordVLCNeeded(channelID: "live:1", now: start)
+        XCTAssertTrue(store.prefersVLC(channelID: "live:1", now: start + 6 * day))
+        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 8 * day))
+        store.recordVLCNeeded(channelID: "live:1", now: start + 8 * day)
+        XCTAssertTrue(store.prefersVLC(channelID: "live:1", now: start + 36 * day), "A repeated failure lasts longer")
+        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 39 * day))
+        let updated = PlaybackCompatibilityStore(accountScope: "fixture", defaults: defaults, environment: "two")
+        XCTAssertFalse(updated.prefersVLC(channelID: "live:1", now: start + 9 * day))
+        let other = PlaybackCompatibilityStore(accountScope: "other", defaults: defaults, environment: "one")
+        XCTAssertFalse(other.prefersVLC(channelID: "live:1", now: start + 9 * day))
+        store.remove(channelID: "live:1")
+        XCTAssertFalse(store.prefersVLC(channelID: "live:1", now: start + 9 * day))
+    }
+
+    func testSilentDecoderNeedsAWorkingLayerAndNoFrames() {
+        var native = AVPlaybackDiagnostics(layerAttached: true, layerOnScreen: true, framesPerSecond: 0,
+                                           frameProbe: "No picture decoded")
+        XCTAssertTrue(native.decoderIsSilent)
+        native.layerOnScreen = false
+        XCTAssertFalse(native.decoderIsSilent)
+        native.layerOnScreen = true
+        native.frameProbe = "Picture decoded"
+        XCTAssertFalse(native.decoderIsSilent)
+        var monitor = PlaybackVideoMonitor()
+        for _ in 0..<9 { _ = monitor.observe(advance: 0.5, layout: .video, presenting: false) }
+        XCTAssertFalse(monitor.nativeDecoderTimedOut)
+        _ = monitor.observe(advance: 0.5, layout: .video, presenting: false)
+        XCTAssertTrue(monitor.nativeDecoderTimedOut)
+        XCTAssertFalse(monitor.nativeOutputTimedOut)
+    }
+
     func testReconnectNeedsAnEarlierPictureAndACooldown() {
         XCTAssertFalse(PlaybackReconnectPolicy.allows(hasPlayed: false, secondsSinceLastReconnect: nil))
         XCTAssertTrue(PlaybackReconnectPolicy.allows(hasPlayed: true, secondsSinceLastReconnect: nil))
@@ -410,6 +450,28 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertTrue(returned, coordinator.diagnostics.reason)
         XCTAssertTrue(coordinator.av === av)
         XCTAssertTrue(coordinator.diagnostics.failures.isEmpty)
+    }
+
+    @MainActor
+    func testStreamWithoutKeyframesShowsAPictureInAutomatic() async {
+        final class LayerView: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
+        let coordinator = liveCoordinator("fixture-noidr.m3u8", mode: .automatic)
+        defer { coordinator.stop() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let nativeView = LayerView(frame: window.bounds)
+        let container = VLCContainerView(frame: window.bounds)
+        window.addSubview(nativeView)
+        window.addSubview(container)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        coordinator.av?.attachVideoLayer(nativeView.layer as! AVPlayerLayer)
+        let shown = await waitUntil(timeout: 45) {
+            if let vlc = coordinator.vlc { container.host(vlc.videoView) }
+            return coordinator.state == .playing
+        }
+        XCTAssertTrue(shown, coordinator.diagnostics.reason)
+        // The simulator decoder differs from Apple TV hardware, so report which engine was needed.
+        print("PLAYBACK_PROBE no-IDR HLS engine=\(coordinator.engineName) failures=\(coordinator.diagnostics.failures)")
     }
 
     @MainActor

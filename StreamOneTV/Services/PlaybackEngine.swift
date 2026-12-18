@@ -185,6 +185,12 @@ struct AVPlaybackDiagnostics: Equatable {
     var layerOnScreen: Bool?
     var framesPerSecond: Int?
     var frameProbe = "Not started"
+
+    // The layer could show a picture, but the decoder delivered none.
+    var decoderIsSilent: Bool {
+        layerReadySeconds == nil && layerAttached == true && layerOnScreen == true
+            && framesPerSecond == 0 && frameProbe == "No picture decoded"
+    }
     var errors: [PlaybackErrorCode] = []
     var errorLog: [PlaybackErrorCode] = []
     var accessStartup: Double?
@@ -261,6 +267,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private var lastSavedAt = Date.distantPast
     private var hasAdvanced = false
     private var hasPlayed = false
+    private(set) var failedWithSilentDecoder = false
     private var lastReconnectAt: TimeInterval?
     private var videoMonitor = PlaybackVideoMonitor()
     private weak var videoLayer: AVPlayerLayer?
@@ -417,6 +424,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         suspended = false
         stopped = false
         hasPlayed = false
+        failedWithSilentDecoder = false
         lastReconnectAt = nil
         observePlayer()
         installCandidate()
@@ -467,6 +475,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         startedAt = ProcessInfo.processInfo.systemUptime
         waitingSince = startedAt
         hasAdvanced = false
+        failedWithSilentDecoder = false
         systemPaused = false
         videoMonitor = PlaybackVideoMonitor()
         clock = PlaybackClock()
@@ -633,7 +642,9 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             if !hasAdvanced { diagnostics.native?.firstAdvanceSeconds = now - startedAt }
             hasAdvanced = true
             inspectVideo(item, advance: advance)
-            if videoMonitor.nativeOutputTimedOut {
+            let decoderIsSilent = isLive && videoMonitor.nativeDecoderTimedOut
+                && diagnostics.native?.decoderIsSilent == true
+            if decoderIsSilent || videoMonitor.nativeOutputTimedOut {
                 failVideo(item)
                 return
             }
@@ -741,7 +752,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     private func failVideo(_ item: AVPlayerItem) {
-        let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : nil
+        failedWithSilentDecoder = diagnostics.video.pixelFormat == nil && diagnostics.native?.decoderIsSilent == true
+        let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : (failedWithSilentDecoder ? false : nil)
         let failure = videoMonitor.failure(decoded: decoded)
         diagnostics.video.readiness = failure
         fail(item, reason: failure.rawValue, reconnect: false)
@@ -834,7 +846,9 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
             return
         }
         hasPlayed = false
-        if candidatePosition + 1 < candidateOrder.count {
+        // Another HLS address of the same live channel has the same encoding. Use VLC at once.
+        let skipsCandidates = isLive && failedWithSilentDecoder && !allowRawOnly
+        if !skipsCandidates, candidatePosition + 1 < candidateOrder.count {
             candidatePosition += 1
             installCandidate()
             return

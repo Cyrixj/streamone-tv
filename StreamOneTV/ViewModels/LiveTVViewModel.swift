@@ -340,6 +340,7 @@ final class LiveTVViewModel: ObservableObject {
         FavoritesStore(accountScope: accountScope, namespace: "series").delete()
         PlaybackProgressStore(accountScope: accountScope).clear()
         PlaybackPreferencesStore(accountScope: accountScope).clear()
+        PlaybackCompatibilityStore(accountScope: accountScope).clear()
         UserDefaults.standard.removeObject(forKey: lastCategoryKey)
         UserDefaults.standard.removeObject(forKey: "StreamOneTV.movies.lastCategory.v1.\(accountScope)")
         UserDefaults.standard.removeObject(forKey: "StreamOneTV.series.lastCategory.v1.\(accountScope)")

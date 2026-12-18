@@ -70,6 +70,70 @@ struct PlaybackProgressStore {
     }
 }
 
+// Remembers live channels that showed no picture in AVPlayer but did in VLC. It is a hint:
+// providers change encodings, so entries expire. Stream addresses are never stored.
+struct PlaybackCompatibilityStore {
+    struct Entry: Codable, Equatable {
+        var failures: Int
+        var recordedAt: Date
+        var environment: String
+    }
+
+    static let maximumEntries = 2_000
+    private static let day: TimeInterval = 86_400
+    private let storageKey: String
+    private let defaults: UserDefaults
+    private let environment: String
+
+    init(accountScope: String, defaults: UserDefaults = .standard, environment: String = Self.currentEnvironment) {
+        storageKey = "StreamOneTV.playbackCompatibility.v1.\(accountScope)"
+        self.defaults = defaults
+        self.environment = environment
+    }
+
+    // A new app or tvOS version may play the channel, so it starts without old results.
+    static var currentEnvironment: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? ""
+        let commit = info?["StreamNitCommit"] as? String ?? ""
+        return [version, commit, ProcessInfo.processInfo.operatingSystemVersionString].joined(separator: "|")
+    }
+
+    func prefersVLC(channelID: String, now: Date = Date()) -> Bool {
+        guard let entry = load()[channelID], entry.environment == environment else { return false }
+        let age = now.timeIntervalSince(entry.recordedAt)
+        return age >= 0 && age < (entry.failures > 1 ? 30 : 7) * Self.day
+    }
+
+    func recordVLCNeeded(channelID: String, now: Date = Date()) {
+        var entries = load()
+        let previous = entries[channelID].flatMap { $0.environment == environment ? $0.failures : nil } ?? 0
+        entries[channelID] = Entry(failures: previous + 1, recordedAt: now, environment: environment)
+        if entries.count > Self.maximumEntries {
+            let newest = entries.sorted { $0.value.recordedAt > $1.value.recordedAt }.prefix(Self.maximumEntries)
+            entries = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+        save(entries)
+    }
+
+    func remove(channelID: String) {
+        var entries = load()
+        guard entries.removeValue(forKey: channelID) != nil else { return }
+        save(entries)
+    }
+
+    func clear() { defaults.removeObject(forKey: storageKey) }
+
+    private func load() -> [String: Entry] {
+        guard let data = defaults.data(forKey: storageKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
+    }
+
+    private func save(_ entries: [String: Entry]) {
+        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: storageKey) }
+    }
+}
+
 struct PlaybackPreferences: Codable, Hashable, Sendable {
     var audioTrackIdentifier: String?
     var subtitleTrackIdentifier: String?
