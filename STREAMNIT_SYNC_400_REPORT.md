@@ -18,7 +18,7 @@ Install the new unsigned IPA and run the new Windows executable. Keep the existi
 
 ## Builds and test results
 
-The Windows HTTPS endpoint and Edge integration test passed locally with temporary test data. The final Windows workflow passed and published `StreamNit-PlaylistManager.exe` at `ci-artifacts/streamnit-sync-400/windows-final/`. Its source includes the copyable browser diagnostic report. [Windows run](https://github.com/Cyrixj/streamone-tv/actions/runs/50297333886)
+The Windows HTTPS endpoint and Edge integration test passed locally with temporary test data. The final Windows workflow passed, including the uncached version 4 test, and published `StreamNit-PlaylistManager.exe` at `ci-artifacts/streamnit-sync-400/windows-verified/`. Its source includes the copyable browser diagnostic report. [Windows run](https://github.com/Cyrixj/streamone-tv/actions/runs/50301409982)
 
 The unsigned tvOS device workflow passed for production source `70eef14` and published `StreamNit-tvOS-unsigned.ipa` at `ci-artifacts/streamnit-sync-400/device/`. It validated the arm64 tvOS device binary, bundle ID `com.streamone.tv`, assets, framework and package structure. IPA SHA-256 is `D4C05B6C420C4F32E1F4845452BD06CFBB91405531277301FB725A7D48A093EF`. [Device run](https://github.com/Cyrixj/streamone-tv/actions/runs/50296597270)
 
