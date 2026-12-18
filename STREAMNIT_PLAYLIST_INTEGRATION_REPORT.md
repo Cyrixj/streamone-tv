@@ -37,6 +37,8 @@ The existing refinement benchmark and earlier physically validated StreamNit res
 
 The IPA's production source passed 65 unit tests and 13 UI tests on the hosted tvOS simulator. The loopback playlist test confirmed that an updated rule renamed the visible category and removed the hidden Sports category and channel from Live TV. The remote test exercised both directions, playback controls and channel overlays. Both direct and saved HTTP login tests passed. The Windows integration separately verified saving, version conflict handling, restart persistence, pairing revocation and the browser interface with the real Windows service. A physical Windows-to-Apple TV test is still needed to cover discovery, a changed LAN address and the live save-to-screen path on the user's network. [Simulator run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287028287) · [Windows integration run](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060)
 
+The follow-up run passed the stricter `testLiveRemoteSwitchingAndOverlay` in 37 seconds. The test pressed Down while the playback controls were open and confirmed the channel stayed unchanged. The run later stalled during playback unit testing and was canceled. The completed production-source run above supplies the full-suite result. [Follow-up run log](https://github.com/Cyrixj/streamone-tv/actions/runs/50287504604/job/155109049219)
+
 ## Generated-library benchmark
 
 Times are seconds on the hosted Apple Silicon simulator. Filter + index includes the pass over the complete generated catalog.

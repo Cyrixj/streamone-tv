@@ -6,6 +6,8 @@ Integration is isolated on `feature/streamnit-playlist-integration`. The earlier
 
 The production source at `6a108f5` passed 65 tvOS unit tests and 13 UI tests. Its unsigned ARM64 IPA and the Windows launcher built from `f69febd` are archived locally. First pairing still uses a fingerprint and approval code. Native LAN discovery and reconnection require physical verification. [tvOS tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50287028287) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50287032323) · [Windows launcher](https://github.com/Cyrixj/streamone-tv/actions/runs/50287247060)
 
+The stricter UI check confirmed that pressing Down in the interactive playback controls leaves the current channel unchanged. The follow-up run was canceled after stalling in a later playback unit test. [Follow-up run log](https://github.com/Cyrixj/streamone-tv/actions/runs/50287504604/job/155109049219)
+
 ## StreamNit redesign checkpoint
 
 The tvOS redesign is on `feature/streamnit-ui-redesign`, based on physically verified playback-stable source. The branch retains the existing account and playback services and adds the StreamNit theme, layered icon, refreshed navigation, and Live TV preview using the existing playback coordinator. Physical testing and merge approval are outstanding. [StreamNit UI report](STREAMNIT_UI_REPORT.md)
