@@ -189,6 +189,12 @@ struct PlaybackScreen: View {
         .onPlayPauseCommand {
             handleRemotePlayback()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            engine.enterBackground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            engine.returnToForeground()
+        }
         .onExitCommand {
             guard ProcessInfo.processInfo.systemUptime - overlayDismissedAt > 0.25 else { return }
             if showingDiagnostics { showingDiagnostics = false }
@@ -427,6 +433,12 @@ struct PlaybackScreen: View {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastToggle > 0.25 else { return }
         lastToggle = now
+        if terminalState {
+            guard playing != false else { return }
+            engine.retry()
+            if !showingDiagnostics { setControls(false) }
+            return
+        }
         if let playing { engine.setPlaying(playing) } else { engine.togglePlayback() }
     }
 
@@ -569,7 +581,7 @@ struct StreamNitPreviewVideo: View {
         ZStack {
             Color.black
             if let vlc = coordinator.vlc {
-                StreamNitVLCPreview(engine: vlc)
+                VLCVideoSurface(engine: vlc)
             } else if let av = coordinator.av {
                 StreamPlayerSurface(engine: av)
             }
@@ -584,26 +596,6 @@ struct StreamNitPreviewVideo: View {
         .onAppear { state = coordinator.state }
         .onChange(of: coordinator.state) { state = $0 }
         .accessibilityHidden(true)
-    }
-}
-
-private struct StreamNitVLCPreview: UIViewRepresentable {
-    let engine: VLCPlaybackEngine
-
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        container.clipsToBounds = true
-        container.backgroundColor = .black
-        return container
-    }
-
-    func updateUIView(_ container: UIView, context: Context) {
-        let video = engine.videoView
-        if video.superview !== container {
-            video.frame = container.bounds
-            video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            container.addSubview(video)
-        }
     }
 }
 
@@ -757,11 +749,40 @@ private struct PlaybackDiagnosticsView: View {
     }
 }
 
+// Each VLC engine owns its view. SwiftUI keeps this container when one engine replaces
+// another, so the container has to swap the hosted view itself.
+final class VLCContainerView: UIView {
+    private weak var hosted: UIView?
+
+    func host(_ video: UIView) {
+        // A view this container already showed may have moved to a newer one, such as
+        // fullscreen after a preview. Leave it there.
+        if hosted === video, video.superview != nil { return }
+        if hosted !== video, hosted?.superview === self { hosted?.removeFromSuperview() }
+        hosted = video
+        video.frame = bounds
+        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(video)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let hosted, hosted.superview === self, hosted.frame != bounds { hosted.frame = bounds }
+    }
+}
+
 private struct VLCVideoSurface: UIViewRepresentable {
     let engine: VLCPlaybackEngine
 
-    func makeUIView(context: Context) -> UIView { engine.videoView }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func makeUIView(context: Context) -> VLCContainerView {
+        let container = VLCContainerView()
+        container.clipsToBounds = true
+        container.backgroundColor = .black
+        container.host(engine.videoView)
+        return container
+    }
+
+    func updateUIView(_ container: VLCContainerView, context: Context) { container.host(engine.videoView) }
 }
 
 private enum TrackPicker: Equatable {

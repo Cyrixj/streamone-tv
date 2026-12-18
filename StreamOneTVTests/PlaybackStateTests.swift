@@ -105,6 +105,38 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertTrue(PlaybackVideoReadiness.nativeLayerReady.canPlay)
     }
 
+    func testPlaybackClockIgnoresLiveStartSeeksAndJumps() {
+        var clock = PlaybackClock()
+        XCTAssertEqual(clock.advance(to: 50_000, at: 10), 0, "A live start time is a baseline")
+        XCTAssertEqual(clock.advance(to: 50_000.5, at: 10.5), 0.5)
+        XCTAssertEqual(clock.advance(to: 60_000, at: 11), 0, "A jump is not playback")
+        XCTAssertEqual(clock.advance(to: 10, at: 11.5), 0, "A backward seek is not playback")
+        XCTAssertEqual(clock.advance(to: 10.5, at: 12), 0.5)
+    }
+
+    func testReconnectNeedsAnEarlierPictureAndACooldown() {
+        XCTAssertFalse(PlaybackReconnectPolicy.allows(hasPlayed: false, secondsSinceLastReconnect: nil))
+        XCTAssertTrue(PlaybackReconnectPolicy.allows(hasPlayed: true, secondsSinceLastReconnect: nil))
+        XCTAssertFalse(PlaybackReconnectPolicy.allows(hasPlayed: true, secondsSinceLastReconnect: 30))
+        XCTAssertTrue(PlaybackReconnectPolicy.allows(hasPlayed: true, secondsSinceLastReconnect: 60))
+    }
+
+    @MainActor
+    func testVLCContainerShowsTheCurrentEngineView() {
+        let container = VLCContainerView(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let first = UIView(), second = UIView()
+        container.host(first)
+        container.host(second)
+        XCTAssertNil(first.superview)
+        XCTAssertTrue(second.superview === container)
+        XCTAssertEqual(second.frame, container.bounds)
+
+        let fullscreen = VLCContainerView(frame: container.frame)
+        fullscreen.host(second)
+        container.host(second)
+        XCTAssertTrue(second.superview === fullscreen, "An old preview must not take the picture back")
+    }
+
     func testXtreamPlaybackUsesAdvertisedFormatsAndMediaIdentifiers() throws {
         let account = try XtreamAuthenticationParser.parse(Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts","m3u8"]}}"#.utf8))
         let credentials = ProviderCredentials(serverURL: "https://provider.example/portal", username: "fixture user", password: "fixture/pass")
@@ -342,6 +374,60 @@ final class PlaybackStateTests: XCTestCase {
         XCTAssertTrue(rendered, vlc.diagnostics.reason)
         XCTAssertTrue(coordinator.diagnostics.failures.contains { $0.contains("AVPlayer") && $0.contains("Video output") })
         XCTAssertNotNil(coordinator.previousAVDiagnostics?.native?.firstAdvanceSeconds)
+    }
+
+    @MainActor
+    func testSystemPauseAndBackgroundAreNotStreamFailures() async {
+        let coordinator = liveCoordinator("fixture.m3u8", mode: .automatic)
+        defer { coordinator.stop() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let layer = AVPlayerLayer()
+        layer.frame = window.bounds
+        window.layer.addSublayer(layer)
+        window.isHidden = false
+        defer { layer.player = nil; window.isHidden = true }
+        guard let av = coordinator.av else { return XCTFail("Expected AVPlayer first") }
+        av.attachVideoLayer(layer)
+        let started = await waitUntil(timeout: 30) { coordinator.state == .playing }
+        XCTAssertTrue(started, coordinator.diagnostics.reason)
+
+        // Pause the player directly, as the system does.
+        av.player.pause()
+        try? await Task.sleep(nanoseconds: 22_000_000_000)
+        XCTAssertNil(coordinator.vlc, "A system pause must not switch engines")
+        XCTAssertEqual(coordinator.state, .paused)
+        coordinator.togglePlayback()
+        let resumed = await waitUntil(timeout: 10) { coordinator.state == .playing }
+        XCTAssertTrue(resumed)
+
+        coordinator.enterBackground()
+        XCTAssertNil(av.player.currentItem, "A live connection is released in the background")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        coordinator.returnToForeground()
+        let returned = await waitUntil(timeout: 30) { coordinator.state == .playing }
+        XCTAssertTrue(returned, coordinator.diagnostics.reason)
+        XCTAssertTrue(coordinator.av === av)
+        XCTAssertTrue(coordinator.diagnostics.failures.isEmpty)
+    }
+
+    @MainActor
+    func testPauseKeepsTheFailureScreenAndPlayRetries() async {
+        for mode in [PlaybackEngineMode.avPlayer, .vlc] {
+            let coordinator = liveCoordinator("missing", mode: mode)
+            let failed = await waitUntil(timeout: 45) { coordinator.state.isTerminal }
+            XCTAssertTrue(failed, mode.rawValue)
+            coordinator.setPlaying(false)
+            XCTAssertTrue(coordinator.state.isTerminal, "\(mode.rawValue) lost its failure screen")
+            coordinator.togglePlayback()
+            XCTAssertEqual(coordinator.state, .preparing, mode.rawValue)
+            coordinator.stop()
+        }
+    }
+
+    @MainActor
+    private func liveCoordinator(_ name: String, mode: PlaybackEngineMode) -> PlaybackCoordinator {
+        PlaybackCoordinator(source: PlaybackSource(url: fixtureURL(name)), progressStore: nil, progressID: nil,
+                            parentID: nil, title: "Live fixture", kind: "live", resumeEnabled: false, initialMode: mode)
     }
 
     private func fixtureURL(_ name: String) -> URL {

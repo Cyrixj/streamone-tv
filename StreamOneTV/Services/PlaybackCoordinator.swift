@@ -17,6 +17,7 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var av: AVPlayerPlaybackEngine?
     @Published private(set) var vlc: VLCPlaybackEngine?
     private var subscriptions = Set<AnyCancellable>()
+    private var interruptionObserver: AnyCancellable?
     private var priorFailures: [String] = []
     private(set) var previousAVDiagnostics: PlaybackDiagnostics?
     private var source: PlaybackSource
@@ -38,6 +39,17 @@ final class PlaybackCoordinator: ObservableObject {
         self.kind = kind
         self.resumeEnabled = resumeEnabled
         mode = initialMode ?? PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
+        interruptionObserver = NotificationCenter.default
+            .publisher(for: AVAudioSession.interruptionNotification)
+            .sink { [weak self] note in
+                let info = note.userInfo
+                guard let type = info?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      AVAudioSession.InterruptionType(rawValue: type) == .ended,
+                      let options = info?[AVAudioSessionInterruptionOptionKey] as? UInt,
+                      AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) else { return }
+                // VLC restores its own audio output after an interruption.
+                Task { @MainActor [weak self] in self?.av?.resumeAfterInterruption() }
+            }
         startPreferredEngine()
     }
 
@@ -62,13 +74,29 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func togglePlayback() {
+        // Pausing a failed or finished stream would hide its Retry and Play Again actions.
+        if state.isTerminal { retry(); return }
         if let vlc { vlc.togglePause() }
         else if let av {
             if av.state == .paused { av.play() } else { av.pause() }
         }
     }
 
+    func enterBackground() {
+        av?.suspend()
+        vlc?.suspend()
+    }
+
+    func returnToForeground() {
+        av?.resumeFromSuspension()
+        vlc?.resumeFromSuspension()
+    }
+
     func setPlaying(_ playing: Bool) {
+        if state.isTerminal {
+            if playing { retry() }
+            return
+        }
         if playing, state == .paused { togglePlayback() }
         else if !playing, state != .paused { togglePlayback() }
     }
@@ -135,6 +163,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     private func startPreferredEngine() {
+        PlaybackAudioSession.activate()
         if mode == .vlc {
             startVLC()
         } else if mode == .automatic, !source.urls.isEmpty, source.nativeCandidateIndices.isEmpty {
@@ -211,6 +240,9 @@ final class VLCPlaybackEngine: ObservableObject {
     private var lastDisplayed = 0
     private var lastVideoSampleAt = Date.distantPast
     private var resumed = false
+    private var hasPlayed = false
+    private var lastReconnectAt: TimeInterval?
+    private var suspended = false
     private var stopped = false
     private var audioIDs: [Int32] = []
     private var subtitleIDs: [Int32] = []
@@ -243,6 +275,9 @@ final class VLCPlaybackEngine: ObservableObject {
             player.libraryInstance.loggers = nil
         }
         stopped = false
+        suspended = false
+        hasPlayed = false
+        lastReconnectAt = nil
         order = [index] + source.urls.indices.filter { $0 != index }
         orderPosition = 0
         attempts = 0
@@ -258,9 +293,37 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     func togglePause() {
-        guard let player else { return }
-        if state == .paused { player.play(); setState(.buffering, reason: "Resuming playback") }
-        else { player.pause(); setState(.paused, reason: "Playback paused") }
+        guard let player, !suspended, !state.isTerminal else { return }
+        if state == .paused {
+            // Time spent paused is not a stall.
+            lastAdvance = Date()
+            player.play()
+            setState(.buffering, reason: "Resuming playback")
+        } else {
+            player.pause()
+            setState(.paused, reason: "Playback paused")
+        }
+    }
+
+    private var isLive: Bool { kind == "live" }
+
+    func suspend() {
+        guard let player, !stopped, !suspended, !state.isTerminal, state != .paused else { return }
+        suspended = true
+        saveProgress()
+        // Films without a saved position would restart, so only pause those.
+        if isLive || resumeEnabled { player.stop() } else { player.pause() }
+    }
+
+    func resumeFromSuspension() {
+        guard suspended, let player, !stopped else { return }
+        suspended = false
+        if isLive || resumeEnabled {
+            install()
+        } else {
+            lastAdvance = Date()
+            player.play()
+        }
     }
 
     func jump(seconds: Int32) {
@@ -327,6 +390,7 @@ final class VLCPlaybackEngine: ObservableObject {
     }
 
     private func poll() {
+        guard !suspended else { return }
         // VLCMediaPlayerState follows the libVLC state enumeration in TVVLCKit 3.7.2.
         let rawState = player.state.rawValue
         if rawState == 4 { fail(reason: "VLC could not open the stream"); return }
@@ -335,6 +399,7 @@ final class VLCPlaybackEngine: ObservableObject {
                 failVideo()
                 return
             }
+            if isLive { fail(reason: "Live stream ended"); return }
             saveProgress()
             setState(.finished, reason: "Playback finished")
             pollTask?.cancel()
@@ -353,6 +418,7 @@ final class VLCPlaybackEngine: ObservableObject {
             inspectVideo(advance: advance)
             if videoMonitor.timedOut { failVideo(); return }
             if diagnostics.video.readiness.canPlay {
+                hasPlayed = true
                 if diagnostics.startupSeconds == nil {
                     diagnostics.startupSeconds = Date().timeIntervalSince(startedAt)
                 }
@@ -451,13 +517,21 @@ final class VLCPlaybackEngine: ObservableObject {
     private func failVideo() {
         let failure = videoMonitor.failure(decoded: diagnostics.video.decoded.map { $0 > 0 })
         diagnostics.video.readiness = failure
-        fail(reason: failure.rawValue)
+        fail(reason: failure.rawValue, reconnect: false)
     }
 
-    private func fail(reason: String) {
+    private func fail(reason: String, reconnect: Bool = true) {
         player.stop()
         diagnostics.reason = reason
         diagnostics.recordFailure(engine: "VLC", reason: reason)
+        let now = ProcessInfo.processInfo.systemUptime
+        if reconnect, isLive || resumeEnabled,
+           PlaybackReconnectPolicy.allows(hasPlayed: hasPlayed, secondsSinceLastReconnect: lastReconnectAt.map { now - $0 }) {
+            lastReconnectAt = now
+            install()
+            return
+        }
+        hasPlayed = false
         if orderPosition + 1 < order.count {
             orderPosition += 1
             install()

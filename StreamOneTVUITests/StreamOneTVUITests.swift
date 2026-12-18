@@ -166,6 +166,10 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, app.debugDescription)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+        // Play/Pause retries here. It must never leave a black screen without any action.
+        XCUIRemote.shared.press(.playPause)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(diagnostics.waitForExistence(timeout: 40), "The failure screen did not return.")
     }
 
     func testStreamNitLiveNavigationWithFiftySevenThousandChannels() {
@@ -275,6 +279,28 @@ final class StreamOneTVUITests: XCTestCase {
         let visible = NSPredicate { [weak self] _, _ in self?.screenContainsFixtureColor() == true }
         let picture = XCTNSPredicateExpectation(predicate: visible, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [picture], timeout: 6), .completed, "The VLC test pattern never appeared.")
+
+        // Each channel has its own VLC view, so switching must replace the visible one.
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(app.staticTexts["Test Channel Two"].waitForExistence(timeout: 6))
+        expectVLCPicture(surface, in: app, after: "Down")
+        XCUIRemote.shared.press(.left)
+        let first = app.buttons["playback-channel-test-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 6))
+        focus(first, with: .up)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Test Channel One"].waitForExistence(timeout: 6))
+        expectVLCPicture(surface, in: app, after: "the channel list")
+    }
+
+    private func expectVLCPicture(_ surface: XCUIElement, in app: XCUIApplication, after action: String) {
+        // Let the previous engine stop, so its state cannot satisfy the checks.
+        Thread.sleep(forTimeInterval: 1)
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "VLC playing"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 25), .completed, "VLC never played after \(action).")
+        let visible = NSPredicate { [weak self] _, _ in self?.screenContainsFixtureColor() == true }
+        let picture = XCTNSPredicateExpectation(predicate: visible, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [picture], timeout: 6), .completed, "VLC stayed black after \(action).")
     }
 
     private func screenContainsFixtureColor() -> Bool {

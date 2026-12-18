@@ -52,6 +52,13 @@ enum PlaybackState: Equatable {
     case paused
     case finished
     case failed(String)
+
+    var isTerminal: Bool {
+        switch self {
+        case .finished, .failed: return true
+        case .idle, .preparing, .playing, .buffering, .paused: return false
+        }
+    }
 }
 
 enum PlaybackEvent {
@@ -104,6 +111,43 @@ enum AVPlaybackTimeout {
         let limit: TimeInterval = started ? 20 : 32
         guard secondsWithoutProgress >= limit else { return nil }
         return started ? "Playback stopped advancing" : "Stream startup timed out"
+    }
+}
+
+// One reload in the same engine after a picture was shown. A channel that drops again
+// soon afterwards uses the normal fallback instead.
+enum PlaybackReconnectPolicy {
+    static let delayNanoseconds: UInt64 = 1_000_000_000
+    private static let cooldown: TimeInterval = 60
+
+    static func allows(hasPlayed: Bool, secondsSinceLastReconnect: TimeInterval?) -> Bool {
+        hasPlayed && (secondsSinceLastReconnect ?? .infinity) >= cooldown
+    }
+}
+
+// Measures media seconds that were really played. The first sample only sets a baseline,
+// because a live item starts at a large time. Seeks and live-edge jumps count as zero.
+struct PlaybackClock {
+    private var position: Double?
+    private var sampledAt: TimeInterval = 0
+
+    mutating func advance(to newPosition: Double, at now: TimeInterval) -> TimeInterval {
+        let elapsed = now - sampledAt
+        let previous = position
+        position = newPosition
+        sampledAt = now
+        guard let previous else { return 0 }
+        let advance = newPosition - previous
+        return advance > 0 && advance <= elapsed + 1.5 ? advance : 0
+    }
+}
+
+enum PlaybackAudioSession {
+    static func activate() {
+        let session = AVAudioSession.sharedInstance()
+        // Playback still works with the default session if either call is refused.
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
     }
 }
 
@@ -208,17 +252,22 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     private var attemptCount = 0
     private var startedAt = 0.0
     private var waitingSince = 0.0
-    private var lastPosition: Double = 0
+    private var clock = PlaybackClock()
     private var lastSavedAt = Date.distantPast
     private var hasAdvanced = false
+    private var hasPlayed = false
+    private var lastReconnectAt: TimeInterval?
     private var videoMonitor = PlaybackVideoMonitor()
     private weak var videoLayer: AVPlayerLayer?
     private var decoderProbe: AVPlayerItemVideoOutput?
     private var probeDeadline: TimeInterval?
+    private var probeIsAutomatic = false
     private var trackDetailsTask: Task<Void, Never>?
     private var sampledVideoTrack: AVAssetTrack?
     private var sampledAudioTrack: AVAssetTrack?
     private var requestedPause = false
+    private var systemPaused = false
+    private var suspended = false
     private var stopped = false
     private var retryTask: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
@@ -274,11 +323,18 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         beginCandidates()
     }
 
+    private var isLive: Bool { progressKind == "live" }
+
     func play() {
+        guard !stopped, !state.isTerminal else { return }
         requestedPause = false
+        systemPaused = false
+        guard !suspended else { return }
+        // Pausing while a reconnect was due leaves no item to resume.
+        guard let item = player.currentItem else { installCandidate(); return }
         waitingSince = ProcessInfo.processInfo.systemUptime
         player.play()
-        if let item = player.currentItem { startWatchdog(for: item) }
+        startWatchdog(for: item)
     }
 
     func attachVideoLayer(_ layer: AVPlayerLayer) {
@@ -296,7 +352,10 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
     }
 
     func pause() {
+        guard !stopped, !state.isTerminal else { return }
         requestedPause = true
+        retryTask?.cancel()
+        retryTask = nil
         watchdog?.cancel()
         removeDecoderProbe(from: player.currentItem)
         player.pause()
@@ -305,6 +364,34 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
 
     func retry() {
         beginCandidates()
+    }
+
+    // tvOS stops the player while the app is in the background. That is not a stream failure.
+    func suspend() {
+        guard !stopped, !suspended, !state.isTerminal else { return }
+        suspended = true
+        guard !requestedPause else { return }
+        retryTask?.cancel()
+        retryTask = nil
+        watchdog?.cancel()
+        recordCurrentProgress()
+        removeDecoderProbe(from: player.currentItem)
+        player.pause()
+        guard isLive else { return }
+        // A live item is out of date on return, and it would keep the provider connection open.
+        removeItemObservers()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    func resumeFromSuspension() {
+        guard suspended else { return }
+        suspended = false
+        if !requestedPause { play() }
+    }
+
+    // The system reported that an audio interruption ended and that playback should resume.
+    func resumeAfterInterruption() {
+        if systemPaused, !suspended, !requestedPause { play() }
     }
 
     // Only one player item is installed at a time, including during fallback.
@@ -322,7 +409,10 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         retryCount = 0
         attemptCount = 0
         requestedPause = false
+        suspended = false
         stopped = false
+        hasPlayed = false
+        lastReconnectAt = nil
         observePlayer()
         installCandidate()
     }
@@ -372,9 +462,11 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         startedAt = ProcessInfo.processInfo.systemUptime
         waitingSince = startedAt
         hasAdvanced = false
+        systemPaused = false
         videoMonitor = PlaybackVideoMonitor()
-        lastPosition = 0
+        clock = PlaybackClock()
         probeDeadline = nil
+        probeIsAutomatic = false
         audioGroup = nil
         subtitleGroup = nil
         audioOptions = []
@@ -442,6 +534,11 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                     self.failVideo(item)
                     return
                 }
+                // A live channel has no natural end. The provider closed or restarted it.
+                if self.isLive {
+                    self.fail(item, reason: "Live stream ended")
+                    return
+                }
                 self.recordCurrentProgress()
                 self.transition(.finish)
             }
@@ -472,8 +569,14 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         if playerObservation == nil {
             playerObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
-                    guard let self, !self.stopped, self.player.currentItem != nil else { return }
-                    switch self.player.timeControlStatus {
+                    guard let self, !self.stopped, !self.suspended, let item = self.player.currentItem else { return }
+                    let status = self.player.timeControlStatus
+                    if status != .paused, self.systemPaused {
+                        self.systemPaused = false
+                        self.waitingSince = ProcessInfo.processInfo.systemUptime
+                        self.startWatchdog(for: item)
+                    }
+                    switch status {
                     case .playing:
                         self.diagnostics.native?.waitingReason = nil
                     case .waitingToPlayAtSpecifiedRate:
@@ -488,6 +591,12 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                         }
                     case .paused:
                         if self.requestedPause { self.transition(.pause) }
+                        else if self.hasAdvanced, item.status == .readyToPlay, !self.state.isTerminal, !self.hasReachedEnd(item) {
+                            // An interruption paused the player. Wait for the system or the viewer to resume.
+                            self.systemPaused = true
+                            self.watchdog?.cancel()
+                            self.transition(.pause)
+                        }
                     @unknown default: break
                     }
                 }
@@ -503,12 +612,16 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         }
     }
 
+    private func hasReachedEnd(_ item: AVPlayerItem) -> Bool {
+        let duration = item.duration.seconds
+        return duration.isFinite && item.currentTime().seconds >= duration - 0.5
+    }
+
     private func observeProgress(_ position: Double) {
-        guard !stopped, let item = player.currentItem, position.isFinite, !requestedPause else { return }
-        let advance = position - lastPosition
-        lastPosition = position
+        guard !stopped, !suspended, let item = player.currentItem, position.isFinite, !requestedPause else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let advance = clock.advance(to: position, at: now)
         if advance > 0.05 {
-            let now = ProcessInfo.processInfo.systemUptime
             waitingSince = now
             if !hasAdvanced { diagnostics.native?.firstAdvanceSeconds = now - startedAt }
             hasAdvanced = true
@@ -524,6 +637,7 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
                 }
                 return
             }
+            hasPlayed = true
             if state != .playing { transition(.playing) }
             let reason = diagnostics.video.readiness.rawValue
             if diagnostics.reason != reason { diagnostics.reason = reason }
@@ -567,7 +681,12 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         // The optional tap answers a different question than AVPlayerLayer readiness.
         if !layerReady, info.pixelFormat == nil, videoLayer != nil,
            probeDeadline == nil, videoMonitor.shouldProbeDecoder {
-            beginVideoProbe(for: item)
+            // Keep looking until the attempt ends, so a late first picture is not missed.
+            beginVideoProbe(for: item, seconds: 30)
+            probeIsAutomatic = true
+        } else if layerReady, probeIsAutomatic {
+            probeIsAutomatic = false
+            removeDecoderProbe(from: item)
         }
         if let probe = decoderProbe {
             let time = item.currentTime()
@@ -610,16 +729,16 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         let decoded: Bool? = diagnostics.video.pixelFormat != nil ? true : nil
         let failure = videoMonitor.failure(decoded: decoded)
         diagnostics.video.readiness = failure
-        fail(item, reason: failure.rawValue)
+        fail(item, reason: failure.rawValue, reconnect: false)
     }
 
-    private func beginVideoProbe(for item: AVPlayerItem) {
+    private func beginVideoProbe(for item: AVPlayerItem, seconds: TimeInterval = 4) {
         guard decoderProbe == nil else { return }
         let probe = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
         probe.suppressesPlayerRendering = false
         item.add(probe)
         decoderProbe = probe
-        probeDeadline = ProcessInfo.processInfo.systemUptime + 4
+        probeDeadline = ProcessInfo.processInfo.systemUptime + seconds
     }
 
     private func removeDecoderProbe(from item: AVPlayerItem?) {
@@ -637,10 +756,11 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-                guard let self, self.player.currentItem === item, !self.stopped, !self.requestedPause else { return }
+                guard let self, self.player.currentItem === item, !self.stopped, !self.suspended,
+                      !self.requestedPause, !self.systemPaused else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 if let deadline = self.probeDeadline, now >= deadline { self.removeDecoderProbe(from: item) }
-                if let reason = AVPlaybackTimeout.reason(started: self.hasAdvanced,
+                if let reason = AVPlaybackTimeout.reason(started: self.hasAdvanced || self.hasPlayed,
                                                          secondsWithoutProgress: now - self.waitingSince) {
                     self.fail(item, reason: reason)
                     return
@@ -671,8 +791,8 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         if diagnostics.native != data { diagnostics.native = data }
     }
 
-    private func fail(_ item: AVPlayerItem, reason: String, error: NSError? = nil) {
-        guard player.currentItem === item, retryTask == nil, !stopped else { return }
+    private func fail(_ item: AVPlayerItem, reason: String, error: NSError? = nil, reconnect: Bool = true) {
+        guard player.currentItem === item, retryTask == nil, !stopped, !suspended else { return }
         watchdog?.cancel()
         refreshNativeLogs(for: item)
         diagnostics.native?.errors = PlaybackErrorCode.underlyingChain(error ?? item.error as NSError?)
@@ -682,6 +802,22 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         removeItemObservers()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        let now = ProcessInfo.processInfo.systemUptime
+        // Films need a saved position. Without one a reload would start again from the beginning.
+        if reconnect, isLive || resumeEnabled,
+           PlaybackReconnectPolicy.allows(hasPlayed: hasPlayed, secondsSinceLastReconnect: lastReconnectAt.map { now - $0 }) {
+            lastReconnectAt = now
+            transition(.buffering)
+            diagnostics.reason = "Reconnecting"
+            retryTask = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: PlaybackReconnectPolicy.delayNanoseconds) } catch { return }
+                guard let self, !self.stopped, !Task.isCancelled else { return }
+                self.retryTask = nil
+                self.installCandidate()
+            }
+            return
+        }
+        hasPlayed = false
         if candidatePosition + 1 < candidateOrder.count {
             candidatePosition += 1
             installCandidate()
