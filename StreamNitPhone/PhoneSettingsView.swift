@@ -5,6 +5,7 @@ struct PhoneLoginView: View {
     @StateObject var viewModel: LoginViewModel
     let notice: String?
     @FocusState private var focus: Field?
+    @State private var keyboard: CGFloat = 0
     private enum Field: Hashable { case server, username, password }
 
     init(viewModel: @autoclosure @escaping () -> LoginViewModel, notice: String?) {
@@ -12,52 +13,82 @@ struct PhoneLoginView: View {
         self.notice = notice
     }
 
+    /// The part of the screen above the keyboard.
+    private var height: CGFloat { max(0, layout.size.height - keyboard) }
+
     var body: some View {
         HStack(spacing: layout(30)) {
-            VStack(alignment: .leading, spacing: layout(12)) {
+            VStack(alignment: .leading, spacing: layout(10)) {
                 StreamNitLogo(size: layout(58))
                 Text("Connect your TV provider").phoneFont(17)
                 Text(notice ?? "Use the same login as on your Apple TV.").phoneFont(14, bold: false)
                     .foregroundStyle(StreamDesign.muted).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: layout(250), alignment: .leading)
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: layout(10)) {
-                    field("Server address", prompt: "http://provider.example", error: viewModel.fieldErrors["server"]) {
-                        TextField("", text: $viewModel.serverAddress, prompt: prompt("http://provider.example"))
-                            .keyboardType(.URL).textContentType(.URL).focused($focus, equals: .server).submitLabel(.next)
-                            .onSubmit { focus = .username }.accessibilityIdentifier("serverURLField")
-                    }
-                    field("Username", prompt: "", error: viewModel.fieldErrors["username"]) {
-                        TextField("", text: $viewModel.username).textContentType(.username).focused($focus, equals: .username)
-                            .submitLabel(.next).onSubmit { focus = .password }.accessibilityIdentifier("usernameField")
-                    }
-                    field("Password", prompt: "", error: viewModel.fieldErrors["password"]) {
-                        SecureField("", text: $viewModel.password).textContentType(.password).focused($focus, equals: .password)
-                            .submitLabel(.go).onSubmit(connect).accessibilityIdentifier("passwordField")
-                    }
-                    Toggle(isOn: $viewModel.rememberLogin) { Text("Remember login on this iPhone").phoneFont(15) }
-                        .padding(.horizontal, layout(6)).accessibilityIdentifier("rememberLoginToggle")
-                    if let error = viewModel.errorMessage {
-                        Text(error).phoneFont(14).foregroundStyle(Color(red: 1, green: 0.62, blue: 0.62)).accessibilityIdentifier("loginError")
-                    }
-                    HStack(spacing: layout(14)) {
-                        PhonePill(title: viewModel.isConnecting ? "Connecting…" : "Connect", kind: .primary, height: 52, action: connect)
-                            .disabled(viewModel.isConnecting).accessibilityIdentifier("connectButton")
-                        if viewModel.isConnecting { ProgressView().tint(.white) }
-                    }
-                    .padding(.top, layout(4))
+            .frame(width: layout(240), alignment: .leading)
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    form.padding(.vertical, layout(12)).frame(minHeight: height)
                 }
-                .padding(.vertical, layout(24))
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: focus) { field in
+                    guard let field else { return }
+                    withAnimation { proxy.scrollTo(field) }
+                }
             }
-            .frame(maxWidth: layout(420))
+            .frame(width: layout(480))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            withAnimation(.easeOut(duration: 0.25)) { keyboard = max(0, layout.size.height - frame.minY) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboard = 0 }
+        }
+    }
+
+    // Username and password share a row, so all fields fit above the keyboard.
+    private var form: some View {
+        VStack(alignment: .leading, spacing: layout(10)) {
+            field("Server address", error: viewModel.fieldErrors["server"]) {
+                TextField("", text: $viewModel.serverAddress, prompt: prompt("http://provider.example"))
+                    .keyboardType(.URL).textContentType(.URL).focused($focus, equals: .server).submitLabel(.next)
+                    .onSubmit { focus = .username }.accessibilityIdentifier("serverURLField")
+            }
+            .id(Field.server)
+            HStack(alignment: .top, spacing: layout(10)) {
+                field("Username", error: viewModel.fieldErrors["username"]) {
+                    TextField("", text: $viewModel.username).textContentType(.username).focused($focus, equals: .username)
+                        .submitLabel(.next).onSubmit { focus = .password }.accessibilityIdentifier("usernameField")
+                }
+                .id(Field.username)
+                field("Password", error: viewModel.fieldErrors["password"]) {
+                    SecureField("", text: $viewModel.password).textContentType(.password).focused($focus, equals: .password)
+                        .submitLabel(.go).onSubmit(connect).accessibilityIdentifier("passwordField")
+                }
+                .id(Field.password)
+            }
+            if let error = viewModel.errorMessage {
+                Text(error).phoneFont(14).foregroundStyle(Color(red: 1, green: 0.62, blue: 0.62))
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("loginError")
+            }
+            HStack(spacing: layout(14)) {
+                PhonePill(title: viewModel.isConnecting ? "Connecting…" : "Connect", kind: .primary, height: 52, action: connect)
+                    .disabled(viewModel.isConnecting).accessibilityIdentifier("connectButton")
+                if viewModel.isConnecting { ProgressView().tint(.white) }
+                Spacer(minLength: 0)
+                Toggle(isOn: $viewModel.rememberLogin) { Text("Stay signed in").phoneFont(15) }
+                    .fixedSize().accessibilityIdentifier("rememberLoginToggle")
+            }
+            .padding(.top, layout(8))
+        }
     }
 
     private func prompt(_ text: String) -> Text { Text(text).foregroundColor(.white.opacity(0.45)) }
 
-    private func field<Content: View>(_ title: String, prompt: String, error: String?, @ViewBuilder content: () -> Content) -> some View {
+    private func field<Content: View>(_ title: String, error: String?, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: layout(4)) {
             Text(title).phoneFont(13).foregroundStyle(StreamDesign.muted).padding(.leading, layout(6))
             content()

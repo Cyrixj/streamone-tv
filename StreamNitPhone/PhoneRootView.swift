@@ -45,7 +45,8 @@ struct PhoneRootView: View {
         }
         .background { PhoneScreenReader { layout = $0 }.ignoresSafeArea().accessibilityHidden(true) }
         .background(palette.background.ignoresSafeArea())
-        .ignoresSafeArea(session.service == nil ? .container : .all)
+        // Also the keyboard: the login screen makes room for it itself, and elsewhere it covers the lists.
+        .ignoresSafeArea()
         .environment(\.streamPalette, palette)
         .environment(\.phoneLayout, layout)
         .foregroundStyle(.white)

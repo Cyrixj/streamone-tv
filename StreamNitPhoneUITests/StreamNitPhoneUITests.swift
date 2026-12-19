@@ -169,6 +169,29 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 
+    func testEveryLoginFieldStaysAboveTheKeyboard() {
+        let app = XCUIApplication()
+        app.launch()
+        let server = app.textFields["serverURLField"]
+        let username = app.textFields["usernameField"]
+        let password = app.secureTextFields["passwordField"]
+        XCTAssertTrue(server.waitForExistence(timeout: 20))
+        server.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(1)
+        keep(app, "LoginKeyboard")
+        for field in [server, username, password] {
+            field.tap()
+            sleep(1)
+            XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY)
+            XCTAssertGreaterThanOrEqual(field.frame.minY, 0)
+            XCTAssertTrue(field.isHittable)
+        }
+        password.typeText("example")
+        keep(app, "LoginPassword")
+        XCTAssertEqual((password.value as? String)?.count, 7)
+    }
+
     func testLoginShowsItsFields() {
         let app = XCUIApplication()
         app.launch()
