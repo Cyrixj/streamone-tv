@@ -54,6 +54,175 @@ struct ChannelLogoImage: View {
     }
 }
 
+/// The colors of a channel tile. A logo gets a background from its own color on which it stays readable.
+struct ChannelTileStyle: Equatable {
+    struct Tone: Equatable {
+        var hue: Double
+        var saturation: Double
+        var brightness: Double
+        var color: Color { Color(hue: hue, saturation: saturation, brightness: brightness) }
+    }
+
+    let tile: Tone
+    let accent: Tone?
+
+    /// Nil if the image has no visible pixels.
+    static func make(for image: CGImage) -> Self? {
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+
+        var edge = (count: 0, solid: 0, red: 0.0, green: 0.0, blue: 0.0)
+        var visible = 0
+        var light = 0.0
+        // The most common strong color, by hue.
+        var bins = [(weight: Double, red: Double, green: Double, blue: Double)](repeating: (0, 0, 0, 0), count: 12)
+        for y in 0..<side {
+            for x in 0..<side {
+                let index = (y * side + x) * 4
+                let alpha = Double(pixels[index + 3]) / 255
+                let onEdge = x == 0 || y == 0 || x == side - 1 || y == side - 1
+                if onEdge { edge.count += 1 }
+                guard alpha > 0.5 else { continue }
+                let red = min(1, Double(pixels[index]) / 255 / alpha)
+                let green = min(1, Double(pixels[index + 1]) / 255 / alpha)
+                let blue = min(1, Double(pixels[index + 2]) / 255 / alpha)
+                visible += 1
+                light += 0.2126 * red + 0.7152 * green + 0.0722 * blue
+                if onEdge, alpha > 0.95 {
+                    edge.solid += 1
+                    edge.red += red
+                    edge.green += green
+                    edge.blue += blue
+                }
+                let tone = Self.tone(red, green, blue)
+                let weight = tone.saturation * tone.brightness
+                guard weight > 0.15 else { continue }
+                let bin = min(11, Int(tone.hue * 12))
+                bins[bin].weight += weight
+                bins[bin].red += red * weight
+                bins[bin].green += green * weight
+                bins[bin].blue += blue * weight
+            }
+        }
+        guard visible > 0 else { return nil }
+
+        var strong: Tone?
+        if let bin = bins.max(by: { $0.weight < $1.weight }), bin.weight > Double(visible) * 0.04 {
+            strong = Self.tone(bin.red / bin.weight, bin.green / bin.weight, bin.blue / bin.weight)
+        }
+        let accent = strong.map { Tone(hue: $0.hue, saturation: min($0.saturation, 0.55), brightness: 0.95) }
+        if edge.solid * 10 >= edge.count * 9 {
+            // The logo brings its own background, so continue it to the edges of the tile.
+            let solid = Double(edge.solid)
+            return Self(tile: Self.tone(edge.red / solid, edge.green / solid, edge.blue / solid), accent: accent)
+        }
+        let hue = strong?.hue ?? 0.67
+        let isLight = light / Double(visible) > 0.42
+        let tile = isLight
+            ? Tone(hue: hue, saturation: strong == nil ? 0.18 : min(0.55, strong?.saturation ?? 0), brightness: 0.30)
+            : Tone(hue: hue, saturation: strong == nil ? 0.02 : 0.12, brightness: 0.96)
+        return Self(tile: tile, accent: accent)
+    }
+
+    private static func tone(_ red: Double, _ green: Double, _ blue: Double) -> Tone {
+        let high = max(red, green, blue), range = high - min(red, green, blue)
+        guard range > 0.0001 else { return Tone(hue: 0, saturation: 0, brightness: high) }
+        var hue: Double
+        if high == red { hue = (green - blue) / range }
+        else if high == green { hue = (blue - red) / range + 2 }
+        else { hue = (red - green) / range + 4 }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return Tone(hue: hue, saturation: range / high, brightness: high)
+    }
+
+    /// Colors for a channel without a logo. The same name always gets the same ones.
+    static func placeholder(for name: String) -> (tile: Color, ink: Color) {
+        let choices: [(UInt32, UInt32)] = [(0xD9484F, 0xFFFFFF), (0x8CC6F5, 0x12306B), (0xD5E6F8, 0x12306B),
+                                          (0xA5A1EC, 0x1C1850), (0xB92A3A, 0xFFFFFF), (0xF4F1EA, 0xB3202C),
+                                          (0xF2C14E, 0x3A2600), (0x2F6FD0, 0xFFFFFF), (0x1F7A56, 0xFFFFFF)]
+        let sum = name.uppercased().unicodeScalars.reduce(UInt32(7)) { $0 &* 31 &+ $1.value }
+        let (tile, ink) = choices[Int(sum % UInt32(choices.count))]
+        return (color(tile), color(ink))
+    }
+
+    private static func color(_ hex: UInt32) -> Color {
+        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// A channel logo on a tile in its own color, or the channel's name if it has no logo.
+struct ChannelTile: View {
+    @Environment(\.streamPalette) private var palette
+    let name: String
+    let url: URL?
+    var localData: Data? = nil
+    let width: CGFloat
+    let height: CGFloat
+    var radius: CGFloat = 25
+    var textSize: CGFloat = 32
+    var onAccent: ((Color?) -> Void)? = nil
+    private struct Artwork {
+        let image: UIImage
+        let style: ChannelTileStyle?
+    }
+    private struct Key: Hashable {
+        let url: URL?
+        let localData: Data?
+    }
+    @State private var artwork: Artwork?
+    @State private var finished = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let placeholder = ChannelTileStyle.placeholder(for: name)
+        let waiting = !finished && (url != nil || localData != nil)
+        shape.fill(artwork.map { $0.style?.tile.color ?? palette.raised } ?? (waiting ? palette.raised : placeholder.tile))
+            .overlay { shape.fill(LinearGradient(colors: [.white.opacity(0.16), .black.opacity(0.08)],
+                                                 startPoint: .top, endPoint: .bottom)) }
+            .overlay {
+                if let artwork {
+                    Image(uiImage: artwork.image).resizable().aspectRatio(contentMode: .fit)
+                        .padding(.horizontal, width * 0.08).padding(.vertical, height * 0.11)
+                } else if !waiting {
+                    Text(name).font(StreamNitStyle.font(textSize, bold: true)).foregroundStyle(placeholder.ink)
+                        .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.5).padding(.horizontal, 10)
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+            .frame(width: width, height: height)
+            .task(id: Key(url: url, localData: localData)) {
+                artwork = nil
+                finished = false
+                let loaded = await load()
+                guard !Task.isCancelled else { return }
+                artwork = loaded
+                finished = true
+                onAccent?(loaded?.style?.accent?.color)
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func load() async -> Artwork? {
+        var image: UIImage?
+        if let localData, let local = UIImage(data: localData) { image = await local.byPreparingForDisplay() ?? local }
+        if image == nil, let url { image = await ArtworkPipeline.shared.image(for: url) }
+        guard let image else { return nil }
+        let style = await Task.detached(priority: .utility) { image.cgImage.flatMap(ChannelTileStyle.make) }.value
+        return Artwork(image: image, style: style)
+    }
+}
+
 enum ArtworkDiagnostics {
     static func image(for url: URL) async -> UIImage? { await ArtworkPipeline.shared.image(for: url) }
     static func snapshot() async -> (hits: Int, misses: Int, pending: Int) {
@@ -62,9 +231,12 @@ enum ArtworkDiagnostics {
     static func clear() async { await ArtworkPipeline.shared.clear() }
 }
 
-private actor ArtworkPermits {
-    private var available = 4
+/// Limits how many requests run at the same time.
+actor RequestPermits {
+    private var available: Int
     private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(_ available: Int) { self.available = available }
 
     func acquire() async {
         if available > 0 {
@@ -93,7 +265,7 @@ private actor ArtworkPipeline {
     }
 
     private let cache = NSCache<NSString, UIImage>()
-    private let permits = ArtworkPermits()
+    private let permits = RequestPermits(4)
     private let session: URLSession
     private let directory: URL
     private var requests: [Key: Request] = [:]

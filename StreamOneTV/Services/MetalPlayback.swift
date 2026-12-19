@@ -239,6 +239,10 @@ final class MetalPlaybackEngine: ObservableObject {
     var candidateIndex: Int? { order.indices.contains(orderPosition) ? order[orderPosition] : nil }
     var hasVideoOutput: Bool { diagnostics.video.readiness == .ready }
     var isSeekable: Bool { backend?.snapshot().isSeekable ?? false }
+    var progress: (seconds: Double, duration: Double) {
+        let snapshot = backend?.snapshot()
+        return (snapshot?.position ?? 0, snapshot?.duration ?? 0)
+    }
 
     func selectCandidate(_ index: Int) {
         guard source.urls.indices.contains(index) else { return }

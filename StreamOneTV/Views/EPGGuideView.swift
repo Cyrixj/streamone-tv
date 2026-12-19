@@ -50,7 +50,10 @@ struct EPGGuideView: View {
                 onQueueItemChanged: { item in
                     viewModel.selectPlayingChannel(id: item.id)
                 }, artwork: request.channel.logoURL,
-                currentProgramme: { viewModel.currentProgramme?.title }
+                programmes: {
+                    PlaybackProgrammes(current: viewModel.currentProgramme, next: viewModel.nextProgramme,
+                                       loading: viewModel.isLoadingProgrammes)
+                }
             ) { playbackRequest = nil }
         }
     }

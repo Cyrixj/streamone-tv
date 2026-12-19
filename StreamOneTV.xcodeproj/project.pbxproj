@@ -26,6 +26,7 @@
 		A10000000000000000000010 /* LiveTVViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* LiveTVViewModel.swift */; };
 		A10000000000000000000011 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* LoginView.swift */; };
 		A10000000000000000000012 /* LiveTVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* LiveTVView.swift */; };
+		A10000000000000000000071 /* PlayerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000071 /* PlayerBar.swift */; };
 		A10000000000000000000013 /* XtreamParsingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* XtreamParsingTests.swift */; };
 		A10000000000000000000014 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* XCTest.framework */; };
 		A10000000000000000000015 /* auth-active.json in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* auth-active.json */; };
@@ -91,6 +92,7 @@
 		B10000000000000000000012 /* LiveTVViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVViewModel.swift; sourceTree = "<group>"; };
 		B10000000000000000000013 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		B10000000000000000000014 /* LiveTVView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTVView.swift; sourceTree = "<group>"; };
+		B10000000000000000000071 /* PlayerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBar.swift; sourceTree = "<group>"; };
 		B10000000000000000000015 /* XtreamParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XtreamParsingTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000019 /* StreamOneTVTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StreamOneTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000016 /* auth-active.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = auth-active.json; sourceTree = "<group>"; };
@@ -208,7 +210,7 @@
 		D10000000000000000000005 /* Models */ = {isa = PBXGroup; children = (B10000000000000000000008 /* ProviderCredentials.swift */, B10000000000000000000009 /* XtreamAccount.swift */, B1000000000000000000000A /* LiveCategory.swift */, B1000000000000000000000B /* LiveChannel.swift */, B1000000000000000000001A /* LiveChannelIndex.swift */, B10000000000000000000022 /* EPGProgram.swift */, B10000000000000000000023 /* VODMovie.swift */, B10000000000000000000024 /* TVSeries.swift */,); path = Models; sourceTree = "<group>"; };
 		D10000000000000000000006 /* Services */ = {isa = PBXGroup; children = (B1000000000000000000000C /* KeychainCredentialStore.swift */, B1000000000000000000000D /* XtreamAPIError.swift */, B1000000000000000000000E /* XtreamAPIService.swift */, B1000000000000000000000F /* XtreamServerURL.swift */, B1000000000000000000001B /* XtreamListDecoder.swift */, B1000000000000000000001C /* FavoritesStore.swift */, B1000000000000000000001F /* PlaybackEngine.swift */, B1000000000000000000006F /* PlaybackVideoMonitor.swift */, B10000000000000000000070 /* MetalPlayback.swift */, B1000000000000000000002A /* PlaybackProgressStore.swift */, B1000000000000000000002B /* PlaybackCoordinator.swift */,); path = Services; sourceTree = "<group>"; };
 		D10000000000000000000007 /* ViewModels */ = {isa = PBXGroup; children = (B10000000000000000000010 /* AppSessionViewModel.swift */, B10000000000000000000011 /* LoginViewModel.swift */, B10000000000000000000012 /* LiveTVViewModel.swift */, B10000000000000000000025 /* MediaLibraryViewModel.swift */, B10000000000000000000028 /* GlobalSearchViewModel.swift */,); path = ViewModels; sourceTree = "<group>"; };
-		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */, B1000000000000000000001D /* ChannelLogoImage.swift */, B10000000000000000000020 /* PlaybackScreen.swift */, B10000000000000000000026 /* MediaLibraryView.swift */, B10000000000000000000027 /* EPGGuideView.swift */, B10000000000000000000029 /* GlobalSearchView.swift */,); path = Views; sourceTree = "<group>"; };
+		D10000000000000000000008 /* Views */ = {isa = PBXGroup; children = (B10000000000000000000013 /* LoginView.swift */, B10000000000000000000014 /* LiveTVView.swift */, B10000000000000000000071 /* PlayerBar.swift */, B1000000000000000000001D /* ChannelLogoImage.swift */, B10000000000000000000020 /* PlaybackScreen.swift */, B10000000000000000000026 /* MediaLibraryView.swift */, B10000000000000000000027 /* EPGGuideView.swift */, B10000000000000000000029 /* GlobalSearchView.swift */,); path = Views; sourceTree = "<group>"; };
 		D10000000000000000000009 /* StreamOneTVTests */ = {isa = PBXGroup; children = (B10000000000000000000015 /* XtreamParsingTests.swift */, B1000000000000000000001E /* LiveLibraryPerformanceTests.swift */, B10000000000000000000021 /* PlaybackStateTests.swift */, D1000000000000000000000A /* Fixtures */,); path = StreamOneTVTests; sourceTree = "<group>"; };
 		D1000000000000000000000A /* Fixtures */ = {isa = PBXGroup; children = (B10000000000000000000016 /* auth-active.json */, B10000000000000000000017 /* live-categories.json */, B10000000000000000000018 /* live-channels.json */,); path = Fixtures; sourceTree = "<group>"; };
 /* End PBXGroup section */
@@ -313,6 +315,7 @@
 				A10000000000000000000010 /* LiveTVViewModel.swift in Sources */,
 				A10000000000000000000011 /* LoginView.swift in Sources */,
 				A10000000000000000000012 /* LiveTVView.swift in Sources */,
+				A10000000000000000000071 /* PlayerBar.swift in Sources */,
 				A10000000000000000000018 /* LiveChannelIndex.swift in Sources */,
 				A10000000000000000000019 /* XtreamListDecoder.swift in Sources */,
 				A1000000000000000000001A /* FavoritesStore.swift in Sources */,

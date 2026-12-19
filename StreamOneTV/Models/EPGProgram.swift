@@ -67,6 +67,22 @@ struct EPGProgram: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension Array where Element == EPGProgram {
+    func current(at date: Date = Date()) -> EPGProgram? {
+        filter { program in
+            guard let start = program.startDate, let end = program.endDate else { return false }
+            return start <= date && date < end
+        }
+        .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+    }
+
+    func next(at date: Date = Date()) -> EPGProgram? {
+        let boundary = current(at: date)?.endDate ?? date
+        return filter { ($0.startDate ?? .distantPast) >= boundary }
+            .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+    }
+}
+
 private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }

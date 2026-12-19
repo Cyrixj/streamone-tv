@@ -11,7 +11,7 @@ def export(source, destination):
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(parents=True, exist_ok=True)
     names = (
-        "Home|LiveTVCategoryFocus|LiveTVPlayingPreview|LiveTV|FavoriteChannels|ChannelSidebarFocus|ChannelSidebar|"
+        "Home|LiveTVCategoryFocus|ChannelBanner|LiveTV|FavoriteChannels|ChannelSidebarFocus|ChannelSidebar|"
         "FullscreenPlayback|PlaybackControls|PlaybackDiagnostics|PlaybackError|Movies|MovieDetails|Series|SeriesDetails|TVGuide|SearchKeyboard|"
         "SearchResults|Search|Settings|ThemeSelection|Login"
     )

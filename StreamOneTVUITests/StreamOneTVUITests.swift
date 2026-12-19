@@ -102,7 +102,7 @@ final class StreamOneTVUITests: XCTestCase {
         openFirstLiveChannel(app)
         let surface = app.buttons["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.buttons["hidePlaybackControlsButton"].exists)
+        XCTAssertFalse(app.buttons["playbackOptionsButton"].exists)
         XCTAssertFalse(app.staticTexts["Buffering"].exists)
         XCTAssertFalse(app.staticTexts["Connecting to stream"].exists)
         XCTAssertTrue(app.staticTexts["channelBannerTitle"].waitForExistence(timeout: 15))
@@ -116,7 +116,10 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 10), "The banner never showed the stream information.")
         XCTAssertTrue(summary.label.contains("360p"), summary.label)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["hidePlaybackControlsButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["playbackOptionsButton"].waitForExistence(timeout: 5))
+        let channels = app.buttons["playbackChannelsButton"]
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasFocus == true"), object: channels)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "The player bar did not focus Channels.")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(app.staticTexts["Test Channel One"].exists)
         XCUIRemote.shared.press(.menu)
@@ -377,27 +380,17 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(channel.waitForExistence(timeout: 15))
         if detailed {
             capture(live, name: theme + "-LiveTVCategoryFocus")
-            let preview = live.buttons["streamNitPreviewPlay"]
-            guard preview.waitForExistence(timeout: 15) else {
-                XCTFail("Live TV preview action is missing from the accessibility tree. \(live.debugDescription)")
-                return
-            }
             XCTAssertLessThan(live.buttons["category-__all__"].frame.maxX, channel.frame.minX)
-            XCTAssertLessThan(channel.frame.maxX, preview.frame.minX)
+            // Without a preview column, the rows use the rest of the screen.
+            XCTAssertGreaterThan(channel.frame.width, live.frame.width * 0.6)
             focus(channel, with: .right)
             XCTAssertTrue(channel.hasFocus)
         }
         capture(live, name: theme + "-LiveTV")
         if detailed {
-            let preview = live.buttons["streamNitPreviewPlay"]
-            focus(preview, with: .right)
-            XCTAssertTrue(preview.hasFocus)
             XCUIRemote.shared.press(.select)
-            XCTAssertTrue(live.buttons["Stop Preview"].waitForExistence(timeout: 10))
-            let previewPlaying = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Playing"), object: preview)
-            XCTAssertEqual(XCTWaiter.wait(for: [previewPlaying], timeout: 20), .completed)
-            capture(live, name: theme + "-LiveTVPlayingPreview")
-            XCUIRemote.shared.press(.select)
+            XCTAssertTrue(live.staticTexts["channelBannerTitle"].waitForExistence(timeout: 15))
+            capture(live, name: theme + "-ChannelBanner")
         } else {
             openFirstLiveChannel(live)
         }
@@ -405,7 +398,7 @@ final class StreamOneTVUITests: XCTestCase {
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 20), .completed)
         let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
-                                               object: live.buttons["hidePlaybackControlsButton"])
+                                               object: live.buttons["playbackOptionsButton"])
         XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 10), .completed)
         let banner = live.staticTexts["channelBannerTitle"]
         if banner.exists {

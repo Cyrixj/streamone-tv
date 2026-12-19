@@ -60,7 +60,7 @@ struct PlaybackScreen: View {
     let queueItemLabel: String
     let queueItemAtIndex: (Int) -> PlaybackQueueItem?
     let onQueueItemChanged: (PlaybackQueueItem) -> Void
-    let currentProgramme: () -> String?
+    let programmes: () -> PlaybackProgrammes
 
     @StateObject private var engine: PlaybackCoordinator
     @State private var currentTitle: String
@@ -95,8 +95,8 @@ struct PlaybackScreen: View {
          initialQueueIndex: Int = 0,
          queueItemAtIndex: @escaping (Int) -> PlaybackQueueItem? = { _ in nil },
          onQueueItemChanged: @escaping (PlaybackQueueItem) -> Void = { _ in },
-         artwork: URL? = nil, channelGroupTitle: String? = nil, currentProgramme: @escaping () -> String? = { nil },
-         existingCoordinator: PlaybackCoordinator? = nil,
+         artwork: URL? = nil, channelGroupTitle: String? = nil,
+         programmes: @escaping () -> PlaybackProgrammes = { PlaybackProgrammes() },
          close: @escaping () -> Void) {
         self.title = title
         self.close = close
@@ -104,12 +104,12 @@ struct PlaybackScreen: View {
         self.queueItemLabel = queueItemLabel
         self.queueItemAtIndex = queueItemAtIndex
         self.onQueueItemChanged = onQueueItemChanged
-        self.currentProgramme = currentProgramme
+        self.programmes = programmes
         self.channelGroupTitle = channelGroupTitle
         _currentTitle = State(initialValue: title)
         _currentQueueIndex = State(initialValue: initialQueueIndex)
         _currentArtwork = State(initialValue: artwork)
-        _engine = StateObject(wrappedValue: existingCoordinator ?? PlaybackCoordinator(
+        _engine = StateObject(wrappedValue: PlaybackCoordinator(
             source: source, progressStore: progressStore, progressID: progressID,
             parentID: progressParentID, title: title, kind: progressKind, resumeEnabled: resumeEnabled))
         isLive = progressKind == "live" && queueItemLabel == "Channel"
@@ -153,16 +153,8 @@ struct PlaybackScreen: View {
             .accessibilityIdentifier("playbackSurface")
             .accessibilityValue(engine.engineName + " " + accessibilityState)
 
-            if controlsVisible {
-                controls
-            } else if interaction == .banner {
-                VStack {
-                    Spacer()
-                    channelBannerView
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(54)
-                .allowsHitTesting(false)
-                .transition(.opacity)
+            if controlsVisible || interaction == .banner {
+                bar.allowsHitTesting(controlsVisible).transition(.opacity)
             }
 
             if let overlay {
@@ -273,65 +265,57 @@ struct PlaybackScreen: View {
         }
     }
 
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer()
-            Text(currentTitle).font(.title2.weight(.bold)).lineLimit(2)
-            if let summary = engine.streamSummary {
-                Text(summary).font(.callout.weight(.semibold)).foregroundStyle(StreamDesign.muted)
-            }
-            HStack(spacing: 12) {
-                Button(engine.state == .paused ? "Play" : "Pause") { engine.togglePlayback() }
-                    .focused($controlFocused)
-                if !isLive && engine.canSeek {
-                    Button("Back 15s") { engine.seek(seconds: -15) }
-                    Button("Forward 15s") { engine.seek(seconds: 15) }
-                }
-                if !isLive && currentQueueIndex + 1 < queueCount {
-                    Button("Next \(queueItemLabel)") {
-                        if let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
-                            count: queueCount, available: { queueItemAtIndex($0) != nil }) { selectQueueItem(at: index) }
-                    }
-                }
-                if !engine.audioTracks.isEmpty {
-                    Button("Audio") { interaction = .audio; activeTrackPicker = .audio }
-                }
-                if !engine.subtitleTracks.isEmpty {
-                    Button("Subtitles") { interaction = .subtitles; activeTrackPicker = .subtitles }
-                }
-                Button("Options") { interaction = .diagnostics; showingDiagnostics = true }
-                    .accessibilityIdentifier("playbackOptionsButton")
-                Button("Hide Controls") { setControls(false) }
-                    .accessibilityIdentifier("hidePlaybackControlsButton")
-                Button("Done", action: finish)
-            }
-            .buttonStyle(StreamFocusStyle(compact: true))
+    private var bar: some View {
+        let info = programmes()
+        let hasTimeline = isLive ? PlayerTimeline.programme(info.current, at: Date()) != nil : engine.position != nil
+        return PlayerBar(title: currentTitle, isLive: isLive, artwork: currentArtwork, summary: engine.streamSummary,
+                         programmes: programmes,
+                         timeline: { date in
+                             if isLive { return PlayerTimeline.programme(programmes().current, at: date) }
+                             return engine.position.flatMap { PlayerTimeline.position($0.seconds, of: $0.duration) }
+                         },
+                         hasTimeline: hasTimeline) {
+            if controlsVisible { buttons }
         }
-        .padding(54)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.65), palette.surface.opacity(0.96)],
-                                   startPoint: .center, endPoint: .bottom))
+        .padding(.horizontal, 60)
+        .padding(.bottom, 56)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background(alignment: .bottom) {
+            LinearGradient(colors: [palette.background.opacity(0), palette.background.opacity(0.62)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 520)
+        }
+        .ignoresSafeArea()
     }
 
-    private var channelBannerView: some View {
-        HStack(spacing: 18) {
-            StreamArtwork(title: currentTitle, url: currentArtwork, fill: false)
-                .frame(width: 76, height: 46).clipShape(RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 5) {
-                Text(currentTitle).font(.headline.weight(.bold))
-                    .accessibilityIdentifier("channelBannerTitle")
-                if let summary = engine.streamSummary {
-                    Text(summary).font(.callout.weight(.semibold)).lineLimit(1)
-                        .accessibilityIdentifier("streamSummary")
-                }
-                if let programme = currentProgramme() {
-                    Text(programme).font(.callout).foregroundStyle(StreamDesign.muted).lineLimit(1)
+    @ViewBuilder private var buttons: some View {
+        if isLive {
+            PlayerBarButton(title: "Channels", icon: "line.3.horizontal") { openOverlay(.channels) }
+                .focused($controlFocused)
+                .accessibilityIdentifier("playbackChannelsButton")
+        } else {
+            PlayerBarButton(title: engine.state == .paused ? "Play" : "Pause",
+                            icon: engine.state == .paused ? "play.fill" : "pause.fill") { engine.togglePlayback() }
+                .focused($controlFocused)
+                .accessibilityIdentifier("playbackPauseButton")
+            if engine.canSeek {
+                PlayerBarButton(title: "Back 15s", icon: "gobackward.15") { engine.seek(seconds: -15) }
+                PlayerBarButton(title: "Forward 15s", icon: "goforward.15") { engine.seek(seconds: 15) }
+            }
+            if currentQueueIndex + 1 < queueCount {
+                PlayerBarButton(title: "Next \(queueItemLabel)", icon: "forward.end.fill") {
+                    if let index = RemoteChannelNavigation.nextIndex(from: currentQueueIndex, step: 1,
+                        count: queueCount, available: { queueItemAtIndex($0) != nil }) { selectQueueItem(at: index) }
                 }
             }
         }
-        .padding(15)
-        .background(palette.surface.opacity(0.95), in: RoundedRectangle(cornerRadius: 18))
-        .frame(maxWidth: 460, alignment: .leading)
+        if !engine.subtitleTracks.isEmpty {
+            PlayerBarButton(title: "Subtitles", icon: "captions.bubble") { interaction = .subtitles; activeTrackPicker = .subtitles }
+        }
+        if !engine.audioTracks.isEmpty {
+            PlayerBarButton(title: "Audio", icon: "waveform") { interaction = .audio; activeTrackPicker = .audio }
+        }
+        PlayerBarButton(title: "More", icon: "ellipsis") { interaction = .diagnostics; showingDiagnostics = true }
+            .accessibilityIdentifier("playbackOptionsButton")
     }
 
     private var channelList: some View {
@@ -404,7 +388,7 @@ struct PlaybackScreen: View {
     private var programmePanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(currentTitle).font(.title2.weight(.bold))
-            Text(currentProgramme() ?? "Programme information unavailable.")
+            Text(programmes().current?.title ?? "Programme information unavailable.")
                 .font(.callout).foregroundStyle(StreamDesign.muted)
             Button("Close", action: dismissOverlay).buttonStyle(StreamFocusStyle(compact: true))
                 .focused($menuFocused)
@@ -592,34 +576,6 @@ private struct StreamPlayerSurface: UIViewRepresentable {
     static func dismantleUIView(_ view: StreamPlayerLayerView, coordinator: ()) { view.playerLayer.player = nil }
 }
 
-struct StreamNitPreviewVideo: View {
-    @ObservedObject var coordinator: PlaybackCoordinator
-    @Binding var state: PlaybackState
-
-    var body: some View {
-        ZStack {
-            Color.black
-            if let metal = coordinator.metal {
-                HostedVideoSurface(video: metal.videoView)
-            } else if let vlc = coordinator.vlc {
-                HostedVideoSurface(video: vlc.videoView)
-            } else if let av = coordinator.av {
-                StreamPlayerSurface(engine: av)
-            }
-            switch coordinator.state {
-            case .idle, .preparing:
-                ProgressView()
-            case .failed:
-                Text("Preview unavailable").font(StreamNitStyle.font(25))
-            default: EmptyView()
-            }
-        }
-        .onAppear { state = coordinator.state }
-        .onChange(of: coordinator.state) { state = $0 }
-        .accessibilityHidden(true)
-    }
-}
-
 private struct PlaybackDiagnosticsView: View {
     @ObservedObject var engine: PlaybackCoordinator
     let palette: StreamPalette
@@ -797,8 +753,7 @@ final class VLCContainerView: UIView {
     private weak var hosted: UIView?
 
     func host(_ video: UIView) {
-        // A view this container already showed may have moved to a newer one, such as
-        // fullscreen after a preview. Leave it there.
+        // A view this container already showed may have moved to a newer one. Leave it there.
         if hosted === video, video.superview != nil { return }
         if hosted !== video, hosted?.superview === self { hosted?.removeFromSuperview() }
         hosted = video

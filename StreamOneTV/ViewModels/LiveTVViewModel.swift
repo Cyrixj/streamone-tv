@@ -31,6 +31,7 @@ final class LiveTVViewModel: ObservableObject {
     private var programmeTask: Task<Void, Never>?
     private var programmeCache: [String: (Date, [EPGProgram])] = [:]
     private var programmeCacheOrder: [String] = []
+    private let programmePermits = RequestPermits(3)
     private var hasLoaded = false
     private(set) var playbackActive = false
     private var playlistReloadPending = false
@@ -216,32 +217,47 @@ final class LiveTVViewModel: ObservableObject {
         }
         isLoadingProgrammes = true
         programmeTask = Task { [weak self] in
-            guard let self else { return }
-                guard await self.service.allowsPlaylistEPG(for: channel) else {
-                self.isLoadingProgrammes = false
-                return
-            }
-            do {
-                let programmes = try await self.service.fetchShortEPG(streamID: channel.id, limit: 4)
-                guard !Task.isCancelled, self.selectedChannel?.id == channel.id else { return }
-                let matching = programmes.filter { $0.streamID == nil || $0.streamID == channel.id }
-                self.selectedChannelProgrammes = matching
-                self.programmeCache[channel.id] = (Date().addingTimeInterval(60), matching)
-                self.programmeCacheOrder.removeAll { $0 == channel.id }
-                self.programmeCacheOrder.append(channel.id)
-                if self.programmeCacheOrder.count > 20 {
-                    self.programmeCache[self.programmeCacheOrder.removeFirst()] = nil
+            while !Task.isCancelled {
+                guard let programmes = await self?.programmes(for: channel, settle: false) else {
+                    // Keep browsing and playback available when the guide fails.
+                    if !Task.isCancelled, self?.selectedChannel?.id == channel.id { self?.isLoadingProgrammes = false }
+                    return
                 }
-                if let playlist = self.service as? PlaylistAwareService {
-                    playlist.manager.recordEPGEntries(self.programmeCache.count)
-                }
-            } catch {
-                // Keep browsing and playback available when the guide fails.
-            }
-            if !Task.isCancelled, self.selectedChannel?.id == channel.id {
+                guard let self, !Task.isCancelled, self.selectedChannel?.id == channel.id else { return }
+                self.selectedChannelProgrammes = programmes
                 self.isLoadingProgrammes = false
+                // A channel can stay on for hours, so load more when these programmes are over.
+                let end = programmes.compactMap(\.endDate).max() ?? Date()
+                do { try await Task.sleep(nanoseconds: UInt64(max(900, end.timeIntervalSinceNow + 5) * 1_000_000_000)) }
+                catch { return }
             }
         }
+    }
+
+    /// The programmes of one channel, for its row and for the player. Nil if they could not be loaded.
+    func programmes(for channel: LiveChannel, settle: Bool = true) async -> [EPGProgram]? {
+        if let cached = programmeCache[channel.id], cached.0 > Date() { return cached.1 }
+        if settle {
+            // A row that only passes by while scrolling must not send a request.
+            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return nil }
+        }
+        await programmePermits.acquire()
+        defer { Task { [programmePermits] in await programmePermits.release() } }
+        guard !Task.isCancelled else { return nil }
+        if let cached = programmeCache[channel.id], cached.0 > Date() { return cached.1 }
+        var programmes: [EPGProgram] = []
+        if await service.allowsPlaylistEPG(for: channel) {
+            guard let loaded = try? await service.fetchShortEPG(streamID: channel.id, limit: 4), !Task.isCancelled else { return nil }
+            programmes = loaded.filter { $0.streamID == nil || $0.streamID == channel.id }
+        }
+        let now = Date()
+        let end = programmes.compactMap(\.endDate).max() ?? now
+        programmeCache[channel.id] = (min(max(end, now.addingTimeInterval(900)), now.addingTimeInterval(7_200)), programmes)
+        programmeCacheOrder.removeAll { $0 == channel.id }
+        programmeCacheOrder.append(channel.id)
+        if programmeCacheOrder.count > 300 { programmeCache[programmeCacheOrder.removeFirst()] = nil }
+        if let playlist = service as? PlaylistAwareService { playlist.manager.recordEPGEntries(programmeCache.count) }
+        return programmes
     }
 
     func playbackSource(for channel: LiveChannel) throws -> PlaybackSource? {
@@ -313,22 +329,8 @@ final class LiveTVViewModel: ObservableObject {
 
     func isFavorite(_ channel: LiveChannel) -> Bool { favoriteIDs.contains(channel.id) }
 
-    var currentProgramme: EPGProgram? {
-        let now = Date()
-        return selectedChannelProgrammes
-            .filter { program in
-                guard let start = program.startDate, let end = program.endDate else { return false }
-                return start <= now && now < end
-            }
-            .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-    }
-
-    var nextProgramme: EPGProgram? {
-        let boundary = currentProgramme?.endDate ?? Date()
-        return selectedChannelProgrammes
-            .filter { ($0.startDate ?? .distantPast) >= boundary }
-            .min { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
-    }
+    var currentProgramme: EPGProgram? { selectedChannelProgrammes.current() }
+    var nextProgramme: EPGProgram? { selectedChannelProgrammes.next() }
 
     func clearSavedFavorites() {
         favoritesStore.delete()

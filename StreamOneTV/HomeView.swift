@@ -148,6 +148,9 @@ struct HomeView: View {
             .padding(8)
             .background { StreamNitPanel(radius: 50) }
             .frame(maxWidth: .infinity)
+            if selectedSection == .live {
+                StreamClock(size: 34).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 60)
+            }
         }
         .padding(.top, 42)
         .padding(.bottom, 24)
@@ -179,7 +182,7 @@ struct HomeView: View {
                 }
             }, openLive: { initialMediaID = nil; selectedSection = .live })
         case .live:
-            LiveTVView(viewModel: live, account: account, playlistManager: playlist, onDisconnect: session.disconnect)
+            LiveTVView(viewModel: live)
         case .movies, .series:
             MediaLibraryView(kind: selectedSection == .movies ? .movies : .series, service: service,
                              initialItemID: initialMediaID, initialResumeID: initialResumeID)

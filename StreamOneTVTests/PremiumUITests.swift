@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import StreamOneTV
 
@@ -68,6 +69,53 @@ final class PremiumUITests: XCTestCase {
         XCTAssertTrue(StreamNitStyle.isSeparator("  ###### GROUP ######  "))
         XCTAssertFalse(StreamNitStyle.isSeparator("Studio ######"))
         XCTAssertEqual(StreamNitStyle.displayName("TV Guide: Live"), "TV Guide: Live")
+    }
+
+    func testQualityIsSeparatedFromTheChannelName() {
+        for (full, name, tag) in [("AL: RTK 1 GOLD RAW", "RTK 1", "GOLD RAW"), ("Sport 1 HD", "Sport 1", "HD"),
+                                  ("Albania Sport premium", "Albania Sport", "PREMIUM"), ("KTV", "KTV", nil), ("HD", "HD", nil),
+                                  ("Baby TV Kids", "Baby TV Kids", nil)] {
+            let parts = StreamNitStyle.nameAndTag(full)
+            XCTAssertEqual(parts.name, name, full)
+            XCTAssertEqual(parts.tag, tag, full)
+        }
+        XCTAssertEqual(StreamNitStyle.nameAndTag("UK| Asia KIDS", isCategory: true).tag, "KIDS")
+    }
+
+    func testChannelTileKeepsTheLogoReadable() throws {
+        func logo(_ color: UIColor, opaque: Bool) throws -> CGImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 60), format: format).image { context in
+                color.setFill()
+                context.fill(opaque ? CGRect(x: 0, y: 0, width: 120, height: 60) : CGRect(x: 30, y: 15, width: 60, height: 30))
+            }
+            return try XCTUnwrap(image.cgImage)
+        }
+        let white = try XCTUnwrap(ChannelTileStyle.make(for: logo(.white, opaque: false)))
+        XCTAssertLessThan(white.tile.brightness, 0.4)
+        XCTAssertNil(white.accent)
+        let navy = try XCTUnwrap(ChannelTileStyle.make(for: logo(UIColor(red: 0, green: 0, blue: 0.5, alpha: 1), opaque: false)))
+        XCTAssertGreaterThan(navy.tile.brightness, 0.9)
+        XCTAssertEqual(try XCTUnwrap(navy.accent).hue, 2.0 / 3, accuracy: 0.03)
+        // A logo with its own background continues to the edges of the tile.
+        let red = try XCTUnwrap(ChannelTileStyle.make(for: logo(.red, opaque: true)))
+        XCTAssertEqual(red.tile.saturation, 1, accuracy: 0.05)
+        XCTAssertNil(ChannelTileStyle.make(for: try logo(.clear, opaque: false)))
+    }
+
+    func testPlayerTimeline() throws {
+        let film = try XCTUnwrap(PlayerTimeline.position(3_725, of: 7_450))
+        XCTAssertEqual(film, PlayerTimeline(start: "1:02:05", end: "2:04:10", fraction: 0.5))
+        XCTAssertEqual(PlayerTimeline.position(90, of: 60)?.fraction, 1)
+        XCTAssertNil(PlayerTimeline.position(10, of: 0))
+        XCTAssertNil(PlayerTimeline.position(10, of: .nan))
+        XCTAssertNil(PlayerTimeline.programme(nil, at: Date()))
+        let program = try JSONDecoder().decode(EPGProgram.self, from: Data(#"{"title":"News","start_timestamp":1000,"stop_timestamp":3000}"#.utf8))
+        XCTAssertEqual(PlayerTimeline.programme(program, at: Date(timeIntervalSince1970: 1_500))?.fraction, 0.25)
+        XCTAssertEqual([program].current(at: Date(timeIntervalSince1970: 1_500))?.title, "News")
+        XCTAssertNil([program].current(at: Date(timeIntervalSince1970: 3_000)))
+        XCTAssertEqual([program].next(at: Date(timeIntervalSince1970: 500))?.title, "News")
     }
 
     func testLiveAddedDateAcceptsNumbersAndIgnoresMalformedValues() throws {

@@ -121,6 +121,16 @@ final class PlaybackCoordinator: ObservableObject {
         return !(av?.player.currentItem?.seekableTimeRanges.isEmpty ?? true)
     }
 
+    /// Where a film or an episode is, once its length is known.
+    var position: (seconds: Double, duration: Double)? {
+        let value: (seconds: Double, duration: Double)
+        if let metal { value = metal.progress }
+        else if let vlc { value = (vlc.playbackSeconds, vlc.duration) }
+        else if let player = av?.player { value = (player.currentTime().seconds, player.currentItem?.duration.seconds ?? 0) }
+        else { return nil }
+        return value.seconds.isFinite && value.duration.isFinite && value.duration > 0 ? value : nil
+    }
+
     func togglePlayback() {
         // Pausing a failed or finished stream would hide its Retry and Play Again actions.
         if state.isTerminal { retry(); return }
@@ -403,6 +413,10 @@ final class VLCPlaybackEngine: ObservableObject {
         return (time?.value?.doubleValue ?? 0) / 1_000
     }
     var isSeekable: Bool { player?.isSeekable ?? false }
+    var duration: Double {
+        let time: VLCTime? = player?.media?.length
+        return (time?.value?.doubleValue ?? 0) / 1_000
+    }
 
     func selectCandidate(_ index: Int) {
         guard source.urls.indices.contains(index) else { return }
