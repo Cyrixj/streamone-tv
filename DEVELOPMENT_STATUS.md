@@ -9,7 +9,9 @@ Branch `feature/wide-rows-player-bar`, based on `perf/smoother-app`. Not merged.
 - Channels without a logo get a colored tile. Logos get a background from their own color. Home and the quick channel list use the same tiles.
 - The logo has no outline and a small liquid glass effect. The app icon is design A6 in three layers.
 
-Production source `e8b2fd7`. The unsigned IPA has SHA-256 `b87c893e2aa47368fa75e61840a853f4a0b665398decf2e127aff32e8569b8f6`. @@RESULT@@ The physical test is pending. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50424669994) · [4K screenshots](https://github.com/Cyrixj/streamone-tv/actions/runs/50421964474) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50421967147)
+- VLC players are now released in the background through `VLCRelease`. Three long simulator runs froze because the main thread waited for a VLC worker that was stuck in the audio output. The app could freeze in the same way. The next player waits at most one second for VLC to close its connection.
+
+Production source `000a923`. The unsigned IPA has SHA-256 `386ee72da3b353add45e339fa45d1ef110538f5f2bdcfe429adbca6a8e0956c9`. Two complete runs passed all 83 unit tests and 14 UI tests. Two other runs failed for outside reasons: a lost network connection, and a 20-second wait for playback in a slow simulator. The screens were compared with the designs on 4K simulator screenshots. The physical test is pending. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50447380642) · [second run](https://github.com/Cyrixj/streamone-tv/actions/runs/50447373504) · [4K screenshots](https://github.com/Cyrixj/streamone-tv/actions/runs/50421964474) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50444152213)
 
 ## Smoother app checkpoint
 
