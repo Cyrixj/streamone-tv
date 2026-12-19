@@ -4,7 +4,7 @@ Shared instructions for every agent and developer. `CLAUDE.md` points here, so e
 
 ## Project
 
-StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, with a Windows companion for customizing the library.
+StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, with a Windows companion for customizing the library. `StreamNitPhone/` is the iPhone app, which uses the same models, services and view models.
 
 - Xcode project, scheme and target: `StreamOneTV`. Bundle ID: `com.streamone.tv`. Do not rename these, because signing and saved data depend on them.
 - Minimum tvOS 16.0, Swift 5 mode. Test device: Apple TV 4K (3rd generation) on tvOS 26.
@@ -28,7 +28,10 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 | Windows companion | `PlaylistManager/`, tests in `PlaylistManagerTests/` |
 | Theme and styling | `StreamOneTV/Views/StreamDesign.swift` |
 
-New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand.
+| Video surfaces used by both apps | `StreamOneTV/Views/VideoSurfaces.swift` |
+| iPhone app and its project description | `StreamNitPhone/`, `StreamNitPhone/project.yml` |
+
+New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand. XcodeGen creates the iPhone project during the build, so new files in `StreamNitPhone/` need no entry. A new shared view must be listed in `project.yml`.
 
 ## Storage rules
 
@@ -41,6 +44,15 @@ New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand
 - Keep drawing cheap, because tvOS redraws the app for every frame of its zoom to the Home Screen. Do not use live glass, blur or masks on large areas, or wide shadows on translucent views. Only the logo tile uses `glassEffect`.
 - Do not read `scenePhase` in large views. It rebuilds them when the app starts to leave the screen. Use the `UIApplication` notifications.
 - tvOS moves focus back to the last used button when a fullscreen view closes, and a row in a lazy list cannot take focus before it exists. Use `FocusRestore` in both cases.
+
+## iPhone rules
+
+- Bundle ID `com.streamone.phone`, iOS 16 or later, sideways only. The owner has an iPhone 18 Pro Max.
+- Take every size from `PhoneLayout`, which scales with the screen and keeps content clear of the camera. iOS reports equal margins on both sides, so the camera's side comes from the orientation.
+- The menu is at the left edge. It moves in when the camera is on the left.
+- One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
+- Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
+- Players are AVPlayer and VLC. KSPlayer publishes no iPhone build, so Metal must first be built from its GPL source.
 
 ## Playback rules
 
@@ -60,6 +72,7 @@ New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand
 | --- | --- | --- |
 | `tvos-device-ipa.yml` | Unsigned ARM64 IPA with package checks | about 4 min |
 | `tvos-build.yml` | Simulator build, unit and UI tests | about 30 min |
+| `iphone-build.yml` | Unsigned iPhone IPA, UI tests on a simulated Pro Max, screenshots in the log | about 20 min |
 | `playlist-manager-windows.yml` | Windows companion. Run only when its source changes. | about 2 min |
 
 - Start one with `gh workflow run <file> --ref <branch>`. Some branches also start the tvOS workflows on push.
