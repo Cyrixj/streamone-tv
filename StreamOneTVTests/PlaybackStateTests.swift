@@ -289,6 +289,14 @@ final class PlaybackStateTests: XCTestCase {
     }
 
     #if STREAMONE_PLAYBACK_FIXTURES
+    override func setUp() async throws {
+        // A new player waits until the previous test's VLC player is released.
+        for _ in 0..<100 {
+            guard await VLCRelease.isBusy else { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
     @MainActor
     func testActualHLSAndMP4PlaybackAdvancesWithVideoAndAudio() async throws {
         for name in ["fixture.m3u8", "fixture.mp4", "redirect"] {
@@ -405,6 +413,35 @@ final class PlaybackStateTests: XCTestCase {
         let playedInVLC = await waitUntil(timeout: 20) { vlc.state == .playing }
         XCTAssertTrue(playedInVLC, vlc.diagnostics.reason)
         XCTAssertEqual(vlc.diagnostics.video.readiness, .audioOnly)
+    }
+
+    @MainActor
+    func testStuckVLCReleaseDoesNotBlockTheMainThread() async {
+        final class StuckPlayer {
+            let result: Result
+            init(_ result: Result) { self.result = result }
+            deinit {
+                result.onMain = Thread.isMainThread
+                Thread.sleep(forTimeInterval: 3)
+            }
+        }
+        final class Result: @unchecked Sendable { var onMain: Bool? }
+        let result = Result()
+        let started = Date()
+        do {
+            let player = StuckPlayer(result)
+            // An event on its way to the main thread holds the player too.
+            DispatchQueue.main.async { _ = player }
+            VLCRelease.release(player)
+        }
+        XCTAssertTrue(VLCRelease.isBusy)
+        var ranAfter: TimeInterval?
+        VLCRelease.whenFree(limit: 0.5) { ranAfter = Date().timeIntervalSince(started) }
+        let ran = await waitUntil(timeout: 2.5) { ranAfter != nil }
+        XCTAssertTrue(ran, "The next player waited for a stuck one.")
+        XCTAssertEqual(result.onMain, false)
+        let free = await waitUntil(timeout: 10) { !VLCRelease.isBusy }
+        XCTAssertTrue(free)
     }
 
     @MainActor

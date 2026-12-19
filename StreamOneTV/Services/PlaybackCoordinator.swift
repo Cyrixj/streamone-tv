@@ -62,6 +62,10 @@ final class PlaybackCoordinator: ObservableObject {
     private var remainingEngines: [PlaybackEngineMode] = []
     private var usingRememberedEngine = false
     private var noPictureCandidate: Int?
+    @Published private var waitingForVLC = false
+    private var delayedEngine: PlaybackEngineMode?
+    private var startID = 0
+    private var inBackground = false
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
          parentID: String?, title: String, kind: String, resumeEnabled: Bool,
@@ -90,6 +94,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     var state: PlaybackState {
+        if waitingForVLC { return .preparing }
         let current = metal?.state ?? vlc?.state ?? av?.state ?? .idle
         // The next player takes over, so this is not the viewer's final result yet.
         if case .failed = current, !remainingEngines.isEmpty { return .preparing }
@@ -142,12 +147,19 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func enterBackground() {
+        inBackground = true
         av?.suspend()
         vlc?.suspend()
         metal?.suspend()
     }
 
     func returnToForeground() {
+        inBackground = false
+        if let engine = delayedEngine {
+            waitingForVLC = false
+            launch(engine)
+            return
+        }
         av?.resumeFromSuspension()
         vlc?.resumeFromSuspension()
         metal?.resumeFromSuspension()
@@ -253,6 +265,21 @@ final class PlaybackCoordinator: ObservableObject {
     private var rememberedChannelID: String? { kind == "live" ? progressID : nil }
 
     private func start(_ engine: PlaybackEngineMode) {
+        clearEngines()
+        guard VLCRelease.isBusy else { launch(engine); return }
+        // The provider may allow only one connection, so let VLC close the previous one first.
+        waitingForVLC = true
+        let id = startID
+        VLCRelease.whenFree { [weak self] in
+            guard let self, self.startID == id else { return }
+            // Nothing may start while the app is in the background.
+            if self.inBackground { self.delayedEngine = engine; return }
+            self.waitingForVLC = false
+            self.launch(engine)
+        }
+    }
+
+    private func launch(_ engine: PlaybackEngineMode) {
         switch engine {
         case .metal:
             if let makeBackend = MetalPlayer.makeBackend { startMetal(makeBackend) } else { startVLC() }
@@ -283,6 +310,9 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     private func clearEngines() {
+        startID += 1
+        delayedEngine = nil
+        if waitingForVLC { waitingForVLC = false }
         subscriptions.removeAll()
         av?.stop()
         vlc?.stop()
@@ -355,6 +385,57 @@ final class PlaybackCoordinator: ObservableObject {
                 }
             }
         }.store(in: &subscriptions)
+    }
+}
+
+/// Releases VLC players away from the main thread. The pinned library waits for its workers when a player is released,
+/// and a worker that is stuck in the audio output would otherwise freeze the whole app.
+@MainActor
+enum VLCRelease {
+    private final class Holder: @unchecked Sendable {
+        var player: AnyObject?
+        init(_ player: AnyObject) { self.player = player }
+    }
+
+    private static let queue = DispatchQueue(label: "com.streamone.tv.vlc-release", qos: .userInitiated, attributes: .concurrent)
+    private static var active = 0
+    private static var waiting: [UUID: () -> Void] = [:]
+    static var isBusy: Bool { active > 0 }
+
+    static func release(_ player: AnyObject) {
+        let holder = Holder(player)
+        active += 1
+        queue.async {
+            // Events on their way to the main thread also hold the player. Let them finish, or the main thread
+            // would be the last to let go and would do the waiting after all.
+            for _ in 0..<2 {
+                let delivered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { delivered.signal() }
+                delivered.wait()
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            holder.player = nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    active -= 1
+                    guard active == 0 else { return }
+                    let actions = waiting.values
+                    waiting = [:]
+                    actions.forEach { $0() }
+                }
+            }
+        }
+    }
+
+    /// Runs the action when every player is released, or after the limit if one is stuck.
+    static func whenFree(limit: TimeInterval = 1, _ action: @escaping () -> Void) {
+        guard isBusy else { action(); return }
+        let id = UUID()
+        waiting[id] = action
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+            waiting.removeValue(forKey: id)?()
+        }
     }
 }
 
@@ -510,8 +591,8 @@ final class VLCPlaybackEngine: ObservableObject {
         saveProgress()
         player.stop()
         player.drawable = nil
-        // The pinned library joins its input worker when the native player is released.
         // Release it here even if SwiftUI still retains this engine's view.
+        VLCRelease.release(player)
         player = nil
         setState(.idle, reason: "Playback stopped")
         if let scope = progressStore?.accountScope {

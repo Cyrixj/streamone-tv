@@ -49,6 +49,7 @@ New Swift files must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand
 - Pauses by tvOS, background time and interruptions are not stream failures.
 - Live TV tries Metal, AVPlayer, then VLC unless the viewer changes the order. Films and series start with AVPlayer, because Metal shows no subtitles yet.
 - KSPlayer has no tvOS simulator build. Metal is compiled only into device builds, so its playback is tested on the Apple TV. Tests use a fake `MetalPlayerBackend`.
+- Release VLC players only through `VLCRelease`. The library waits for its workers on release, which can freeze the app if it happens on the main thread.
 - Each VLC or Metal engine owns its view. Show it through `VLCContainerView`.
 - Do not switch the TV's display mode to match the video. It blacks out the screen. `MetalPlayerOptions` turns this off in KSPlayer, and `TVDisplayMode` keeps the mode the app started in while Match Content is on.
 - Do not add MPV, a custom renderer or transcoding without the owner's approval.
