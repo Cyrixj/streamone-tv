@@ -20,6 +20,10 @@ on:
         description: Use an Apple Silicon runner for the tvOS simulator
         type: boolean
         default: false
+      unit_only:
+        description: Run only the unit tests
+        type: boolean
+        default: false
       log_previews:
         description: Print small interface screenshots into the log
         type: boolean
@@ -254,6 +258,7 @@ jobs:
         shell: bash
         env:
           SIMULATOR_DESTINATION: ${{ steps.destinations.outputs.simulator_destination }}
+          ONLY_TESTING: ${{ inputs.unit_only && '-only-testing:StreamOneTVTests' || '' }}
         run: |
           set -euo pipefail
 
@@ -266,7 +271,11 @@ jobs:
           python3 scripts/playlist_sync_fixture.py --cert "$RUNNER_TEMP/playlist-fixture.crt" \
             --key "$RUNNER_TEMP/playlist-fixture.key" &
           playlist_pid=$!
-          trap 'kill "$server_pid" "$playlist_pid" 2>/dev/null || true; rm -f "$RUNNER_TEMP/playlist-fixture.key" "$RUNNER_TEMP/playlist-fixture.crt"' EXIT
+          test_log="$RUNNER_TEMP/xcodebuild-ui-tests.log"
+          : > "$test_log"
+          bash scripts/watch-tests.sh "$test_log" &
+          watch_pid=$!
+          trap 'kill "$server_pid" "$playlist_pid" "$watch_pid" 2>/dev/null || true; rm -f "$RUNNER_TEMP/playlist-fixture.key" "$RUNNER_TEMP/playlist-fixture.crt"' EXIT
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:18769/health >/dev/null; then break; fi
             sleep 1
@@ -287,9 +296,10 @@ jobs:
             -derivedDataPath "$derived_data" \
             -resultBundlePath "$RUNNER_TEMP/StreamOneTVUITests.xcresult" \
             -parallel-testing-enabled NO \
+            ${ONLY_TESTING:+"$ONLY_TESTING"} \
             CODE_SIGNING_ALLOWED=NO \
             "SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG STREAMONE_UI_TESTING STREAMONE_PLAYBACK_FIXTURES" \
-            test | tee "$RUNNER_TEMP/xcodebuild-ui-tests.log"
+            test | tee "$test_log"
 
       - name: Export premium interface screenshots
         if: ${{ always() && steps.build.outcome == 'success' }}

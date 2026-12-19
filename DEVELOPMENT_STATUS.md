@@ -1,5 +1,32 @@
 # StreamNit Development Status
 
+## Wide rows and player bar checkpoint
+
+Branch `feature/wide-rows-player-bar`, based on `perf/smoother-app`. Not merged. It implements the owner's approved designs in all three themes:
+
+- Live TV has wide channel rows and no preview column. Select opens a channel in fullscreen. Each visible row loads what is on now, with at most three guide requests at a time.
+- One player bar replaces the channel banner and the playback controls. It shows no remaining time. Films and episodes now show their position. "More" opens the former Options screen.
+- Channels without a logo get a colored tile. Logos get a background from their own color. Home and the quick channel list use the same tiles.
+- The logo has no outline and a small liquid glass effect. The app icon is design A6 in three layers.
+
+Production source `e8b2fd7`. The unsigned IPA has SHA-256 `b87c893e2aa47368fa75e61840a853f4a0b665398decf2e127aff32e8569b8f6`. @@RESULT@@ The physical test is pending. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50424669994) · [4K screenshots](https://github.com/Cyrixj/streamone-tv/actions/runs/50421964474) · [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50421967147)
+
+## Smoother app checkpoint
+
+Branch `perf/smoother-app` (`262e402`), based on `fix/channel-focus`. Not merged. The owner saw stutter while tvOS zoomed out to the Home Screen. No measurement on the Apple TV exists, so the causes come from reading the code. Panels no longer use live glass and wide shadows. Leaving the app no longer rebuilds the screen or stops the PC search at the start of the zoom. Fonts are kept, and saved artwork is decoded before it is drawn. It is included in the build above. Physical confirmation is pending.
+
+## Channel focus checkpoint
+
+Branch `fix/channel-focus` (`0c48884`), based on `fix/display-hold`. Not merged. After switching channels with Up or Down, the quick list and the Live TV list now focus the channel being watched. Recently Watched is no longer reordered during playback. 79 unit tests and 14 UI tests passed, including a new one for this case. It is included in the build above. Physical confirmation is pending. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50417527256)
+
+## Display hold checkpoint
+
+Branch `fix/display-hold` (`222fc2e`), based on `fix/playlist-sync-storage`. Not merged. The blackouts returned when leaving the app, and only with Match Content on. The app now asks tvOS to keep the mode that it measured at launch. All 78 unit tests and 12 of 13 UI tests passed. The failure was a playback wait in a slow simulator, and the same test passed in later runs. It is included in the build above. Physical confirmation is pending. [Simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50411974814)
+
+## Playlist storage checkpoint
+
+Branch `fix/playlist-sync-storage` (`773c467`), based on `fix/display-switching`. Not merged. The Apple TV could not save the playlist state, so it lost its library ID at each launch and the PC answered with error 400. The state is now kept in UserDefaults, and an existing pairing recovers. On 2026-12-18 the owner confirmed that synchronization works. The owner wants to improve it later. [Device IPA](https://github.com/Cyrixj/streamone-tv/actions/runs/50399546886) · [Windows companion](https://github.com/Cyrixj/streamone-tv/actions/runs/50399543099)
+
 ## Display switching checkpoint
 
 Branch `fix/display-switching`, based on `feature/dark-themes`. Not merged. The owner's video showed the TV going black when leaving a 4K channel and again when going to the Home Screen. KSPlayer asked tvOS to match the TV mode to the video. `MetalPlayerOptions` now turns that off. The package check confirms that TVVLCKit contains no such request. Diagnostics counts TV mode switches since launch.
