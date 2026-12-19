@@ -143,6 +143,37 @@ final class StreamOneTVUITests: XCTestCase {
         XCTAssertTrue(channel.waitForExistence(timeout: 10))
     }
 
+    func testSwitchedChannelKeepsFocusInQuickListAndAfterBack() {
+        let app = showcase(section: "live", theme: "Midnight")
+        XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 15))
+        openFirstLiveChannel(app)
+        let surface = app.buttons["playbackSurface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 15))
+        // The seventh channel is below the visible part of both lists.
+        for _ in 0..<6 {
+            XCUIRemote.shared.press(.down)
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        let focused = NSPredicate(format: "exists == true AND hasFocus == true")
+        XCUIRemote.shared.press(.left)
+        let quickRow = app.buttons["playback-channel-showcase-7"]
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: quickRow)], timeout: 10),
+                       .completed, app.debugDescription)
+        XCTAssertTrue(quickRow.isSelected)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: surface)], timeout: 10), .completed)
+        XCUIRemote.shared.press(.menu)
+        let row = app.buttons["channel-showcase-7"]
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: row)], timeout: 10),
+                       .completed, app.debugDescription)
+        // A focused row becomes the selected channel after a short delay. It must stay on this one.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(row.hasFocus)
+        XCUIRemote.shared.press(.up)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: app.buttons["channel-showcase-6"])],
+                                      timeout: 10), .completed, app.debugDescription)
+    }
+
     func testTerminalPlaybackFailureCanOpenDiagnostics() {
         let app = XCUIApplication()
         app.launchArguments += ["-StreamOneTV.playbackMode", "AVPlayer"]

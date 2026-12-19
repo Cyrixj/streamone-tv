@@ -17,6 +17,24 @@ enum RemoteChannelNavigation {
 
 }
 
+enum FocusRestore {
+    /// Asks for focus until it stays. One request is not enough: a row in a lazy list may not exist yet,
+    /// and tvOS puts focus back on the last used button when a fullscreen view closes.
+    @MainActor static func run(isFocused: () -> Bool, request: () -> Void) async {
+        var settled = 0
+        for _ in 0..<20 {
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
+            if isFocused() {
+                settled += 1
+                if settled == 3 { return }
+            } else {
+                settled = 0
+                request()
+            }
+        }
+    }
+}
+
 enum PlaybackInteraction: Equatable {
     case fullscreen, banner, controls, channels, programme, audio, subtitles, diagnostics
     var allowsChannelSwitch: Bool { self == .fullscreen || self == .banner }
@@ -339,8 +357,10 @@ struct PlaybackScreen: View {
                         }
                     }
                 }
-                .onAppear {
-                    if currentQueueIndex >= 6 { proxy.scrollTo(currentQueueIndex, anchor: .center) }
+                .task {
+                    let index = currentQueueIndex
+                    if index >= 6 { proxy.scrollTo(index, anchor: .center) }
+                    await FocusRestore.run(isFocused: { menuChannelIndex == index }) { menuChannelIndex = index }
                 }
             }
             Text("Press Back to close").font(StreamNitStyle.font(21))

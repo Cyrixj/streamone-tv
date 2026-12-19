@@ -224,6 +224,40 @@ final class XtreamParsingTests: XCTestCase {
         }
     }
 
+    @MainActor func testSwitchedChannelStaysSelectedAfterPlayback() async {
+        let scope = "switched-channel-\(UUID().uuidString)"
+        let store = PlaybackProgressStore(accountScope: scope)
+        defer {
+            store.clear()
+            UserDefaults.standard.removeObject(forKey: "StreamOneTV.live.lastCategory.v1.\(scope)")
+        }
+        let viewModel = LiveTVViewModel(service: SearchFixtureService(accountScope: scope, channelCount: 400))
+        await viewModel.load()
+        viewModel.beginPlayback()
+        // The second page is not loaded yet when the viewer switches to it.
+        viewModel.selectPlayingChannel(id: "fixture-152")
+        viewModel.endPlayback()
+        XCTAssertEqual(viewModel.selectedChannel?.id, "fixture-152")
+        XCTAssertEqual(viewModel.visibleChannels.count, 300)
+        XCTAssertEqual(viewModel.visibleChannels.first?.id, "fixture-1")
+
+        for id in ["fixture-1", "fixture-2", "fixture-3"] {
+            store.save(mediaID: "live:" + id, title: id, kind: "live", position: 0, duration: 0)
+        }
+        viewModel.refreshRecentlyWatched()
+        viewModel.selectRecentlyWatched()
+        let order = viewModel.visibleChannels.map(\.id)
+        XCTAssertEqual(Set(order), ["fixture-1", "fixture-2", "fixture-3"])
+        viewModel.beginPlayback()
+        viewModel.selectPlayingChannel(id: order[2])
+        store.save(mediaID: "live:" + order[2], title: order[2], kind: "live", position: 0, duration: 0)
+        viewModel.refreshRecentlyWatched()
+        XCTAssertEqual(viewModel.visibleChannels.map(\.id), order)
+        viewModel.endPlayback()
+        viewModel.refreshRecentlyWatched()
+        XCTAssertEqual(viewModel.selectedChannel?.id, order[2])
+    }
+
     func testChannelIndexFiltersCategoriesFavoritesAndAccentInsensitiveSearch() {
         let channels = [
             LiveChannel(id: "one", name: "Café Sports", categoryID: "sports"),
@@ -308,6 +342,7 @@ private struct EmptyCredentialStore: CredentialStoring {
 
 private struct SearchFixtureService: XtreamServicing {
     let accountScope: String
+    var channelCount = 1
 
     func authenticate() async throws -> XtreamAccount {
         XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
@@ -318,7 +353,7 @@ private struct SearchFixtureService: XtreamServicing {
     }
 
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
-        [LiveChannel(id: "fixture-1", name: "Café Sports", categoryID: "12")]
+        (1...channelCount).map { LiveChannel(id: "fixture-\($0)", name: "Café Sports", categoryID: "12") }
     }
 }
 

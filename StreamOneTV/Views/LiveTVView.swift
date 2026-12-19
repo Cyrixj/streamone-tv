@@ -11,6 +11,8 @@ struct LiveTVView: View {
     @State private var showingPlaybackError = false
     @State private var playbackErrorMessage = ""
     @State private var playbackRequest: LivePlaybackRequest?
+    /// The channel that was playing when fullscreen closed, until the list has focused it.
+    @State private var returningChannel: String?
     @State private var previewSession: LivePreviewSession?
     @State private var previewState: PlaybackState = .idle
     @State private var previewTask: Task<Void, Never>?
@@ -39,6 +41,8 @@ struct LiveTVView: View {
         }
         .onChange(of: focusedChannel) { id in
             previewTask?.cancel()
+            // While fullscreen closes, tvOS focuses the channel it was opened from. That is not a choice.
+            guard !viewModel.playbackActive, returningChannel == nil else { return }
             guard let id, let channel = viewModel.visibleChannels.first(where: { $0.id == id }) else { return }
             previewTask = Task { @MainActor in
                 do { try await Task.sleep(nanoseconds: 400_000_000) } catch { return }
@@ -69,8 +73,8 @@ struct LiveTVView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(playbackErrorMessage) }
         .fullScreenCover(item: $playbackRequest, onDismiss: {
+            returningChannel = viewModel.selectedChannel?.id
             viewModel.endPlayback()
-            focusedChannel = viewModel.selectedChannel?.id
         }) { request in
             PlaybackScreen(title: request.channel.name, source: request.source,
                 progressStore: PlaybackProgressStore(accountScope: viewModel.accountScope),
@@ -313,6 +317,12 @@ struct LiveTVView: View {
                 }
                 .onChange(of: focusedChannel) { id in
                     if let id { proxy.scrollTo(id) }
+                }
+                .task(id: returningChannel) {
+                    guard let id = returningChannel else { return }
+                    proxy.scrollTo(id, anchor: .center)
+                    await FocusRestore.run(isFocused: { focusedChannel == id }) { focusedChannel = id }
+                    if !Task.isCancelled { returningChannel = nil }
                 }
             }
             .accessibilityIdentifier("liveChannelList")

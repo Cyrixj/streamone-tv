@@ -32,7 +32,7 @@ final class LiveTVViewModel: ObservableObject {
     private var programmeCache: [String: (Date, [EPGProgram])] = [:]
     private var programmeCacheOrder: [String] = []
     private var hasLoaded = false
-    private var playbackActive = false
+    private(set) var playbackActive = false
     private var playlistReloadPending = false
     private var preferredChannelID: String?
     private var requestedCategoryID: String?
@@ -263,8 +263,7 @@ final class LiveTVViewModel: ObservableObject {
         if let channel = selectedChannel {
             if let position = channelIndex.position(forID: channel.id),
                !visibleChannels.contains(where: { $0.id == channel.id }) {
-                page.reveal(position: position)
-                visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+                show(position: position)
             }
             selectedChannel = nil
             selectChannel(channel)
@@ -291,10 +290,18 @@ final class LiveTVViewModel: ObservableObject {
     func selectPlayingChannel(id: String) {
         guard let position = channelIndex.position(forID: id), let channel = channelIndex.channel(at: position) else { return }
         if !playbackActive, !visibleChannels.contains(where: { $0.id == id }) {
-            page.reveal(position: position)
-            visibleChannels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+            show(position: position)
         }
         selectChannel(channel)
+    }
+
+    /// Loads the page with this channel. The next page is added below, so the channels above stay in the list.
+    private func show(position: Int) {
+        let loaded = page.number
+        page.reveal(position: position)
+        let channels = page.currentPositions.compactMap { channelIndex.channel(at: $0) }
+        if page.number == loaded + 1 { visibleChannels.append(contentsOf: channels) }
+        else { visibleChannels = channels }
     }
 
     func toggleFavorite(_ channel: LiveChannel) {
@@ -365,7 +372,10 @@ final class LiveTVViewModel: ObservableObject {
         recentlyWatchedChannelIDs = PlaybackProgressStore(accountScope: accountScope).records()
             .filter { $0.kind == "live" && $0.mediaID.hasPrefix("live:") }
             .map { String($0.mediaID.dropFirst("live:".count)) }
-        if showingRecentlyWatched { updateVisibleChannels(selectFirst: true) }
+        // The player steps through this list by position, so it must not be reordered during playback.
+        guard showingRecentlyWatched, !playbackActive else { return }
+        let selected = selectedChannel?.id
+        updateVisibleChannels(selectFirst: !recentlyWatchedChannelIDs.contains { $0 == selected })
     }
 
     private func scheduleSearchUpdate() {
