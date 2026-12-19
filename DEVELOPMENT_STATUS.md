@@ -4,11 +4,13 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with AVPlayer and VLC.
 
-Production source `b398df7`. The unsigned IPA has SHA-256 `e89fdc18a990de0ec4940dbb6331485f7014b29ddc414e9bf251031eb61c9726`. All 7 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. The screens were compared with the designs. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50551631037)
+Production source `339415d`. The unsigned IPA has SHA-256 `607bd0b11da086b915bff3d52f0253747c6d7ff18973a5ae275340eeabb20644`. All 8 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. The screens were compared with the designs. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50555343712)
 
-Not tested yet: a real iPhone, provider streams, Picture in Picture, AirPlay, and pairing with the Windows companion. Next step: the Metal player, built from source.
+On the first build (`b398df7`) the keyboard covered the password field on the owner's iPhone. The login fields now stay above it. The owner's check is pending.
 
-The Apple TV app changed only in how files are divided. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50548354838) passed.
+Not tested yet: provider streams, Picture in Picture, AirPlay, and pairing with the Windows companion. Next step: the Metal player, built from source.
+
+The Apple TV app changed only in how files are divided. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50548354838) and its [full simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50553232498) passed.
 
 ## Wide rows and player bar checkpoint
 
