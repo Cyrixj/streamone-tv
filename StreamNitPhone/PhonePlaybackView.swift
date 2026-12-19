@@ -26,7 +26,7 @@ struct PhonePlaybackLayer: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if player.fullscreen {
-                Color.black.opacity(1 - min(0.6, pull / 500)).ignoresSafeArea()
+                Color.black.opacity(1 - min(0.6, pull / 500))
             } else {
                 smallBox.frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
             }
@@ -258,7 +258,7 @@ struct PhonePlayerControls: View {
                 }
                 VStack(alignment: .leading, spacing: layout(2)) {
                     HStack(spacing: layout(10)) {
-                        Text(parts.name).phoneFont(21).lineLimit(1)
+                        Text(parts.name).phoneFont(21).lineLimit(1).minimumScaleFactor(0.75)
                         if let tag = parts.tag { Text(tag).phoneFont(11).tracking(1.4).opacity(0.8).lineLimit(1).fixedSize() }
                         if let summary = engine.streamSummary {
                             Text(summary).phoneFont(12).lineLimit(1).fixedSize()

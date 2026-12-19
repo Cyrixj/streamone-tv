@@ -16,7 +16,7 @@ final class StreamNitPhoneUITests: XCTestCase {
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "Phone-" + name
         attachment.lifetime = .keepAlways
         add(attachment)

@@ -41,7 +41,7 @@ struct PhoneRootView: View {
     var body: some View {
         ZStack {
             StreamBackdrop()
-            PhoneScreenReader { layout = $0 }.ignoresSafeArea().accessibilityHidden(true)
+            PhoneScreenReader { layout = $0 }.accessibilityHidden(true)
             if let service = session.service, let account = session.account, let live = session.liveViewModel,
                let playlist = session.playlistManager {
                 PhoneMainView(service: service, account: account, live: live, playlist: playlist, signOut: session.disconnect)
@@ -50,6 +50,8 @@ struct PhoneRootView: View {
                 signedOut
             }
         }
+        // Once for the whole app. The layout keeps everything clear of the camera and the edges.
+        .ignoresSafeArea(.container)
         .environment(\.streamPalette, palette)
         .environment(\.phoneLayout, layout)
         .foregroundStyle(.white)
@@ -160,17 +162,20 @@ struct PhoneMainView: View {
             content
                 .padding(.leading, layout.contentLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .accessibilityHidden(player.fullscreen)
             PhoneRail(section: section) { selected in
                 page = nil
                 section = selected
             }
             .padding(.leading, layout.railLeading)
             .padding(.vertical, layout(14))
+            .accessibilityHidden(player.fullscreen)
             if let engine = player.engine {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, besideCategories: section == .live && page == nil)
             }
         }
-        .ignoresSafeArea(.container)
+        // The keyboard covers the lists instead of pushing them up.
+        .ignoresSafeArea(.keyboard)
         .animation(.easeInOut(duration: 0.25), value: layout)
         .task { await live.load() }
         .onChange(of: section) { UserDefaults.standard.set($0.rawValue, forKey: ConnectionPreferences.lastSectionKey) }

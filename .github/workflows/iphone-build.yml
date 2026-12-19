@@ -13,6 +13,10 @@ on:
       - .github/workflows/iphone-build.yml
   workflow_dispatch:
 
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

@@ -19,7 +19,6 @@ struct PhoneLiveView: View {
                 .padding(.trailing, layout.contentTrailing)
                 .overlay(alignment: .bottom) { PhoneBottomFade() }
         }
-        .ignoresSafeArea()
         .accessibilityIdentifier("phoneLive")
     }
 }
