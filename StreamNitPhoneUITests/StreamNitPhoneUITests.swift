@@ -6,11 +6,12 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
     }
 
-    private func launch(theme: String = "midnight", section: String = "home", extra: [String: String] = [:]) -> XCUIApplication {
+    private func launch(theme: String = "midnight", section: String = "home", extra: [String: String] = [:],
+                        arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = ["STREAMONE_UI_TESTING_AUTHENTICATED": "1", "STREAMONE_UI_TESTING_SHOWCASE": "1",
                                  "STREAMONE_UI_TESTING_SCOPE": UUID().uuidString].merging(extra) { $1 }
-        app.launchArguments = ["-StreamOneTV.appearance", theme, "-StreamOneTV.startupSection", "last", "-StreamOneTV.lastSection", section]
+        app.launchArguments = ["-StreamOneTV.appearance", theme, "-StreamOneTV.startupSection", "last", "-StreamOneTV.lastSection", section] + arguments
         app.launch()
         return app
     }
@@ -82,6 +83,23 @@ final class StreamNitPhoneUITests: XCTestCase {
         keep(app, "LiveTV")
     }
 
+    func testVLCPlaysInFullscreenAndInTheSmallPlayer() {
+        let app = launch(section: "live", arguments: ["-StreamOneTV.playbackMode", "VLC"])
+        let channel = app.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 20))
+        channel.tap()
+        waitForPlaying(app)
+        XCTAssertTrue((app.descendants(matching: .any)["playbackSurface"].value as? String ?? "").hasPrefix("VLC"))
+        sleep(1)
+        keep(app, "PlayerVLC")
+        app.buttons["leavePlayer"].tap()
+        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+        sleep(2)
+        keep(app, "LiveTVSmallVLC")
+        app.buttons["stopPlayback"].tap()
+        XCTAssertTrue(app.buttons["smallPlayer"].waitForNonExistence(timeout: 5))
+    }
+
     func testPlaybackFailureCanBeClosed() {
         let app = launch(section: "live", extra: ["STREAMONE_UI_TESTING_BAD_PLAYBACK": "1"])
         let channel = app.buttons["channel-test-1"]
@@ -123,6 +141,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         app.buttons["menu-search"].tap()
         let field = app.textFields["searchField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        keep(app, "SearchKeyboard")
         field.tap()
         field.typeText("st\n")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'result-'")).firstMatch.waitForExistence(timeout: 20))

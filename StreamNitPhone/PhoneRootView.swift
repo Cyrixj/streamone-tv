@@ -39,19 +39,13 @@ struct PhoneRootView: View {
     private var palette: StreamPalette { .make(.resolve(appearance)) }
 
     var body: some View {
-        ZStack {
-            StreamBackdrop()
-            PhoneScreenReader { layout = $0 }.accessibilityHidden(true)
-            if let service = session.service, let account = session.account, let live = session.liveViewModel,
-               let playlist = session.playlistManager {
-                PhoneMainView(service: service, account: account, live: live, playlist: playlist, signOut: session.disconnect)
-                    .id(ObjectIdentifier(live))
-            } else {
-                signedOut
-            }
+        // A geometry reader keeps its content at the top left. A stack would center it between the margins of iOS.
+        GeometryReader { _ in
+            screen.frame(width: layout.size.width, height: layout.size.height)
         }
-        // Once for the whole app. The layout keeps everything clear of the camera and the edges.
-        .ignoresSafeArea(.container)
+        .background { PhoneScreenReader { layout = $0 }.ignoresSafeArea().accessibilityHidden(true) }
+        .background(palette.background.ignoresSafeArea())
+        .ignoresSafeArea(session.service == nil ? .container : .all)
         .environment(\.streamPalette, palette)
         .environment(\.phoneLayout, layout)
         .foregroundStyle(.white)
@@ -78,6 +72,19 @@ struct PhoneRootView: View {
         }
     }
 
+    private var screen: some View {
+        ZStack {
+            StreamBackdrop()
+            if let service = session.service, let account = session.account, let live = session.liveViewModel,
+               let playlist = session.playlistManager {
+                PhoneMainView(service: service, account: account, live: live, playlist: playlist, signOut: session.disconnect)
+                    .id(ObjectIdentifier(live))
+            } else {
+                signedOut
+            }
+        }
+    }
+
     @ViewBuilder private var signedOut: some View {
         switch session.restoration {
         case .pending, .restoring:
@@ -98,10 +105,16 @@ struct PhoneRootView: View {
             }
             .frame(maxWidth: layout(480))
         case .ready:
-            PhoneLoginView(viewModel: LoginViewModel(credentialStore: session.credentialStore) { service, account in
-                session.beginSession(service: service, account: account)
-            }, notice: session.loginNotice)
+            PhoneLoginView(viewModel: newLogin(), notice: session.loginNotice)
         }
+    }
+
+    private func newLogin() -> LoginViewModel {
+        let login = LoginViewModel(credentialStore: session.credentialStore) { service, account in
+            session.beginSession(service: service, account: account)
+        }
+        login.rememberLogin = true
+        return login
     }
 
     private func startUITest() {
@@ -174,8 +187,6 @@ struct PhoneMainView: View {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, besideCategories: section == .live && page == nil)
             }
         }
-        // The keyboard covers the lists instead of pushing them up.
-        .ignoresSafeArea(.keyboard)
         .animation(.easeInOut(duration: 0.25), value: layout)
         .task { await live.load() }
         .onChange(of: section) { UserDefaults.standard.set($0.rawValue, forKey: ConnectionPreferences.lastSectionKey) }

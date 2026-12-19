@@ -73,7 +73,8 @@ struct PhonePlaybackLayer: View {
             Button { player.fullscreen = true } label: {
                 HStack(spacing: layout(10)) {
                     Color.clear.frame(width: layout(74))
-                    Text(player.isLive ? parts.name : player.item?.title ?? "").phoneFont(15).lineLimit(1)
+                    Text(player.isLive ? parts.name : player.item?.title ?? "").phoneFont(14).lineLimit(2)
+                        .multilineTextAlignment(.leading).minimumScaleFactor(0.85)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout(6))
@@ -373,7 +374,7 @@ struct PhonePlayerControls: View {
 
     private func failure(_ message: String) -> some View {
         VStack(spacing: layout(14)) {
-            Text(message).phoneFont(16).multilineTextAlignment(.center).accessibilityIdentifier("playbackFailure")
+            Text(message.replacingOccurrences(of: "Open Diagnostics for details.", with: "Tap Details to see why.")).phoneFont(16).multilineTextAlignment(.center).accessibilityIdentifier("playbackFailure")
             HStack(spacing: layout(10)) {
                 PhonePill(title: "Try again", kind: .primary) { engine.retry() }
                 PhonePill(title: "Details") { open(.more) }

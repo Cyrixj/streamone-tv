@@ -49,6 +49,10 @@ jobs:
           stage="$RUNNER_TEMP/stage"
           mkdir -p "$stage/Payload"
           ditto "$app" "$stage/Payload/StreamNit.app"
+          # VideoLAN also includes code for phones older than iOS 16 supports.
+          vlc="$stage/Payload/StreamNit.app/Frameworks/MobileVLCKit.framework/MobileVLCKit"
+          if [[ "$(xcrun lipo -archs "$vlc")" != arm64 ]]; then xcrun lipo -thin arm64 "$vlc" -output "$vlc.thin" && mv "$vlc.thin" "$vlc"; fi
+          chmod 755 "$vlc"
           (cd "$stage" && ditto -c -k --norsrc --keepParent Payload "$RUNNER_TEMP/StreamNit-iPhone-unsigned.ipa")
           python3 scripts/check-phone-ipa.py "$RUNNER_TEMP/StreamNit-iPhone-unsigned.ipa"
           shasum -a 256 "$RUNNER_TEMP/StreamNit-iPhone-unsigned.ipa"
