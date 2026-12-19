@@ -139,11 +139,16 @@ struct PhoneMediaPage: View {
     private var facts: String {
         let movie = viewModel.selectedMovieDetails
         let series = viewModel.seriesDetails
-        return [(movie?.releaseDate ?? series?.releaseDate ?? item.releaseDate).map { String($0.prefix(4)) },
-                movie?.genre ?? series?.genre ?? item.genre,
-                movie?.runtimeDisplay ?? item.runtime,
-                (movie?.rating ?? series?.rating ?? item.rating).map { "Rated " + $0 }]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let date: String? = movie?.releaseDate ?? series?.releaseDate ?? item.releaseDate
+        let genre: String? = movie?.genre ?? series?.genre ?? item.genre
+        let runtime: String? = movie?.runtimeDisplay ?? item.runtime
+        let rating: String? = movie?.rating ?? series?.rating ?? item.rating
+        var parts: [String] = []
+        if let date { parts.append(String(date.prefix(4))) }
+        if let genre { parts.append(genre) }
+        if let runtime { parts.append(runtime) }
+        if let rating, !rating.isEmpty { parts.append("Rated " + rating) }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var body: some View {
