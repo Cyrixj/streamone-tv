@@ -135,7 +135,9 @@ struct PremiumHomeView: View {
     @StateObject private var model: HomeShelfModel
     @State private var shelfRevision = 0
     @FocusState private var focusedShelfItem: String?
-    @ObservedObject var playlist: PlaylistManager
+    // Not observed: the manager reports its progress every 20 seconds, which would redraw every shelf.
+    let playlist: PlaylistManager
+    @State private var groups: [PlaylistGroup] = []
     let open: (PlaylistKind, String?, String?) -> Void
     let openLive: () -> Void
 
@@ -149,6 +151,10 @@ struct PremiumHomeView: View {
 
     var body: some View {
         shelves
+        .onReceive(playlist.$rules) { rules in
+            let sorted = rules.groups.sorted { $0.order < $1.order }
+            if groups != sorted { groups = sorted }
+        }
         .task(id: shelfRevision) { await model.load(.live) }
         .task(id: shelfRevision) { await model.load(.movies) }
         .task(id: shelfRevision) { await model.load(.series) }
@@ -265,11 +271,11 @@ struct PremiumHomeView: View {
     }
 
     @ViewBuilder private var customGroups: some View {
-        if !playlist.rules.groups.isEmpty {
+        if !groups.isEmpty {
             StreamSectionHeading(title: "Custom Groups")
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 14) {
-                    ForEach(playlist.rules.groups.sorted { $0.order < $1.order }, id: \.id) { group in
+                    ForEach(groups, id: \.id) { group in
                         Button(group.name) { open(.live, "custom-" + group.id, nil) }
                             .buttonStyle(StreamFocusStyle())
                     }

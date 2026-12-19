@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum HomeSection: String, CaseIterable, Identifiable {
     case home, live, movies, series, guide, search, settings
@@ -38,7 +39,6 @@ struct HomeView: View {
         return session.loginNotice
     }
     @StateObject private var session = AppSessionViewModel()
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedSection: HomeSection = .home
     @State private var initialMediaID: String?
     @State private var initialResumeID: String?
@@ -106,11 +106,15 @@ struct HomeView: View {
         .onChange(of: selectedSection) { section in
             UserDefaults.standard.set(section.rawValue, forKey: ConnectionPreferences.lastSectionKey)
         }
-        .onChange(of: scenePhase) { phase in
-            session.playlistManager?.setActive(phase == .active)
+        // Reading scenePhase here would rebuild the whole screen just as tvOS starts its zoom to the Home Screen.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            session.playlistManager?.setAppVisible(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            session.playlistManager?.setAppVisible(false)
         }
         .onReceive(session.$playlistManager) { manager in
-            manager?.setActive(scenePhase == .active)
+            manager?.setAppVisible(UIApplication.shared.applicationState != .background)
         }
         .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistPlaybackEnded)) { _ in
             session.playlistManager?.playbackEnded()

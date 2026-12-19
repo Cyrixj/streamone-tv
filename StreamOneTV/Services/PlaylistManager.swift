@@ -191,6 +191,11 @@ final class PlaylistManager: ObservableObject {
     var remoteEnabled: Bool { pairing != nil }
     var hasPendingLibraryRefresh: Bool { notificationPending }
 
+    // The app switcher and Control Center cover the app only briefly, so they do not restart the synchronization.
+    func setAppVisible(_ value: Bool) {
+        if value != active { setActive(value) }
+    }
+
     func setActive(_ value: Bool) {
         active = value
         loop?.cancel()

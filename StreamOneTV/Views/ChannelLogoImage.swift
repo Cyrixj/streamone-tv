@@ -42,7 +42,7 @@ struct ChannelLogoImage: View {
         .task(id: ArtworkKey(url: url, localData: localData, maximumPixelSize: maximumPixelSize)) {
             image = nil
             if let localData, let local = UIImage(data: localData) {
-                image = local
+                image = await local.byPreparingForDisplay() ?? local
                 return
             }
             guard let url else { return }
@@ -110,8 +110,8 @@ private actor ArtworkPipeline {
         directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("StreamOneTVArtwork", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        cache.totalCostLimit = 24 * 1024 * 1024
-        cache.countLimit = 250
+        cache.totalCostLimit = 64 * 1024 * 1024
+        cache.countLimit = 400
     }
 
     func image(for url: URL, maximumPixelSize: Int = 420) async -> UIImage? {
@@ -138,7 +138,8 @@ private actor ArtworkPipeline {
             let session = self.session
             let permits = self.permits
             task = Task.detached(priority: .utility) { [weak self] in
-                if let image = await self?.readDisk(diskURL) { return image }
+                // Decode here. Otherwise the image is decoded while the screen is being drawn.
+                if let image = await self?.readDisk(diskURL) { return image.preparingForDisplay() ?? image }
                 await permits.acquire()
                 guard !Task.isCancelled else { await permits.release(); return nil }
                 let image = await Self.download(url, session: session, maximumPixelSize: maximumPixelSize)

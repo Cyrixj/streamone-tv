@@ -212,7 +212,21 @@ enum StreamNitStyle {
                 CTFontDescriptorCreateCopyWithVariation(base, weightAxis, 700))
     }()
 
+    private static var fonts: [String: Font] = [:]
+    private static let fontLock = NSLock()
+
+    // Every label asks for its font each time it is drawn, so keep them.
     static func font(_ size: CGFloat, bold: Bool = false) -> Font {
+        let key = "\(size)-\(bold)"
+        fontLock.lock()
+        defer { fontLock.unlock() }
+        if let font = fonts[key] { return font }
+        let font = makeFont(size, bold: bold)
+        fonts[key] = font
+        return font
+    }
+
+    private static func makeFont(_ size: CGFloat, bold: Bool) -> Font {
         guard let fontDescriptors else {
             return .system(size: size, weight: bold ? .bold : .semibold, design: .rounded)
         }
@@ -235,6 +249,8 @@ enum StreamNitStyle {
     }
 }
 
+/// A flat tint. Live glass and wide shadows looked almost the same over the soft backdrop, but the Apple TV
+/// had to draw them again for every frame, also while tvOS shrinks the app to the Home Screen.
 struct StreamNitPanel: View {
     @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -247,22 +263,15 @@ struct StreamNitPanel: View {
             if reduceTransparency {
                 shape.fill(palette.surface)
             } else {
-                if #available(tvOS 26.0, *) {
-                    Color.clear.glassEffect(.clear, in: shape)
-                } else {
-                    shape.fill(.ultraThinMaterial)
-                }
                 // Video behind a playback panel can be bright, so it needs a denser tint.
-                if playback { shape.fill(palette.background.opacity(0.62)) }
+                if playback { shape.fill(palette.background.opacity(0.78)) }
                 shape.fill(LinearGradient(colors: palette.panel, startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
-        .clipShape(shape)
         .overlay {
             shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.11)],
                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.4), radius: playback ? 35 : 25, y: playback ? 30 : 24)
         .allowsHitTesting(false)
     }
 }
@@ -285,7 +294,7 @@ struct StreamNitHighlight: View {
                                                   startPoint: .top, endPoint: .bottom),
                                    lineWidth: focused ? 2 : 1)
             }
-            .shadow(color: .black.opacity(active ? 0.35 : 0), radius: 12, y: 10)
+            .shadow(color: active ? .black.opacity(0.35) : .clear, radius: active ? 12 : 0, y: active ? 10 : 0)
             .allowsHitTesting(false)
     }
 
