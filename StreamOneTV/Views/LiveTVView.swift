@@ -104,6 +104,7 @@ struct LiveTVView: View {
                     Spacer(minLength: 12)
                     channelSearch(width: 260, height: 46)
                         .font(StreamNitStyle.font(22))
+                        .offset(y: -12)
                 }
                 .frame(height: 64)
                 .padding(.leading, 40).padding(.trailing, 60)
@@ -118,12 +119,15 @@ struct LiveTVView: View {
         }
         .padding(.top, 34)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .bottom) {
-            // Rows fade out at the bottom. This costs much less than a mask on the moving list.
+        .overlay(alignment: .top) {
+            // Rows fade out at the bottom of the screen. This costs much less than a mask on the moving list.
+            // The navigation above is 142 points high, and a TV screen always has 1080.
             LinearGradient(colors: [palette.background.opacity(0), palette.background.opacity(0.94)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 96)
+                .frame(height: 98)
+                .offset(y: 1_080 - 142 - 96)
                 .allowsHitTesting(false)
         }
+        .ignoresSafeArea(edges: .bottom)
     }
 
     private var selectionTitle: String {

@@ -364,10 +364,8 @@ struct PlaybackScreen: View {
             selectQueueItem(at: index)
         } label: {
             HStack(spacing: 24) {
-                StreamArtwork(title: name, url: item.artwork, fill: false)
-                    .frame(width: 124, height: 78)
-                    .background(palette.raised, in: RoundedRectangle(cornerRadius: 20))
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                ChannelTile(name: StreamNitStyle.nameAndTag(item.title).name, url: item.artwork,
+                            width: 124, height: 78, radius: 20, textSize: 24)
                 Text(name).font(StreamNitStyle.font(30, bold: true)).lineLimit(2)
                 Spacer(minLength: 0)
                 if active {

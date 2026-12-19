@@ -125,7 +125,7 @@ struct PlayerBar<Buttons: View>: View {
                 }
                 .frame(maxHeight: .infinity)
             }
-            .frame(height: 20)
+            .frame(height: 32)
             Text(timeline.end)
         }
         .font(StreamNitStyle.font(22)).monospacedDigit()

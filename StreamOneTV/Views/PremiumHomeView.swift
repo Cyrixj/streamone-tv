@@ -235,10 +235,8 @@ struct PremiumHomeView: View {
                         if item.kind == .live {
                             let title = StreamNitStyle.displayName(item.title)
                             VStack(spacing: 12) {
-                                StreamArtwork(title: title, url: item.artwork, fill: false)
-                                    .frame(width: 250, height: 150)
-                                    .background(palette.raised, in: RoundedRectangle(cornerRadius: 34))
-                                    .clipShape(RoundedRectangle(cornerRadius: 34))
+                                ChannelTile(name: StreamNitStyle.nameAndTag(item.title).name, url: item.artwork,
+                                            width: 250, height: 150, radius: 34, textSize: 38)
                                     .overlay { RecentChannelFocus() }
                                 Text(title).font(StreamNitStyle.font(23, bold: true)).lineLimit(1)
                             }

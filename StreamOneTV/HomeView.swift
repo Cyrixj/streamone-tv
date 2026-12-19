@@ -248,7 +248,9 @@ private struct UITestXtreamService: XtreamServicing {
         LiveChannel(id: "showcase-4", name: "Harbor Weather", categoryID: "test-news"),
         LiveChannel(id: "showcase-5", name: "Public Arts", categoryID: "test-news"),
         LiveChannel(id: "showcase-6", name: "Night Radio", categoryID: "test-news"),
-        LiveChannel(id: "showcase-7", name: "City Desk", categoryID: "test-news")
+        LiveChannel(id: "showcase-7", name: "City Desk", categoryID: "test-news"),
+        LiveChannel(id: "showcase-8", name: "AL| Coast TV GOLD RAW", categoryID: "test-news"),
+        LiveChannel(id: "showcase-9", name: "Arena 1 HD", categoryID: "test-news")
     ]
 
     var accountScope: String {
@@ -336,7 +338,7 @@ private struct UITestXtreamService: XtreamServicing {
 
     func fetchShortEPG(streamID: String, limit: Int) async throws -> [EPGProgram] {
         let now = Int(Date().timeIntervalSince1970)
-        let json = "[{\"stream_id\":\"\(streamID)\",\"title\":\"Tm93IFNob3c=\",\"start_timestamp\":\"\(now - 60)\",\"stop_timestamp\":\"\(now + 3600)\"}]"
+        let json = "[{\"stream_id\":\"\(streamID)\",\"title\":\"Tm93IFNob3c=\",\"start_timestamp\":\"\(now - 60)\",\"stop_timestamp\":\"\(now + 3600)\"},{\"stream_id\":\"\(streamID)\",\"title\":\"TGF0ZXIgU2hvdw==\",\"start_timestamp\":\"\(now + 3600)\",\"stop_timestamp\":\"\(now + 7200)\"}]"
         return try XtreamListDecoder.decode(EPGProgram.self, from: Data(json.utf8), wrapperKeys: ["epg_listings"])
     }
 }

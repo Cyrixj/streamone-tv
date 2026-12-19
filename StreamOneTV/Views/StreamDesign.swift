@@ -291,7 +291,7 @@ struct StreamNitPanel: View {
                 shape.fill(palette.surface)
             } else {
                 // Video behind a playback panel can be bright, so it needs a denser tint.
-                if playback { shape.fill(palette.background.opacity(0.78)) }
+                if playback { shape.fill(palette.background.opacity(0.86)) }
                 shape.fill(LinearGradient(colors: palette.panel, startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
@@ -411,6 +411,8 @@ private struct StreamNitLogoTile: View {
                 StreamNitPlayShape().fill(.white)
                 StreamNitPlayShape().stroke(.white, style: StrokeStyle(lineWidth: 9, lineJoin: .round))
             }
+            // Without this, each of the two shapes casts its own shadow and one shows inside the triangle.
+            .compositingGroup()
             .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
         }
     }
