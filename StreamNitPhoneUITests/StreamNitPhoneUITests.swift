@@ -144,7 +144,9 @@ final class StreamNitPhoneUITests: XCTestCase {
         keep(app, "SearchKeyboard")
         field.tap()
         field.typeText("st\n")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'result-'")).firstMatch.waitForExistence(timeout: 20))
+        keep(app, "SearchTyped")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'result-'")).firstMatch.waitForExistence(timeout: 20),
+                      app.debugDescription)
         sleep(1)
         keep(app, "Search")
     }
@@ -189,7 +191,10 @@ final class StreamNitPhoneUITests: XCTestCase {
         }
         password.typeText("example")
         keep(app, "LoginPassword")
-        XCTAssertEqual((password.value as? String)?.count, 7)
+        XCTAssertEqual(app.staticTexts["passwordLength"].label, "7 characters", app.debugDescription)
+        username.tap()
+        username.typeText("viewer")
+        XCTAssertEqual(username.value as? String, "viewer")
     }
 
     func testLoginShowsItsFields() {

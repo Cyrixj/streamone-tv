@@ -83,6 +83,10 @@ struct PhoneLoginView: View {
                     .fixedSize().accessibilityIdentifier("rememberLoginToggle")
             }
             .padding(.top, layout(8))
+            #if STREAMONE_UI_TESTING
+            // iOS hides what a password field contains, also from tests.
+            Text("\(viewModel.password.count) characters").phoneFont(8).accessibilityIdentifier("passwordLength")
+            #endif
         }
     }
 

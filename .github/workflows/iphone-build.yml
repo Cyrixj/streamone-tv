@@ -12,6 +12,11 @@ on:
       - scripts/setup-mobilevlckit.sh
       - .github/workflows/iphone-build.yml
   workflow_dispatch:
+    inputs:
+      only:
+        description: Run only this test, for example testLoginShowsItsFields
+        type: string
+        default: ""
 
 concurrency:
   group: iphone-${{ github.ref }}
@@ -98,6 +103,8 @@ jobs:
         id: tests
         timeout-minutes: 40
         shell: bash
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           set -euo pipefail
           python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/fixtures" &
@@ -105,11 +112,15 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           xcrun simctl boot "${{ steps.device.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.device.outputs.udid }}" -b > /dev/null
+          # The keyboard otherwise shows an introduction that covers the keys.
+          xcrun simctl spawn "${{ steps.device.outputs.udid }}" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           xcodebuild -project StreamNitPhone/StreamNitPhone.xcodeproj -scheme StreamNitPhone -sdk iphonesimulator \
+            ${ONLY:+-only-testing:StreamNitPhoneUITests/StreamNitPhoneUITests/$ONLY} \
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/derived" \
             -resultBundlePath "$RUNNER_TEMP/phone.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test \
             > "$RUNNER_TEMP/test.log" 2>&1 && status=0 || status=$?
           grep -E "error:|Test Case .*(passed|failed)|Executed|\*\* " "$RUNNER_TEMP/test.log" | sort -u | head -80 || true
+          if [[ "$status" != 0 ]]; then grep -A90 -m1 "StreamNitPhoneUITests.swift:.*error:" "$RUNNER_TEMP/test.log" || true; fi
           exit "$status"
       - name: Print small screenshots
         if: ${{ always() && steps.tests.outcome != 'skipped' }}
