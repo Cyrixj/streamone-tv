@@ -393,7 +393,11 @@ final class PlaybackStateTests: XCTestCase {
         print("PLAYBACK_PROBE VLC MKV timeAdvanced=\(vlc.playbackSeconds > 0.6) videoOutput=\(vlc.hasVideoOutput)")
         coordinator.selectMode(.avPlayer, persist: false)
         XCTAssertNil(coordinator.vlc)
-        XCTAssertNotNil(coordinator.av)
+        // AVPlayer waits until VLC has closed its connection. The viewer sees one preparing player meanwhile.
+        XCTAssertNil(coordinator.av)
+        XCTAssertEqual(coordinator.state, .preparing)
+        let switched = await waitUntil(timeout: 3) { coordinator.av != nil }
+        XCTAssertTrue(switched, "AVPlayer did not start after VLC.")
         XCTAssertEqual(vlc.state, .idle)
         XCTAssertEqual(vlc.playbackSeconds, 0)
     }
