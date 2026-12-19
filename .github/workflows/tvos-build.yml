@@ -20,6 +20,10 @@ on:
         description: Use an Apple Silicon runner for the tvOS simulator
         type: boolean
         default: false
+      log_previews:
+        description: Print small interface screenshots into the log
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -300,6 +304,10 @@ jobs:
           xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/streamone-attachments"
           python3 scripts/export-premium-screenshots.py "$RUNNER_TEMP/streamone-attachments" "$RUNNER_TEMP/premium-screenshots"
 
+      - name: Print interface previews
+        if: ${{ always() && inputs.log_previews && steps.build.outcome == 'success' }}
+        run: bash scripts/print-screenshots.sh "$RUNNER_TEMP/premium-screenshots"
+
       - name: Upload premium interface screenshots
         if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -423,6 +431,9 @@ jobs:
           fi
           xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
           python3 scripts/export-premium-screenshots.py "$RUNNER_TEMP/attachments" "$RUNNER_TEMP/screenshots-4k"
+      - name: Print interface previews
+        if: ${{ always() && inputs.log_previews && steps.capture-4k.outcome != 'skipped' }}
+        run: bash scripts/print-screenshots.sh "$RUNNER_TEMP/screenshots-4k"
       - name: Upload 4K screenshots
         if: ${{ always() && steps.capture-4k.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
