@@ -93,7 +93,7 @@ struct PlaylistSettingsView: View {
                 Button("Disable and remove pairing", role: .destructive) { perform { await manager.disable() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Saved playlist customizations will remain on this Apple TV.")
+                Text("Saved playlist customizations will remain on this \(StreamDevice.name).")
             }
         }
         .task { manager.startDiscovery() }

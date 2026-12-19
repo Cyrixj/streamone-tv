@@ -53,6 +53,7 @@ enum MetalPlayer {
     static var isAvailable: Bool { makeBackend != nil }
 }
 
+#if os(tvOS)
 // With Match Content on, tvOS changes the TV's mode when an app plays video, and the screen goes
 // black for a second or two each time. Asking for no mode at all still left tvOS to choose one
 // that differs from the Home Screen. The app therefore asks for the mode it started in.
@@ -185,6 +186,7 @@ private final class RefreshMeter: NSObject {
         completion(TVDisplayMode.nearestRate(frames / elapsed))
     }
 }
+#endif
 
 @MainActor
 final class MetalPlaybackEngine: ObservableObject {

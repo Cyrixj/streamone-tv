@@ -1,5 +1,14 @@
 import Foundation
 
+/// How the app calls the device it runs on.
+enum StreamDevice {
+    #if os(tvOS)
+    static let name = "Apple TV"
+    #else
+    static let name = "iPhone"
+    #endif
+}
+
 enum StartupSection: String, CaseIterable, Identifiable {
     case home, live, last
     var id: String { rawValue }

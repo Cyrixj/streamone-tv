@@ -1,8 +1,12 @@
 import Combine
 import AVFoundation
 import Foundation
-import TVVLCKit
 import UIKit
+#if os(tvOS)
+import TVVLCKit
+#else
+import MobileVLCKit
+#endif
 
 enum PlaybackEngineMode: String, CaseIterable, Identifiable {
     case automatic = "Automatic"
@@ -623,7 +627,7 @@ final class VLCPlaybackEngine: ObservableObject {
 
     private func poll() {
         guard !suspended else { return }
-        // VLCMediaPlayerState follows the libVLC state enumeration in TVVLCKit 3.7.2.
+        // VLCMediaPlayerState follows the libVLC state enumeration in VLCKit 3.7.2.
         let rawState = player.state.rawValue
         if rawState == 4 { fail(reason: "VLC could not open the stream"); return }
         if rawState == 3, advanced {

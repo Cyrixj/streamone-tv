@@ -1,0 +1,68 @@
+# The iPhone app. XcodeGen turns this into StreamNitPhone.xcodeproj during the build (scripts/generate-phone-project.sh).
+# It uses the models, services and view models of the Apple TV app, so a fix there reaches both.
+name: StreamNitPhone
+options:
+  bundleIdPrefix: com.streamone
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  StreamNitPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../StreamNitPhone
+        excludes: ["project.yml", "Info.plist"]
+      - path: ../StreamOneTV/Models
+      - path: ../StreamOneTV/Services
+      - path: ../StreamOneTV/ViewModels
+      - path: ../StreamOneTV/Views/ChannelLogoImage.swift
+      - path: ../StreamOneTV/Views/PlayerBar.swift
+      - path: ../StreamOneTV/Views/PlaylistSettingsView.swift
+      - path: ../StreamOneTV/Views/StreamDesign.swift
+      - path: ../StreamOneTV/Views/VideoSurfaces.swift
+      - path: ../StreamOneTV/Resources/Quicksand.ttf
+      - path: ../StreamOneTV/Resources/Quicksand-OFL.txt
+      - path: ../Vendor/Phone/MobileVLCKit-COPYING.txt
+        buildPhase: resources
+    dependencies:
+      - framework: ../Vendor/Phone/MobileVLCKit.xcframework
+        embed: true
+        codeSign: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.streamone.phone
+        PRODUCT_NAME: StreamNit
+        PRODUCT_MODULE_NAME: StreamNitPhone
+        INFOPLIST_FILE: ../StreamNitPhone/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG STREAMONE_UI_TESTING
+  StreamNitPhoneUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [../StreamNitPhoneUITests]
+    dependencies:
+      - target: StreamNitPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.streamone.phone.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  StreamNitPhone:
+    build:
+      targets:
+        StreamNitPhone: all
+        StreamNitPhoneUITests: [test]
+    test:
+      config: Debug
+      targets: [StreamNitPhoneUITests]

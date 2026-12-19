@@ -58,7 +58,7 @@ final class AppSessionViewModel: ObservableObject {
                 loginNotice = "Saved login could not be read from Keychain."
                 restoration = .ready
             } else {
-                loginNotice = "The provider could not be reached. Your saved login is still on this Apple TV."
+                loginNotice = "The provider could not be reached. Your saved login is still on this \(StreamDevice.name)."
                 restoration = .offline
             }
         }

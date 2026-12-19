@@ -326,7 +326,7 @@ final class PlaylistManager: ObservableObject {
         fingerprint = nil
         connected = false
         devices = []
-        status = "Remote management is disabled. Saved playlist rules remain on this Apple TV."
+        status = "Remote management is disabled. Saved playlist rules remain on this \(StreamDevice.name)."
         if active { setActive(true) }
     }
 

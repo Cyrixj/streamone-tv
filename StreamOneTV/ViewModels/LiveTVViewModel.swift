@@ -260,6 +260,10 @@ final class LiveTVViewModel: ObservableObject {
         return programmes
     }
 
+    func channel(id: String) -> LiveChannel? {
+        channelIndex.position(forID: id).flatMap { channelIndex.channel(at: $0) }
+    }
+
     func playbackSource(for channel: LiveChannel) throws -> PlaybackSource? {
         try service.livePlaybackSource(for: channel)
     }

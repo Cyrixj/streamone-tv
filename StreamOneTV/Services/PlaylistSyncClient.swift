@@ -133,7 +133,7 @@ enum PlaylistConnectionError: Error, LocalizedError {
             return "Sync /v1/sync HTTP \(status): \(reason) [\(code), request \(requestID)]"
         case .otherLibrary: return "This pairing belongs to another library. Choose Forget Computer and pair again."
         case .outdated: return "The Playlist Manager on your PC is out of date. Open the latest version, then press Sync Now."
-        case .storage: return "The playlist could not be saved on this Apple TV."
+        case .storage: return "The playlist could not be saved on this \(StreamDevice.name)."
         case .invalid: return "The PC returned an invalid response."
         case .expired: return "The pairing request expired. Start a new request."
         }
@@ -243,7 +243,7 @@ final class PlaylistSyncClient {
         return fingerprint
     }
     func start(account: String) async throws -> PlaylistPairStart {
-        let body = try JSONEncoder().encode(["accountID": account, "deviceName": "Apple TV"])
+        let body = try JSONEncoder().encode(["accountID": account, "deviceName": StreamDevice.name])
         return try await request("v1/pair/start", body: body, as: PlaylistPairStart.self)
     }
     func status(_ id: String) async throws -> String? {

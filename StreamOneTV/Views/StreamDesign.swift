@@ -374,11 +374,12 @@ extension View {
 
 struct StreamNitLogo: View {
     @Environment(\.streamPalette) private var palette
+    var size: CGFloat = 84
     var body: some View {
-        HStack(spacing: 20) {
-            StreamNitLogoTile().frame(width: 84, height: 84).accessibilityHidden(true)
+        HStack(spacing: size * 20 / 84) {
+            StreamNitLogoTile(size: size).frame(width: size, height: size).accessibilityHidden(true)
             (Text("Stream").foregroundColor(.white) + Text("Nit").foregroundColor(palette.wordmark))
-                .font(StreamNitStyle.font(46, bold: true))
+                .font(StreamNitStyle.font(size * 46 / 84, bold: true))
                 .tracking(-0.5)
         }
         .foregroundStyle(.white)
@@ -392,11 +393,12 @@ struct StreamNitLogo: View {
 private struct StreamNitLogoTile: View {
     @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let size: CGFloat
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 27 / 84, style: .continuous)
         ZStack {
-            if #available(tvOS 26.0, *), !reduceTransparency {
+            if #available(tvOS 26.0, iOS 26.0, *), !reduceTransparency {
                 shape.fill(LinearGradient(colors: palette.logo.map { $0.opacity(0.55) }, startPoint: .top, endPoint: .bottom))
                     .glassEffect(.regular.tint(palette.logo[0].opacity(0.45)), in: shape)
             } else {
@@ -409,11 +411,11 @@ private struct StreamNitLogoTile: View {
                                           startRadiusFraction: 0, endRadiusFraction: 0.5))
             ZStack {
                 StreamNitPlayShape().fill(.white)
-                StreamNitPlayShape().stroke(.white, style: StrokeStyle(lineWidth: 9, lineJoin: .round))
+                StreamNitPlayShape().stroke(.white, style: StrokeStyle(lineWidth: size * 9 / 84, lineJoin: .round))
             }
             // Without this, each of the two shapes casts its own shadow and one shows inside the triangle.
             .compositingGroup()
-            .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+            .shadow(color: .black.opacity(0.22), radius: size * 5 / 84, y: size * 3 / 84)
         }
     }
 }

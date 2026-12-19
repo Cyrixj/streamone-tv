@@ -1,0 +1,530 @@
+import SwiftUI
+
+/// Shows the video fullscreen, or in a small box while the viewer browses. It is the same video view in both
+/// places, so playback does not restart when it changes size.
+struct PhonePlaybackLayer: View {
+    @Environment(\.phoneLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var player: PhonePlayer
+    @ObservedObject var engine: PlaybackCoordinator
+    @ObservedObject var live: LiveTVViewModel
+    /// In Live TV the small box is at the end of the categories, elsewhere in the right corner.
+    let besideCategories: Bool
+    @State private var pull: CGFloat = 0
+
+    private var box: CGRect {
+        let size = CGSize(width: layout(210), height: layout(56))
+        let x = besideCategories ? layout.contentLeading : layout.size.width - layout.contentTrailing - size.width
+        return CGRect(origin: CGPoint(x: x, y: layout.size.height - layout(16) - size.height), size: size)
+    }
+
+    private var frame: CGRect {
+        if player.fullscreen { return CGRect(origin: CGPoint(x: 0, y: pull), size: layout.size) }
+        return CGRect(x: box.minX + layout(6), y: box.minY + layout(6), width: layout(74), height: layout(44))
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if player.fullscreen {
+                Color.black.opacity(1 - min(0.6, pull / 500)).ignoresSafeArea()
+            } else {
+                smallBox.frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
+            }
+            video
+                .background(.black)
+                .frame(width: frame.width, height: frame.height)
+                .clipShape(RoundedRectangle(cornerRadius: player.fullscreen ? 0 : layout(15), style: .continuous))
+                .offset(x: frame.minX, y: frame.minY)
+                .allowsHitTesting(false)
+            if player.fullscreen {
+                PhonePlayerControls(player: player, engine: engine, live: live, pull: $pull, leave: leave)
+                    .opacity(pull > 0 ? 0.3 : 1)
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .persistentSystemOverlays(player.fullscreen ? .hidden : .automatic)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: player.fullscreen)
+        .onChange(of: engine.state) { state in
+            player.updateNowPlaying()
+            if case .finished = state, !player.isLive { player.playbackFinished() }
+        }
+    }
+
+    @ViewBuilder private var video: some View {
+        if let metal = engine.metal {
+            HostedVideoSurface(video: metal.videoView)
+        } else if let vlc = engine.vlc {
+            HostedVideoSurface(video: vlc.videoView)
+        } else if let av = engine.av {
+            StreamPlayerSurface(engine: av) { player.pictureInPicture.attach($0) }
+        } else {
+            Color.black
+        }
+    }
+
+    private func leave() {
+        pull = 0
+        player.fullscreen = false
+    }
+
+    private var smallBox: some View {
+        let parts = StreamNitStyle.nameAndTag(player.item?.title ?? "")
+        return HStack(spacing: 0) {
+            Button { player.fullscreen = true } label: {
+                HStack(spacing: layout(10)) {
+                    Color.clear.frame(width: layout(74))
+                    Text(player.isLive ? parts.name : player.item?.title ?? "").phoneFont(15).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, layout(6))
+                .frame(maxHeight: .infinity)
+            }
+            .buttonStyle(PhonePressStyle())
+            .accessibilityLabel("Return to \(parts.name)")
+            .accessibilityIdentifier("smallPlayer")
+            Button { player.stop() } label: {
+                Image(systemName: "xmark").font(.system(size: layout(15), weight: .bold)).frame(width: max(44, layout(44)), height: max(44, layout(44)))
+            }
+            .buttonStyle(PhonePressStyle())
+            .accessibilityLabel("Stop")
+            .accessibilityIdentifier("stopPlayback")
+        }
+        .phoneBar(radius: layout(21))
+    }
+}
+
+struct PhonePlayerControls: View {
+    enum Panel: Equatable { case channels, audio, subtitles, more }
+
+    @Environment(\.phoneLayout) private var layout
+    @Environment(\.streamPalette) private var palette
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @ObservedObject var player: PhonePlayer
+    @ObservedObject var engine: PlaybackCoordinator
+    @ObservedObject var live: LiveTVViewModel
+    @Binding var pull: CGFloat
+    let leave: () -> Void
+    @State private var visible = true
+    @State private var panel: Panel?
+    @State private var hideTask: Task<Void, Never>?
+    @State private var accent: Color?
+    /// Where the viewer drags a film to, as a part of its length.
+    @State private var scrub: Double?
+
+    private var connecting: Bool { engine.state == .preparing || engine.state == .buffering }
+
+    var body: some View {
+        ZStack {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture {
+                    if panel != nil { close() } else { setVisible(!visible) }
+                }
+                .gesture(DragGesture(minimumDistance: 24)
+                    .onChanged { value in
+                        if value.translation.height > abs(value.translation.width) || pull > 0 { pull = max(0, value.translation.height) }
+                    }
+                    .onEnded { value in
+                        if pull > layout(90) || (pull > 0 && value.predictedEndTranslation.height > layout(240)) { leave() }
+                        else { withAnimation(.easeOut(duration: 0.2)) { pull = 0 } }
+                    })
+                .accessibilityLabel("Player")
+                .accessibilityIdentifier("playbackSurface")
+                .accessibilityValue(engine.engineName + " " + stateName)
+
+            if case .failed(let message) = engine.state {
+                failure(message)
+            } else if connecting {
+                ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
+            }
+
+            if visible, panel == nil {
+                controls.transition(.opacity)
+            }
+            if let panel {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    sidePanel(panel)
+                }
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: visible)
+        .animation(.easeInOut(duration: 0.25), value: panel)
+        .onAppear { scheduleHide() }
+        .onDisappear { hideTask?.cancel() }
+        .onChange(of: engine.state) { state in
+            // Shows the player, the resolution and the sound once the stream has connected.
+            if state == .playing { setVisible(true) } else if state.isTerminal { setVisible(true) }
+        }
+        .onChange(of: player.item?.id) { _ in setVisible(true) }
+    }
+
+    private var stateName: String {
+        switch engine.state {
+        case .idle: return "idle"
+        case .preparing: return "preparing"
+        case .playing: return "playing"
+        case .buffering: return "buffering"
+        case .paused: return "paused"
+        case .finished: return "finished"
+        case .failed: return "failed"
+        }
+    }
+
+    // MARK: Showing and hiding
+
+    private func setVisible(_ value: Bool) {
+        visible = value
+        scheduleHide()
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        guard visible, !voiceOver else { return }
+        hideTask = Task { @MainActor in
+            var seconds: UInt64 = 4
+            #if STREAMONE_UI_TESTING
+            seconds = 30
+            #endif
+            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
+            // Paused or stopped video keeps its controls.
+            if engine.state == .playing, panel == nil, scrub == nil { visible = false }
+        }
+    }
+
+    private func open(_ value: Panel) {
+        hideTask?.cancel()
+        panel = value
+    }
+
+    private func close() {
+        panel = nil
+        setVisible(true)
+    }
+
+    // MARK: Controls
+
+    private var controls: some View {
+        ZStack {
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.3),
+                                   .init(color: .clear, location: 0.46), .init(color: .black.opacity(0.7), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                HStack(spacing: layout(10)) {
+                    PhoneRoundButton(title: "Back to the app", icon: "chevron.down", overVideo: true, action: leave)
+                        .accessibilityIdentifier("leavePlayer")
+                    Spacer()
+                    if engine.av != nil {
+                        PhoneAirPlayButton().frame(width: max(44, layout(44)), height: max(44, layout(44)))
+                            .background(Circle().fill(.black.opacity(0.46)))
+                        PhonePictureInPictureButton(model: player.pictureInPicture)
+                    }
+                }
+                .padding(.top, layout(20))
+                Spacer(minLength: 0)
+                bar.padding(.bottom, layout(24))
+            }
+            .padding(.horizontal, layout.playerSide)
+            center.offset(y: -layout(36))
+        }
+    }
+
+    @ViewBuilder private var center: some View {
+        if !connecting, !engine.state.isTerminal {
+            HStack(spacing: layout(34)) {
+                if engine.canSeek, !player.isLive {
+                    PhoneRoundButton(title: "Back 15 seconds", icon: "gobackward.15", size: 56, overVideo: true) { engine.seek(seconds: -15); scheduleHide() }
+                }
+                PhoneRoundButton(title: engine.state == .paused ? "Play" : "Pause", icon: engine.state == .paused ? "play.fill" : "pause.fill",
+                                 size: 76, overVideo: true) { engine.togglePlayback(); scheduleHide() }
+                    .accessibilityIdentifier("pauseButton")
+                if engine.canSeek, !player.isLive {
+                    PhoneRoundButton(title: "Forward 15 seconds", icon: "goforward.15", size: 56, overVideo: true) { engine.seek(seconds: 15); scheduleHide() }
+                }
+            }
+        }
+    }
+
+    private var bar: some View {
+        let title = player.item?.title ?? ""
+        let parts: (name: String, tag: String?) = player.isLive ? StreamNitStyle.nameAndTag(title) : (title, nil)
+        let shape = RoundedRectangle(cornerRadius: layout(30), style: .continuous)
+        return VStack(spacing: layout(11)) {
+            HStack(spacing: layout(14)) {
+                if player.isLive {
+                    ChannelTile(name: parts.name, url: player.item?.artwork, localData: player.channel?.customLogoData,
+                                width: layout(92), height: layout(54), radius: layout(18), textSize: layout(18)) { accent = $0 }
+                }
+                VStack(alignment: .leading, spacing: layout(2)) {
+                    HStack(spacing: layout(10)) {
+                        Text(parts.name).phoneFont(21).lineLimit(1)
+                        if let tag = parts.tag { Text(tag).phoneFont(11).tracking(1.4).opacity(0.8).lineLimit(1).fixedSize() }
+                        if let summary = engine.streamSummary {
+                            Text(summary).phoneFont(12).lineLimit(1).fixedSize()
+                                .padding(.horizontal, layout(9)).padding(.vertical, layout(3))
+                                .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1.5) }
+                                .accessibilityIdentifier("streamSummary")
+                        }
+                    }
+                    if player.isLive { programme }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                HStack(spacing: layout(8)) {
+                    if player.isLive {
+                        PhonePill(title: "Channels", icon: "line.3.horizontal", kind: .primary) { open(.channels) }
+                            .accessibilityIdentifier("openChannels")
+                    }
+                    if !engine.subtitleTracks.isEmpty {
+                        PhoneRoundButton(title: "Subtitles", icon: "captions.bubble") { open(.subtitles) }
+                    }
+                    if engine.audioTracks.count > 1 {
+                        PhoneRoundButton(title: "Audio", icon: "waveform") { open(.audio) }
+                    }
+                    PhoneRoundButton(title: "More", icon: "ellipsis") { open(.more) }
+                        .accessibilityIdentifier("openMore")
+                }
+            }
+            timeline
+        }
+        .padding(EdgeInsets(top: layout(11), leading: layout(player.isLive ? 11 : 22), bottom: layout(12), trailing: layout(16)))
+        .background {
+            shape.fill(LinearGradient(colors: palette.bar, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+        }
+    }
+
+    private var programme: some View {
+        let info = player.programmes
+        return HStack(spacing: layout(12)) {
+            if let current = info.current {
+                Text(current.title).lineLimit(1)
+                if let next = info.next { Text("Next \(next.title)").foregroundStyle(.white.opacity(0.74)).lineLimit(1) }
+            } else {
+                Text(info.loading ? " " : "No programme information").foregroundStyle(.white.opacity(0.74))
+            }
+        }
+        .phoneFont(15, bold: false)
+    }
+
+    @ViewBuilder private var timeline: some View {
+        if player.isLive {
+            if player.programmes.current != nil {
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    if let line = PlayerTimeline.programme(player.programmes.current, at: context.date) {
+                        HStack(spacing: layout(12)) {
+                            Text(line.start)
+                            PhoneProgressLine(value: line.fraction, color: accent ?? palette.accent, height: layout(5))
+                            Text(line.end)
+                        }
+                        .phoneFont(13, bold: false).monospacedDigit().foregroundStyle(.white.opacity(0.74))
+                        .padding(.horizontal, layout(5))
+                    }
+                }
+            }
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                if let position = engine.position { scrubber(position) }
+            }
+        }
+    }
+
+    private func scrubber(_ position: (seconds: Double, duration: Double)) -> some View {
+        let shown = scrub ?? position.seconds / position.duration
+        let line = PlayerTimeline.position(shown * position.duration, of: position.duration)
+        return HStack(spacing: layout(12)) {
+            Text(line?.start ?? "")
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack(alignment: .leading) {
+                    PhoneProgressLine(value: shown, color: palette.accent, height: layout(5))
+                    Circle().fill(.white).frame(width: layout(16), height: layout(16)).offset(x: width * shown - layout(8))
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard engine.canSeek else { return }
+                        hideTask?.cancel()
+                        scrub = min(1, max(0, value.location.x / max(1, width)))
+                    }
+                    .onEnded { _ in
+                        guard let scrub else { return }
+                        engine.seek(seconds: Int32(scrub * position.duration - position.seconds))
+                        // Keeps the knob in place until the player has arrived.
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 900_000_000)
+                            self.scrub = nil
+                            scheduleHide()
+                        }
+                    })
+            }
+            .frame(height: layout(26))
+            .accessibilityElement()
+            .accessibilityLabel("Position")
+            .accessibilityValue(line?.start ?? "")
+            .accessibilityAdjustableAction { engine.seek(seconds: $0 == .increment ? 15 : -15) }
+            Text(line?.end ?? "")
+        }
+        .phoneFont(13, bold: false).monospacedDigit().foregroundStyle(.white.opacity(0.8))
+        .padding(.horizontal, layout(5))
+    }
+
+    private func failure(_ message: String) -> some View {
+        VStack(spacing: layout(14)) {
+            Text(message).phoneFont(16).multilineTextAlignment(.center).accessibilityIdentifier("playbackFailure")
+            HStack(spacing: layout(10)) {
+                PhonePill(title: "Try again", kind: .primary) { engine.retry() }
+                PhonePill(title: "Details") { open(.more) }
+                PhonePill(title: "Close") { player.stop() }
+            }
+        }
+        .padding(layout(22))
+        .frame(maxWidth: layout(420))
+        .phoneBar(radius: layout(28))
+        .offset(y: -layout(36))
+    }
+
+    // MARK: Panels at the right edge
+
+    private func sidePanel(_ panel: Panel) -> some View {
+        let trailing = max(layout(20), layout.cameraOnLeft ? layout(24) : layout.sideMargin)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: layout(34), bottomLeadingRadius: layout(34), style: .continuous)
+        let title: (name: String, tag: String?)
+        switch panel {
+        case .channels: title = StreamNitStyle.nameAndTag(live.selectionTitle, isCategory: true)
+        case .audio: title = ("Audio", nil)
+        case .subtitles: title = ("Subtitles", nil)
+        case .more: title = ("More", nil)
+        }
+        return VStack(spacing: layout(6)) {
+            HStack(alignment: .firstTextBaseline, spacing: layout(9)) {
+                Text(title.name).phoneFont(19).lineLimit(1)
+                if let tag = title.tag { Text(tag).phoneFont(11).tracking(1.4).opacity(0.8).lineLimit(1) }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, layout(8))
+            .padding(.trailing, 44)
+            .frame(height: max(44, layout(44)))
+            .overlay(alignment: .trailing) {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: layout(16), weight: .bold)).frame(width: 44, height: 44)
+                }
+                .buttonStyle(PhonePressStyle())
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("closePanel")
+            }
+            switch panel {
+            case .channels:
+                PhoneChannelList(viewModel: live, player: player, height: 60, topSpace: 0) { channel in
+                    player.play(channel)
+                }
+            case .audio:
+                choices([("Automatic", nil)] + engine.audioTracks.enumerated().map { ($0.element, $0.offset) }) { engine.selectAudioTrack(at: $0) }
+            case .subtitles:
+                choices([("Off", nil)] + engine.subtitleTracks.enumerated().map { ($0.element, $0.offset) }) { engine.selectSubtitleTrack(at: $0) }
+            case .more:
+                PhoneStreamDetails(engine: engine, player: player, live: live)
+            }
+        }
+        .padding(.top, layout(12))
+        .padding(.leading, layout(14))
+        .padding(.trailing, trailing)
+        .frame(width: layout(356) + trailing)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background {
+            shape.fill(palette.background.opacity(0.55))
+                .overlay { shape.fill(LinearGradient(colors: palette.bar, startPoint: .topLeading, endPoint: .bottomTrailing)) }
+                .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
+        }
+        .clipShape(shape)
+        .accessibilityAction(.escape, close)
+    }
+
+    private func choices(_ values: [(title: String, index: Int?)], select: @escaping (Int?) -> Void) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: layout(7)) {
+                ForEach(values.indices, id: \.self) { position in
+                    Button { select(values[position].index); close() } label: {
+                        Text(values[position].title).phoneFont(16).lineLimit(1)
+                            .padding(.horizontal, layout(18))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: layout(50))
+                            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: layout(19), style: .continuous))
+                    }
+                    .buttonStyle(PhonePressStyle())
+                }
+            }
+            .padding(.bottom, layout(24))
+        }
+    }
+}
+
+private struct PhonePictureInPictureButton: View {
+    @ObservedObject var model: PhonePictureInPicture
+    var body: some View {
+        if model.isAvailable {
+            PhoneRoundButton(title: "Picture in Picture", icon: "pip.enter", overVideo: true) { model.start() }
+        }
+    }
+}
+
+/// The player choice and what is known about the stream. It shows no addresses, because they contain the login.
+private struct PhoneStreamDetails: View {
+    @Environment(\.phoneLayout) private var layout
+    @ObservedObject var engine: PlaybackCoordinator
+    @ObservedObject var player: PhonePlayer
+    @ObservedObject var live: LiveTVViewModel
+
+    var body: some View {
+        let info = engine.diagnostics
+        let video = info.video
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: layout(12)) {
+                if let channel = player.channel {
+                    PhonePill(title: live.isFavorite(channel) ? "Remove from favourites" : "Add to favourites",
+                              icon: live.isFavorite(channel) ? "heart.fill" : "heart") { live.toggleFavorite(channel) }
+                }
+                Text("Player").phoneFont(15).foregroundStyle(StreamDesign.muted)
+                HStack(spacing: layout(8)) {
+                    ForEach(PlaybackEngineMode.available) { mode in
+                        PhonePill(title: mode.rawValue, kind: engine.mode == mode ? .selected : .plain) { engine.selectMode(mode) }
+                    }
+                }
+                Text("Stream").phoneFont(15).foregroundStyle(StreamDesign.muted)
+                VStack(spacing: layout(7)) {
+                    line("Playing with", engine.engineName)
+                    line("Status", info.reason)
+                    line("Resolution", video.resolution)
+                    line("Video", video.videoCodec)
+                    line("Sound", video.audioCodec)
+                    line("Frames per second", video.frameRate.map { $0.formatted(.number.precision(.fractionLength(0...2))) })
+                    line("HDR", video.hdr)
+                    line("Time to start", info.startupSeconds.map { $0.formatted(.number.precision(.fractionLength(1))) + " s" })
+                    line("Dropped frames", video.dropped.map(String.init))
+                }
+                if !info.failures.isEmpty {
+                    Text("Earlier attempts").phoneFont(15).foregroundStyle(StreamDesign.muted)
+                    ForEach(Array(info.failures.enumerated()), id: \.offset) { _, text in
+                        Text(text).phoneFont(13, bold: false).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.horizontal, layout(8))
+            .padding(.bottom, layout(24))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private func line(_ title: String, _ value: String?) -> some View {
+        if let value {
+            HStack(alignment: .firstTextBaseline, spacing: layout(12)) {
+                Text(title).foregroundStyle(StreamDesign.muted)
+                Spacer(minLength: 0)
+                Text(value).multilineTextAlignment(.trailing)
+            }
+            .phoneFont(14, bold: false)
+        }
+    }
+}

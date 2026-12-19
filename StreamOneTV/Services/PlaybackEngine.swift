@@ -688,7 +688,11 @@ final class AVPlayerPlaybackEngine: PlaybackEngine {
         }
         let size = item.presentationSize
         let hasDimensions = size.width > 0 && size.height > 0
-        let layerReady = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
+        var layerReady = videoLayer?.player === player && videoLayer?.isReadyForDisplay == true
+        #if os(iOS)
+        // With AirPlay the picture is on another screen.
+        if player.isExternalPlaybackActive { layerReady = true }
+        #endif
         info.outputAvailable = layerReady
         let layout: PlaybackTrackLayout = hasDimensions || videoTrack != nil || layerReady ? .video :
             (audioTrack != nil && itemTracks.allSatisfy { $0.assetTrack != nil } ? .audioOnly : .unknown)

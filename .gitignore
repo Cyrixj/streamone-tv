@@ -64,3 +64,6 @@ credentials/
 *.keystore
 **/bin/
 **/obj/
+
+# Generated from StreamNitPhone/project.yml
+StreamNitPhone/StreamNitPhone.xcodeproj/

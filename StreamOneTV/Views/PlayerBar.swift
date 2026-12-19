@@ -31,6 +31,7 @@ struct PlayerTimeline: Equatable {
     }
 }
 
+#if os(tvOS)
 /// The bar at the bottom of the player. Without buttons it announces the channel after a switch.
 struct PlayerBar<Buttons: View>: View {
     @Environment(\.streamPalette) private var palette
@@ -178,3 +179,4 @@ private struct PlayerBarButtonLabel: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
     }
 }
+#endif

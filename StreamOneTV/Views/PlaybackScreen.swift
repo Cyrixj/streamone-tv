@@ -556,24 +556,6 @@ private struct PlaybackSurfaceButtonStyle: ButtonStyle {
     }
 }
 
-private final class StreamPlayerLayerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-}
-
-private struct StreamPlayerSurface: UIViewRepresentable {
-    let engine: AVPlayerPlaybackEngine
-    func makeUIView(context: Context) -> StreamPlayerLayerView {
-        let view = StreamPlayerLayerView()
-        view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspect
-        engine.attachVideoLayer(view.playerLayer)
-        return view
-    }
-    func updateUIView(_ view: StreamPlayerLayerView, context: Context) { engine.attachVideoLayer(view.playerLayer) }
-    static func dismantleUIView(_ view: StreamPlayerLayerView, coordinator: ()) { view.playerLayer.player = nil }
-}
-
 private struct PlaybackDiagnosticsView: View {
     @ObservedObject var engine: PlaybackCoordinator
     let palette: StreamPalette
@@ -743,41 +725,6 @@ private struct PlaybackDiagnosticsView: View {
         case .failed: return "Failed"
         }
     }
-}
-
-// Each VLC or Metal engine owns its view. SwiftUI keeps this container when one engine replaces
-// another, so the container has to swap the hosted view itself.
-final class VLCContainerView: UIView {
-    private weak var hosted: UIView?
-
-    func host(_ video: UIView) {
-        // A view this container already showed may have moved to a newer one. Leave it there.
-        if hosted === video, video.superview != nil { return }
-        if hosted !== video, hosted?.superview === self { hosted?.removeFromSuperview() }
-        hosted = video
-        video.frame = bounds
-        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(video)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if let hosted, hosted.superview === self, hosted.frame != bounds { hosted.frame = bounds }
-    }
-}
-
-private struct HostedVideoSurface: UIViewRepresentable {
-    let video: UIView
-
-    func makeUIView(context: Context) -> VLCContainerView {
-        let container = VLCContainerView()
-        container.clipsToBounds = true
-        container.backgroundColor = .black
-        container.host(video)
-        return container
-    }
-
-    func updateUIView(_ container: VLCContainerView, context: Context) { container.host(video) }
 }
 
 private enum TrackPicker: Equatable {
