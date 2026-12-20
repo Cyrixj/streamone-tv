@@ -18,6 +18,15 @@ final class PhoneMetalBackend: MetalPlayerBackend {
         self.isLive = isLive
         // Stream addresses contain credentials, so keep the library's log quiet.
         KSOptions.logLevel = .panic
+        #if STREAMONE_UI_TESTING
+        // Tests play generated files from this computer only.
+        if let path = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYER_LOG"],
+           let file = FileHandle(forWritingAtPath: path) {
+            file.seekToEndOfFile()
+            KSOptions.logLevel = .verbose
+            KSOptions.logger = FileLog(fileHandle: file)
+        }
+        #endif
         let options = KSOptions()
         options.isSecondOpen = true
         options.registerRemoteControll = false

@@ -10,6 +10,7 @@ final class StreamNitPhoneUITests: XCTestCase {
                         arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = ["STREAMONE_UI_TESTING_AUTHENTICATED": "1", "STREAMONE_UI_TESTING_SHOWCASE": "1",
+                                 "STREAMONE_UI_TESTING_PLAYER_LOG": "/tmp/streamnit-player.log",
                                  "STREAMONE_UI_TESTING_SCOPE": UUID().uuidString].merging(extra) { $1 }
         app.launchArguments = ["-StreamOneTV.appearance", theme, "-StreamOneTV.startupSection", "last", "-StreamOneTV.lastSection", section] + arguments
         app.launch()

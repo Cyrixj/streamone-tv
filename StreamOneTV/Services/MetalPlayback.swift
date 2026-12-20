@@ -230,6 +230,8 @@ final class MetalPlaybackEngine: ObservableObject {
     private var stopped = false
     private var lastReconnectAt: TimeInterval?
     private(set) var failedWithoutPicture = false
+    private var startedFromSavedPosition = false
+    private var startsAtBeginning = false
     private var pollTask: Task<Void, Never>?
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?, parentID: String?,
@@ -360,10 +362,11 @@ final class MetalPlaybackEngine: ObservableObject {
                                           reason: "Connecting to stream", failures: attempts > 1 ? diagnostics.failures : [])
         setState(.preparing, reason: "Connecting to stream")
         var start = 0.0
-        if resumeEnabled, let progressID, let record = progressStore?.record(for: progressID),
+        if resumeEnabled, !startsAtBeginning, let progressID, let record = progressStore?.record(for: progressID),
            record.position > 5, record.duration > record.position + 20 {
             start = record.position
         }
+        startedFromSavedPosition = start > 0
         let player = makeBackend(source.urls[index], isLive, start)
         let current = generation
         player.onEvent = { [weak self] event in
@@ -384,6 +387,12 @@ final class MetalPlaybackEngine: ObservableObject {
             if !paused { backend?.play() }
         case .finished:
             if isLive { fail(reason: "Live stream ended"); return }
+            if startedFromSavedPosition, !advanced {
+                // The file is shorter than before, so the saved position is past its end.
+                startsAtBeginning = true
+                install()
+                return
+            }
             saveProgress()
             pollTask?.cancel()
             setState(.finished, reason: "Playback finished")
