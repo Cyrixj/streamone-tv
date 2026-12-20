@@ -23,11 +23,12 @@ final class StreamNitPhoneUITests: XCTestCase {
         add(attachment)
     }
 
-    private func waitForPlaying(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    private func waitForPlaying(_ app: XCUIApplication, with engine: String = "Metal", file: StaticString = #filePath, line: UInt = #line) {
         let surface = app.descendants(matching: .any)["playbackSurface"]
         XCTAssertTrue(surface.waitForExistence(timeout: 10), file: file, line: line)
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH 'playing'"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 60), .completed, "\(surface.value ?? "")", file: file, line: line)
+        XCTAssertEqual(surface.value as? String, engine + " playing", file: file, line: line)
     }
 
     func testHomeOpensAChannelAndReturnsToTheSmallPlayer() {
@@ -88,8 +89,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
         channel.tap()
-        waitForPlaying(app)
-        XCTAssertTrue((app.descendants(matching: .any)["playbackSurface"].value as? String ?? "").hasPrefix("VLC"))
+        waitForPlaying(app, with: "VLC")
         sleep(1)
         keep(app, "PlayerVLC")
         app.buttons["leavePlayer"].tap()

@@ -31,8 +31,7 @@ final class PhonePlayer: ObservableObject {
         observers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.pictureInPicture.isActive,
-                          self.engine?.av?.player.isExternalPlaybackActive != true else { return }
+                    guard let self, !self.pictureInPicture.isActive else { return }
                     self.engine?.enterBackground()
                 }
             },
@@ -164,7 +163,7 @@ final class PhonePlayer: ObservableObject {
     }
 }
 
-/// The small window over other apps. iOS offers it only for AVPlayer.
+/// The small window over other apps. The Metal player supports it, VLC does not.
 @MainActor
 final class PhonePictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     @Published private(set) var isActive = false
@@ -173,13 +172,12 @@ final class PhonePictureInPicture: NSObject, ObservableObject, AVPictureInPictur
     var closed: (() -> Void)?
     private var controller: AVPictureInPictureController?
 
-    func attach(_ layer: AVPlayerLayer) {
-        guard AVPictureInPictureController.isPictureInPictureSupported(), controller?.playerLayer !== layer else { return }
-        controller = AVPictureInPictureController(playerLayer: layer)
+    func attach(_ new: AVPictureInPictureController?) {
+        guard AVPictureInPictureController.isPictureInPictureSupported(), controller !== new else { return }
+        controller = new
         controller?.delegate = self
         controller?.canStartPictureInPictureAutomaticallyFromInline = true
-        // Called while SwiftUI builds the view, which may not change observed values.
-        DispatchQueue.main.async { [weak self] in self?.isAvailable = self?.controller != nil }
+        isAvailable = controller != nil
     }
 
     func detach() {
@@ -212,15 +210,4 @@ final class PhonePictureInPicture: NSObject, ObservableObject, AVPictureInPictur
         MainActor.assumeIsolated { restore?() }
         completionHandler(true)
     }
-}
-
-struct PhoneAirPlayButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView {
-        let view = AVRoutePickerView()
-        view.prioritizesVideoDevices = true
-        view.tintColor = .white
-        view.activeTintColor = .white
-        return view
-    }
-    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }

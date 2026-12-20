@@ -3,7 +3,7 @@ import AVKit
 import Combine
 import Foundation
 import UIKit
-#if canImport(KSPlayer) && !targetEnvironment(simulator)
+#if os(tvOS) && canImport(KSPlayer) && !targetEnvironment(simulator)
 import KSPlayer
 #endif
 
@@ -22,6 +22,7 @@ struct MetalPlayerSnapshot {
     var hasAudioTrack = false
     var details = PlaybackVideoDiagnostics()
     var audioTracks: [String] = []
+    var subtitleTracks: [String] = []
 }
 
 // Separates the engine's rules from KSPlayer, so they can be tested without it.
@@ -36,6 +37,14 @@ protocol MetalPlayerBackend: AnyObject {
     func seek(to seconds: Double)
     func selectAudioTrack(at index: Int)
     func snapshot() -> MetalPlayerSnapshot
+    func selectSubtitleTrack(at index: Int?)
+    var pictureInPicture: AVPictureInPictureController? { get }
+}
+
+// Only the iPhone has these so far.
+extension MetalPlayerBackend {
+    func selectSubtitleTrack(at index: Int?) {}
+    var pictureInPicture: AVPictureInPictureController? { nil }
 }
 
 @MainActor
@@ -43,7 +52,7 @@ enum MetalPlayer {
     typealias Factory = (_ url: URL, _ isLive: Bool, _ startPosition: Double) -> MetalPlayerBackend
 
     static var makeBackend: Factory? = {
-        #if canImport(KSPlayer) && !targetEnvironment(simulator)
+        #if os(tvOS) && canImport(KSPlayer) && !targetEnvironment(simulator)
         return { KSPlayerBackend(url: $0, isLive: $1, startPosition: $2) }
         #else
         return nil
@@ -193,6 +202,7 @@ final class MetalPlaybackEngine: ObservableObject {
     @Published private(set) var state: PlaybackState = .idle
     @Published private(set) var diagnostics = PlaybackDiagnostics()
     @Published private(set) var audioTracks: [String] = []
+    @Published private(set) var subtitleTracks: [String] = []
     let videoView = UIView(frame: .zero)
     private let makeBackend: MetalPlayer.Factory
     private var backend: MetalPlayerBackend?
@@ -294,6 +304,10 @@ final class MetalPlaybackEngine: ObservableObject {
         backend?.selectAudioTrack(at: index ?? 0)
     }
 
+    func selectSubtitleTrack(at index: Int?) { backend?.selectSubtitleTrack(at: index) }
+
+    var pictureInPicture: AVPictureInPictureController? { backend?.pictureInPicture }
+
     func suspend() {
         guard !stopped, !suspended, !paused, !state.isTerminal else { return }
         suspended = true
@@ -341,6 +355,7 @@ final class MetalPlaybackEngine: ObservableObject {
         failedWithoutPicture = false
         position = 0
         audioTracks = []
+        subtitleTracks = []
         diagnostics = PlaybackDiagnostics(format: source.formats[index], attempts: attempts,
                                           reason: "Connecting to stream", failures: attempts > 1 ? diagnostics.failures : [])
         setState(.preparing, reason: "Connecting to stream")
@@ -422,6 +437,7 @@ final class MetalPlaybackEngine: ObservableObject {
         info.outputAvailable = presenting
         if diagnostics.video != info { diagnostics.video = info }
         if audioTracks != snapshot.audioTracks { audioTracks = snapshot.audioTracks }
+        if subtitleTracks != snapshot.subtitleTracks { subtitleTracks = snapshot.subtitleTracks }
     }
 
     private func fail(reason: String, reconnect: Bool = true) {
@@ -462,7 +478,7 @@ final class MetalPlaybackEngine: ObservableObject {
     }
 }
 
-#if canImport(KSPlayer) && !targetEnvironment(simulator)
+#if os(tvOS) && canImport(KSPlayer) && !targetEnvironment(simulator)
 private final class MetalPlayerOptions: KSOptions {
     // KSPlayer switches the TV's display mode here and nowhere else. See TVDisplayMode.
     override func updateVideo(refreshRate: Float, isDovi: Bool, formatDescription: CMFormatDescription) {}

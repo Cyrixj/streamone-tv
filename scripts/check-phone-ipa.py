@@ -27,7 +27,8 @@ def main(ipa):
         assert info["NSAppTransportSecurity"]["NSAllowsArbitraryLoads"] is True
         assert info.get("CFBundleIcons"), "the icon is missing"
         assert (app / "Assets.car").stat().st_size > 0
-        for name in ("Quicksand.ttf", "MobileVLCKit-COPYING.txt", "Frameworks/MobileVLCKit.framework/MobileVLCKit"):
+        for name in ("Quicksand.ttf", "MobileVLCKit-COPYING.txt", "KSPlayer-LICENSE.txt", "FFmpegKit-LICENSE.txt",
+                     "KSPlayer_KSPlayer.bundle/default.metallib", "Frameworks/MobileVLCKit.framework/MobileVLCKit"):
             assert (app / name).is_file(), name
         secret = {".mobileprovision", ".provisionprofile", ".p12", ".p8", ".pem", ".cer", ".key"}
         assert not [path for path in app.rglob("*") if path.suffix.lower() in secret], "signing files found"

@@ -46,6 +46,7 @@ struct PhonePlaybackLayer: View {
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: player.fullscreen)
         .onChange(of: engine.state) { state in
             player.updateNowPlaying()
+            if state == .playing { player.pictureInPicture.attach(engine.metal?.pictureInPicture) }
             if case .finished = state, !player.isLive { player.playbackFinished() }
         }
     }
@@ -56,7 +57,7 @@ struct PhonePlaybackLayer: View {
         } else if let vlc = engine.vlc {
             HostedVideoSurface(video: vlc.videoView)
         } else if let av = engine.av {
-            StreamPlayerSurface(engine: av) { player.pictureInPicture.attach($0) }
+            StreamPlayerSurface(engine: av)
         } else {
             Color.black
         }
@@ -216,11 +217,7 @@ struct PhonePlayerControls: View {
                     PhoneRoundButton(title: "Back to the app", icon: "chevron.down", overVideo: true, action: leave)
                         .accessibilityIdentifier("leavePlayer")
                     Spacer()
-                    if engine.av != nil {
-                        PhoneAirPlayButton().frame(width: max(44, layout(44)), height: max(44, layout(44)))
-                            .background(Circle().fill(.black.opacity(0.46)))
-                        PhonePictureInPictureButton(model: player.pictureInPicture)
-                    }
+                    if engine.metal != nil { PhonePictureInPictureButton(model: player.pictureInPicture) }
                 }
                 .padding(.top, layout(20))
                 Spacer(minLength: 0)

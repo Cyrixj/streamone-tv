@@ -31,10 +31,16 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: Vendor/PhoneMetal
+          key: phone-metal-${{ hashFiles('scripts/setup-phone-metal-player.sh') }}
       - name: Prepare MobileVLCKit and the project
         run: |
           bash scripts/setup-mobilevlckit.sh
+          bash scripts/setup-phone-metal-player.sh
           bash scripts/generate-phone-project.sh
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           /usr/libexec/PlistBuddy -c "Add :StreamNitCommit string ${GITHUB_SHA:0:7}" StreamNitPhone/Info.plist
       - name: Build for iPhone
         shell: bash
@@ -72,12 +78,18 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: Vendor/PhoneMetal
+          key: phone-metal-${{ hashFiles('scripts/setup-phone-metal-player.sh') }}
       - name: Prepare MobileVLCKit, the project and test media
         shell: bash
         run: |
           set -euo pipefail
           bash scripts/setup-mobilevlckit.sh
+          bash scripts/setup-phone-metal-player.sh
           bash scripts/generate-phone-project.sh
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           bash scripts/setup-playback-fixture-tools.sh "$RUNNER_TEMP/tools"
           PATH="$RUNNER_TEMP/tools:$PATH" python3 scripts/playback_fixtures.py generate "$RUNNER_TEMP/fixtures"
       - name: Choose the simulator

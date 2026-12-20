@@ -15,7 +15,14 @@ enum PlaybackEngineMode: String, CaseIterable, Identifiable {
     case vlc = "VLC"
     var id: String { rawValue }
 
-    @MainActor static var available: [Self] { allCases.filter { $0 != .metal || MetalPlayer.isAvailable } }
+    @MainActor static var available: [Self] {
+        #if os(iOS)
+        // The owner's channels showed no picture with AVPlayer, so the iPhone app does not use it.
+        return allCases.filter { $0 != .avPlayer && ($0 != .metal || MetalPlayer.isAvailable) }
+        #else
+        return allCases.filter { $0 != .metal || MetalPlayer.isAvailable }
+        #endif
+    }
 }
 
 // The order Automatic uses for live TV. Films and series start with AVPlayer, which supports
@@ -38,7 +45,13 @@ enum PlaybackEngineOrder {
     @MainActor static func plan(isLive: Bool, hasNativeCandidate: Bool, remembered: PlaybackEngineMode?,
                                 saved: String = UserDefaults.standard.string(forKey: ConnectionPreferences.engineOrderKey) ?? "")
         -> [PlaybackEngineMode] {
-        var plan = (isLive ? parse(saved) : [.avPlayer, .vlc, .metal]).filter(PlaybackEngineMode.available.contains)
+        #if os(iOS)
+        // Metal shows subtitles on the iPhone, so films also start with it.
+        let films: [PlaybackEngineMode] = [.metal, .vlc]
+        #else
+        let films: [PlaybackEngineMode] = [.avPlayer, .vlc, .metal]
+        #endif
+        var plan = (isLive ? parse(saved) : films).filter(PlaybackEngineMode.available.contains)
         if !hasNativeCandidate { plan.removeAll { $0 == .avPlayer } }
         if let remembered, plan.contains(remembered) { plan = [remembered] + plan.filter { $0 != remembered } }
         return plan
@@ -83,6 +96,10 @@ final class PlaybackCoordinator: ObservableObject {
         self.resumeEnabled = resumeEnabled
         self.compatibility = compatibility ?? progressStore.map { PlaybackCompatibilityStore(accountScope: $0.accountScope) }
         mode = initialMode ?? PlaybackEngineMode(rawValue: UserDefaults.standard.string(forKey: ConnectionPreferences.playbackModeKey) ?? "") ?? .automatic
+        #if os(iOS)
+        // AVPlayer may have been chosen in an earlier version.
+        if mode == .avPlayer { mode = .automatic }
+        #endif
         interruptionObserver = NotificationCenter.default
             .publisher(for: AVAudioSession.interruptionNotification)
             .sink { [weak self] note in
@@ -110,7 +127,7 @@ final class PlaybackCoordinator: ObservableObject {
         return info
     }
     var audioTracks: [String] { metal?.audioTracks ?? vlc?.audioTracks ?? av?.audioTracks ?? [] }
-    var subtitleTracks: [String] { metal != nil ? [] : vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
+    var subtitleTracks: [String] { metal?.subtitleTracks ?? vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
     var engineName: String { metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
 
     // Player, resolution and sound, once a picture is playing.
@@ -221,7 +238,8 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func selectSubtitleTrack(at index: Int?) {
-        if let vlc { vlc.selectSubtitleTrack(at: index) } else { av?.selectSubtitleTrack(at: index) }
+        if let metal { metal.selectSubtitleTrack(at: index) }
+        else if let vlc { vlc.selectSubtitleTrack(at: index) } else { av?.selectSubtitleTrack(at: index) }
     }
 
     func load(_ item: PlaybackQueueItem) {

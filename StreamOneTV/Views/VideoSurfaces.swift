@@ -9,14 +9,11 @@ final class StreamPlayerLayerView: UIView {
 
 struct StreamPlayerSurface: UIViewRepresentable {
     let engine: AVPlayerPlaybackEngine
-    /// Receives the layer, for Picture in Picture on the iPhone.
-    var onLayer: ((AVPlayerLayer) -> Void)? = nil
     func makeUIView(context: Context) -> StreamPlayerLayerView {
         let view = StreamPlayerLayerView()
         view.backgroundColor = .black
         view.playerLayer.videoGravity = .resizeAspect
         engine.attachVideoLayer(view.playerLayer)
-        onLayer?(view.playerLayer)
         return view
     }
     func updateUIView(_ view: StreamPlayerLayerView, context: Context) { engine.attachVideoLayer(view.playerLayer) }
