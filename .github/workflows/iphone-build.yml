@@ -70,8 +70,9 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP/StreamNit-iPhone-unsigned.ipa"
       - uses: actions/upload-artifact@v7
         with:
-          name: StreamNit-iPhone-unsigned-IPA
           path: ${{ runner.temp }}/StreamNit-iPhone-unsigned.ipa
+          # The owner downloads the IPA itself on his phone, without a ZIP around it.
+          archive: false
           if-no-files-found: error
 
   tests:
