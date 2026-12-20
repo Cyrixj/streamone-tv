@@ -42,6 +42,8 @@ targets:
         embed: true
         codeSign: false
       - package: KSPlayer
+        embed: true
+        codeSign: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.streamone.phone

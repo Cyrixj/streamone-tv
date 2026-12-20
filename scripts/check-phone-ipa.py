@@ -28,8 +28,16 @@ def main(ipa):
         assert info.get("CFBundleIcons"), "the icon is missing"
         assert (app / "Assets.car").stat().st_size > 0
         for name in ("Quicksand.ttf", "MobileVLCKit-COPYING.txt", "KSPlayer-LICENSE.txt", "FFmpegKit-LICENSE.txt",
-                     "KSPlayer_KSPlayer.bundle/default.metallib", "Frameworks/MobileVLCKit.framework/MobileVLCKit"):
+                     "Frameworks/KSPlayer.framework/KSPlayer", "Frameworks/MobileVLCKit.framework/MobileVLCKit"):
             assert (app / name).is_file(), name
+        assert list(app.rglob("KSPlayer_KSPlayer.bundle/default.metallib")), "the Metal player's shaders are missing"
+        for name in ("StreamNit", "Frameworks/KSPlayer.framework/KSPlayer"):
+            # Both VLC and KSPlayer bring FFmpeg, in different versions.
+            wrong = [line for line in run("xcrun", "dyld_info", "-imports", str(app / name)).splitlines()
+                     if "MobileVLCKit" in line and re.search(r"\b_(av|sws|swr)", line)]
+            assert not wrong, (name, wrong[:5])
+        imports = run("xcrun", "dyld_info", "-imports", str(app / "Frameworks/KSPlayer.framework/KSPlayer"))
+        print("FFmpeg used by the Metal player:", sorted(set(re.findall(r"_av_find_best_stream.*", imports))) or "linked inside")
         secret = {".mobileprovision", ".provisionprofile", ".p12", ".p8", ".pem", ".cer", ".key"}
         assert not [path for path in app.rglob("*") if path.suffix.lower() in secret], "signing files found"
         images = 0

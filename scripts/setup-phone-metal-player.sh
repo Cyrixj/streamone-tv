@@ -7,7 +7,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 destination="$root/Vendor/PhoneMetal"
 ksplayer="08d31506c58b6e566d5648f52e9d0c7e32f6f883"
 ffmpegkit="b80cde8f476bbc374310e9a34e2cf17104705030"
-version="KSPlayer $ksplayer FFmpegKit $ffmpegkit 1"
+version="KSPlayer $ksplayer FFmpegKit $ffmpegkit 2"
 
 if [[ -d "$destination" ]]; then
   if [[ -f "$destination/version.txt" && "$(cat "$destination/version.txt")" == "$version" ]]; then
@@ -74,12 +74,14 @@ let package = Package(
     ]
 )
 """)
+# A library of its own, because MobileVLCKit exports the functions of another FFmpeg version. In one binary with
+# the app, KSPlayer would call those.
 (root / "KSPlayer/Package.swift").write_text("""// swift-tools-version:5.9
 import PackageDescription
 
 let package = Package(
     name: "KSPlayer", defaultLocalization: "en", platforms: [.iOS(.v13)],
-    products: [.library(name: "KSPlayer", targets: ["KSPlayer"])],
+    products: [.library(name: "KSPlayer", type: .dynamic, targets: ["KSPlayer"])],
     dependencies: [.package(path: "../FFmpegKit")],
     targets: [
         .target(name: "KSPlayer", dependencies: [.product(name: "FFmpegKit", package: "FFmpegKit"), "DisplayCriteria"],
