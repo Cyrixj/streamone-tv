@@ -2,6 +2,30 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
+/// How the picture fits the screen.
+enum VideoPicture: String, CaseIterable {
+    case original, fill, stretch, wide, classic
+
+    var title: String {
+        switch self {
+        case .original: return "Original"
+        case .fill: return "Zoom to fill"
+        case .stretch: return "Stretch"
+        case .wide: return "16:9"
+        case .classic: return "4:3"
+        }
+    }
+
+    /// The shape the picture is forced into, for channels that are sent in a wrong one.
+    var ratio: CGSize? {
+        switch self {
+        case .wide: return CGSize(width: 16, height: 9)
+        case .classic: return CGSize(width: 4, height: 3)
+        default: return nil
+        }
+    }
+}
+
 final class StreamPlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }

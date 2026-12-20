@@ -62,8 +62,10 @@ enum PlaybackEngineOrder {
 final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var mode: PlaybackEngineMode = .automatic
     @Published private(set) var av: AVPlayerPlaybackEngine?
-    @Published private(set) var vlc: VLCPlaybackEngine?
-    @Published private(set) var metal: MetalPlaybackEngine?
+    @Published private(set) var vlc: VLCPlaybackEngine? { didSet { showPicture() } }
+    @Published private(set) var metal: MetalPlaybackEngine? { didSet { showPicture() } }
+    /// The picture mode and the size of the screen it is for.
+    private var picture = (mode: VideoPicture.original, screen: CGSize.zero)
     private var subscriptions = Set<AnyCancellable>()
     private var interruptionObserver: AnyCancellable?
     private var priorFailures: [String] = []
@@ -193,6 +195,16 @@ final class PlaybackCoordinator: ObservableObject {
         }
         if playing, state == .paused { togglePlayback() }
         else if !playing, state != .paused { togglePlayback() }
+    }
+
+    func show(_ mode: VideoPicture, on screen: CGSize) {
+        picture = (mode, screen)
+        showPicture()
+    }
+
+    private func showPicture() {
+        metal?.picture = picture.mode
+        vlc?.show(picture.mode, on: picture.screen)
     }
 
     func seek(seconds: Int32) {
@@ -622,6 +634,27 @@ final class VLCPlaybackEngine: ObservableObject {
         }
     }
 
+    private var picture = (mode: VideoPicture.original, screen: CGSize.zero)
+
+    func show(_ mode: VideoPicture, on screen: CGSize) {
+        guard picture.mode != mode || picture.screen != screen else { return }
+        picture = (mode, screen)
+        applyPicture()
+    }
+
+    /// VLC cuts or stretches the picture to a shape that it gets as text.
+    private func applyPicture() {
+        let screen = picture.screen.width > 0 ? "\(Int(picture.screen.width)):\(Int(picture.screen.height))" : nil
+        let shape = picture.mode == .stretch ? screen : picture.mode.ratio.map { "\(Int($0.width)):\(Int($0.height))" }
+        func set(_ text: String?, _ path: ReferenceWritableKeyPath<VLCMediaPlayer, UnsafeMutablePointer<CChar>?>) {
+            guard let text else { player[keyPath: path] = nil; return }
+            // VLC copies the text.
+            text.withCString { player[keyPath: path] = UnsafeMutablePointer(mutating: $0) }
+        }
+        set(shape, \.videoAspectRatio)
+        set(picture.mode == .fill ? screen : nil, \.videoCropGeometry)
+    }
+
     private func install() {
         let index = order[orderPosition]
         attempts += 1
@@ -639,6 +672,7 @@ final class VLCPlaybackEngine: ObservableObject {
                                           reason: "Connecting to stream", failures: failures)
         setState(.preparing, reason: "Connecting to stream")
         player.drawable = videoView
+        applyPicture()
         player.media = VLCMedia(url: source.urls[index])
         player.play()
     }

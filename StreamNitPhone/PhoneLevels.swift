@@ -67,6 +67,14 @@ final class PhoneLevels: ObservableObject {
         }
     }
 
+    /// Puts the level back, because the swipe became something else.
+    func cancel() {
+        guard dragging != nil else { return }
+        move(by: 0)
+        dragging = nil
+        shown = nil
+    }
+
     func end() {
         guard dragging != nil else { return }
         dragging = nil

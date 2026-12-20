@@ -44,6 +44,10 @@ struct PhonePlaybackLayer: View {
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .persistentSystemOverlays(player.fullscreen ? .hidden : .automatic)
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: player.fullscreen)
+        .onAppear(perform: showPicture)
+        .onChange(of: player.picture) { _ in showPicture() }
+        .onChange(of: player.fullscreen) { _ in showPicture() }
+        .onChange(of: layout.size) { _ in showPicture() }
         .onChange(of: engine.state) { state in
             player.updateNowPlaying()
             if state == .playing { player.pictureInPicture.attach(engine.metal?.pictureInPicture) }
@@ -62,6 +66,9 @@ struct PhonePlaybackLayer: View {
             Color.black
         }
     }
+
+    /// The small box always shows the whole picture.
+    private func showPicture() { engine.show(player.fullscreen ? player.picture : .original, on: layout.size) }
 
     private func leave() {
         pull = 0
@@ -104,7 +111,7 @@ struct PhonePlayerControls: View {
         let action: Action
     }
 
-    enum Panel: Equatable { case channels, audio, subtitles, more }
+    enum Panel: Equatable { case channels, audio, subtitles, picture, more }
 
     @Environment(\.phoneLayout) private var layout
     @Environment(\.streamPalette) private var palette
@@ -122,6 +129,9 @@ struct PhonePlayerControls: View {
     @State private var scrub: Double?
     @StateObject private var levels = PhoneLevels()
     @State private var swiping: Swipe?
+    @GestureState private var pinching = false
+    @State private var pictureNotice: VideoPicture?
+    @State private var noticeTask: Task<Void, Never>?
 
     private var connecting: Bool { engine.state == .preparing || engine.state == .buffering }
 
@@ -132,6 +142,10 @@ struct PhonePlayerControls: View {
                     if panel != nil { close() } else { setVisible(!visible) }
                 }
                 .gesture(DragGesture(minimumDistance: 14).onChanged(swipe).onEnded(endSwipe))
+                .simultaneousGesture(MagnificationGesture().updating($pinching) { _, state, _ in state = true }.onEnded { scale in
+                    guard panel == nil else { return }
+                    if scale > 1.06 { choose(.fill) } else if scale < 0.94 { choose(.original) }
+                })
                 .accessibilityLabel("Player")
                 .accessibilityIdentifier("playbackSurface")
                 .accessibilityValue(engine.engineName + " " + stateName)
@@ -144,6 +158,15 @@ struct PhonePlayerControls: View {
 
             if visible, panel == nil {
                 controls.transition(.opacity)
+            }
+            if let pictureNotice {
+                Text(pictureNotice.title).phoneFont(16).padding(.horizontal, layout(20)).frame(height: layout(44))
+                    .phoneGlass(Capsule(), tint: .black, strength: 0.34)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, layout(20))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("pictureNotice")
             }
             PhoneVolumeAccess(view: levels.volumeView).frame(width: 1, height: 1).accessibilityHidden(true)
             if let level = levels.shown {
@@ -164,10 +187,11 @@ struct PhonePlayerControls: View {
         .animation(.easeInOut(duration: 0.22), value: visible)
         .animation(.easeInOut(duration: 0.25), value: panel)
         .animation(.easeInOut(duration: 0.2), value: levels.shown == nil)
+        .animation(.easeInOut(duration: 0.2), value: pictureNotice)
         // A swipe near the edge belongs to the player first, not to Control Center or the Home Screen.
         .defersSystemGestures(on: .vertical)
         .onAppear { scheduleHide(); levels.start() }
-        .onDisappear { hideTask?.cancel(); levels.stop() }
+        .onDisappear { hideTask?.cancel(); noticeTask?.cancel(); levels.stop() }
         .onChange(of: engine.state) { state in
             // Shows the player, the resolution and the sound once the stream has connected.
             if state == .playing { setVisible(true) } else if state.isTerminal { setVisible(true) }
@@ -191,6 +215,13 @@ struct PhonePlayerControls: View {
 
     private func swipe(_ value: DragGesture.Value) {
         guard panel == nil else { return }
+        if pinching {
+            // The first finger of a pinch starts as a swipe. It does nothing until it leaves the screen.
+            swiping = Swipe(start: value.startLocation, offset: 0, action: .none)
+            levels.cancel()
+            pull = 0
+            return
+        }
         // iOS can cancel a swipe without an end, so a different start means a new one.
         if swiping == nil || swiping?.start != value.startLocation {
             let action: Swipe.Action
@@ -216,6 +247,17 @@ struct PhonePlayerControls: View {
         levels.end()
         if leaves, pull > layout(90) || (pull > 0 && value.predictedEndTranslation.height > layout(240)) { leave() }
         else { withAnimation(.easeOut(duration: 0.2)) { pull = 0 } }
+    }
+
+    private func choose(_ picture: VideoPicture) {
+        player.choose(picture)
+        pictureNotice = picture
+        noticeTask?.cancel()
+        noticeTask = Task {
+            do { try await Task.sleep(nanoseconds: 1_300_000_000) } catch { return }
+            pictureNotice = nil
+        }
+        scheduleHide()
     }
 
     // MARK: Showing and hiding
@@ -262,6 +304,14 @@ struct PhonePlayerControls: View {
                     PhoneRoundButton(title: "Back to the app", icon: "chevron.down", overVideo: true, action: leave)
                         .accessibilityIdentifier("leavePlayer")
                     Spacer()
+                    let filled = player.picture == .fill
+                    PhoneRoundButton(title: filled ? "Show the whole picture" : "Zoom to fill",
+                                     icon: filled ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                     overVideo: true) { choose(filled ? .original : .fill) }
+                        .accessibilityValue(player.picture.title)
+                        .accessibilityIdentifier("zoomVideo")
+                    PhoneRoundButton(title: "Picture size", icon: "aspectratio", overVideo: true) { open(.picture) }
+                        .accessibilityIdentifier("openPicture")
                     if engine.metal != nil { PhonePictureInPictureButton(model: player.pictureInPicture) }
                 }
                 .padding(.top, layout(20))
@@ -441,6 +491,7 @@ struct PhonePlayerControls: View {
         case .channels: title = StreamNitStyle.nameAndTag(live.selectionTitle, isCategory: true)
         case .audio: title = ("Audio", nil)
         case .subtitles: title = ("Subtitles", nil)
+        case .picture: title = ("Picture size", nil)
         case .more: title = ("More", nil)
         }
         return VStack(spacing: layout(6)) {
@@ -469,6 +520,11 @@ struct PhonePlayerControls: View {
                 choices([("Automatic", nil)] + engine.audioTracks.enumerated().map { ($0.element, $0.offset) }) { engine.selectAudioTrack(at: $0) }
             case .subtitles:
                 choices([("Off", nil)] + engine.subtitleTracks.enumerated().map { ($0.element, $0.offset) }) { engine.selectSubtitleTrack(at: $0) }
+            case .picture:
+                choices(VideoPicture.allCases.enumerated().map { ($0.element.title, $0.offset) },
+                        selected: VideoPicture.allCases.firstIndex(of: player.picture)) { index in
+                    if let index { choose(VideoPicture.allCases[index]) }
+                }
             case .more:
                 PhoneStreamDetails(engine: engine, player: player, live: live)
             }
@@ -483,17 +539,21 @@ struct PhonePlayerControls: View {
         .accessibilityAction(.escape, close)
     }
 
-    private func choices(_ values: [(title: String, index: Int?)], select: @escaping (Int?) -> Void) -> some View {
+    private func choices(_ values: [(title: String, index: Int?)], selected: Int? = nil, select: @escaping (Int?) -> Void) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: layout(7)) {
                 ForEach(values.indices, id: \.self) { position in
                     Button { select(values[position].index); close() } label: {
+                        let on = selected == position
+                        let shape = RoundedRectangle(cornerRadius: layout(19), style: .continuous)
                         Text(values[position].title).phoneFont(16).lineLimit(1)
+                            .foregroundStyle(on ? StreamDesign.ink : .white)
                             .padding(.horizontal, layout(18))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: layout(50))
-                            .background { PhoneGloss(RoundedRectangle(cornerRadius: layout(19), style: .continuous), strength: 0.75) }
+                            .background { if on { shape.fill(palette.cream) } else { PhoneGloss(shape, strength: 0.75) } }
                     }
+                    .accessibilityAddTraits(selected == position ? .isSelected : [])
                     .buttonStyle(PhonePressStyle())
                 }
             }

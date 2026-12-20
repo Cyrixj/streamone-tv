@@ -39,12 +39,14 @@ protocol MetalPlayerBackend: AnyObject {
     func selectAudioTrack(at index: Int)
     func snapshot() -> MetalPlayerSnapshot
     func selectSubtitleTrack(at index: Int?)
+    func show(_ picture: VideoPicture)
     var pictureInPicture: AVPictureInPictureController? { get }
 }
 
 // Only the iPhone has these so far.
 extension MetalPlayerBackend {
     func selectSubtitleTrack(at index: Int?) {}
+    func show(_ picture: VideoPicture) {}
     var pictureInPicture: AVPictureInPictureController? { nil }
 }
 
@@ -205,6 +207,7 @@ final class MetalPlaybackEngine: ObservableObject {
     @Published private(set) var audioTracks: [String] = []
     @Published private(set) var subtitleTracks: [String] = []
     let videoView = UIView(frame: .zero)
+    var picture = VideoPicture.original { didSet { if picture != oldValue { backend?.show(picture) } } }
     private let makeBackend: MetalPlayer.Factory
     private var backend: MetalPlayerBackend?
     private let source: PlaybackSource
@@ -406,6 +409,7 @@ final class MetalPlaybackEngine: ObservableObject {
         player.view.frame = videoView.bounds
         player.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         videoView.addSubview(player.view)
+        player.show(picture)
         player.prepare()
     }
 

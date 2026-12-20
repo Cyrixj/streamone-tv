@@ -44,9 +44,7 @@ final class PhoneMetalBackend: MetalPlayerBackend {
             self.resumeAfterSeek()
         }
         if let video = player.view {
-            video.frame = view.bounds
-            video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.insertSubview(video, at: 0)
+            (view as? PhoneMetalView)?.host(video)
         }
     }
 
@@ -83,6 +81,8 @@ final class PhoneMetalBackend: MetalPlayerBackend {
 
     /// KSPlayer stays in its seeking state, without sound or picture, until it is told to go on.
     private func resumeAfterSeek() { wantsToPlay ? player.play() : player.pause() }
+
+    func show(_ picture: VideoPicture) { (view as? PhoneMetalView)?.show(picture) }
 
     func selectAudioTrack(at index: Int) {
         let tracks = player.tracks(mediaType: .audio)
@@ -156,9 +156,12 @@ private final class PhoneMetalView: UIView {
     private let picture = UIImageView()
     private var part: SubtitlePart?
     private var videoSize = CGSize.zero
+    private weak var video: UIView?
+    private var mode = VideoPicture.original
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        clipsToBounds = true
         label.numberOfLines = 0
         label.textAlignment = .center
         label.textColor = .white
@@ -172,6 +175,34 @@ private final class PhoneMetalView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    func host(_ video: UIView) {
+        self.video = video
+        insertSubview(video, at: 0)
+        show(mode)
+    }
+
+    func show(_ picture: VideoPicture) {
+        mode = picture
+        switch picture {
+        case .original: video?.contentMode = .scaleAspectFit
+        case .fill: video?.contentMode = .scaleAspectFill
+        // The view has the wanted shape, and the picture is stretched into it.
+        case .stretch, .wide, .classic: video?.contentMode = .scaleToFill
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+    }
+
+    /// Where the whole picture is, also the parts outside the screen.
+    private var pictureFrame: CGRect {
+        if let ratio = mode.ratio { return AVMakeRect(aspectRatio: ratio, insideRect: bounds) }
+        guard mode != .stretch, videoSize.width > 0, videoSize.height > 0 else { return bounds }
+        let scales = [bounds.width / videoSize.width, bounds.height / videoSize.height]
+        let scale = (mode == .fill ? scales.max() : scales.min()) ?? 1
+        let size = CGSize(width: videoSize.width * scale, height: videoSize.height * scale)
+        return CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+    }
+
     func show(_ parts: [SubtitlePart], videoSize: CGSize) {
         let texts = parts.compactMap { $0.text?.string.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         label.text = texts.isEmpty ? nil : texts.joined(separator: "\n")
@@ -183,18 +214,21 @@ private final class PhoneMetalView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        video?.frame = mode.ratio.map { AVMakeRect(aspectRatio: $0, insideRect: bounds) } ?? bounds
         label.font = .systemFont(ofSize: max(8, bounds.height * 0.052), weight: .semibold)
         let width = bounds.width * 0.8
         let size = label.sizeThatFits(CGSize(width: width, height: bounds.height / 2))
         label.frame = CGRect(x: (bounds.width - width) / 2, y: bounds.height * 0.93 - size.height, width: width, height: size.height)
         guard let part, let image = part.image, videoSize.width > 0, videoSize.height > 0 else { return }
         // Picture subtitles are placed in the coordinates of the video.
-        let video = AVMakeRect(aspectRatio: videoSize, insideRect: bounds)
+        let video = pictureFrame
         let scale = video.width / videoSize.width
         let imageSize = CGSize(width: min(video.width, image.size.width * scale), height: image.size.height * scale)
-        let origin = part.origin == .zero
+        var origin = part.origin == .zero
             ? CGPoint(x: video.midX - imageSize.width / 2, y: video.maxY - imageSize.height - video.height * 0.05)
             : CGPoint(x: video.minX + part.origin.x * scale, y: video.minY + part.origin.y * scale)
+        // Zooming in must not push them off the screen.
+        origin.y = max(0, min(origin.y, bounds.height * 0.95 - imageSize.height))
         picture.frame = CGRect(origin: origin, size: imageSize)
     }
 }

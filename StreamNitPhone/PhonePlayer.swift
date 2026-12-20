@@ -12,6 +12,7 @@ final class PhonePlayer: ObservableObject {
     @Published private(set) var programmes = PlaybackProgrammes()
     @Published var fullscreen = false
     @Published var errorMessage: String?
+    @Published private(set) var picture = PhonePlayer.savedPicture
     let pictureInPicture = PhonePictureInPicture()
 
     private let live: LiveTVViewModel
@@ -46,6 +47,17 @@ final class PhonePlayer: ObservableObject {
 
     var isLive: Bool { channel != nil }
 
+    private static let pictureKey = "StreamOneTV.phonePicture"
+    private static var savedPicture: VideoPicture {
+        VideoPicture(rawValue: UserDefaults.standard.string(forKey: pictureKey) ?? "") ?? .original
+    }
+
+    /// Zooming stays on for everything. A forced shape corrects one channel or film and ends with it.
+    func choose(_ picture: VideoPicture) {
+        self.picture = picture
+        if picture == .original || picture == .fill { UserDefaults.standard.set(picture.rawValue, forKey: Self.pictureKey) }
+    }
+
     func play(_ channel: LiveChannel) {
         if self.channel?.id == channel.id, let engine {
             if engine.state.isTerminal { engine.retry() }
@@ -57,6 +69,7 @@ final class PhonePlayer: ObservableObject {
             return
         }
         nextItem = nil
+        picture = Self.savedPicture
         self.channel = channel
         start(PlaybackQueueItem(id: channel.id, title: channel.name, source: source, progressID: "live:\(channel.id)",
                                 parentID: nil, kind: "live", resumeEnabled: false, artwork: channel.logoURL))
@@ -67,6 +80,7 @@ final class PhonePlayer: ObservableObject {
         programmeTask?.cancel()
         programmes = PlaybackProgrammes()
         channel = nil
+        picture = Self.savedPicture
         nextItem = next
         start(item)
     }

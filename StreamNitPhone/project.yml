@@ -20,7 +20,11 @@ targets:
     platform: iOS
     sources:
       - path: ../StreamNitPhone
-        excludes: ["project.yml", "Info.plist"]
+        excludes: ["project.yml", "Info.plist", "AppIcon.icon"]
+      # The layered icon. iOS 26 draws it as Liquid Glass, and Xcode makes flat pictures of it for older versions.
+      - path: ../StreamNitPhone/AppIcon.icon
+        type: file
+        buildPhase: resources
       - path: ../StreamOneTV/Models
       - path: ../StreamOneTV/Services
       - path: ../StreamOneTV/ViewModels

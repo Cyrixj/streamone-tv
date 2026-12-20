@@ -146,6 +146,48 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 5))
     }
 
+    func testPictureSizesInBothPlayers() {
+        for engine in ["Metal", "VLC"] {
+            let app = launch(section: "live", arguments: ["-StreamOneTV.playbackMode", engine, "-StreamOneTV.phonePicture", "original"])
+            let channel = app.buttons["channel-test-1"]
+            XCTAssertTrue(channel.waitForExistence(timeout: 20))
+            channel.tap()
+            waitForPlaying(app, with: engine)
+            let zoom = app.buttons["zoomVideo"]
+            XCTAssertEqual(zoom.value as? String, "Original")
+            let surface = app.descendants(matching: .any)["playbackSurface"]
+            surface.pinch(withScale: 2, velocity: 2)
+            XCTAssertEqual(zoom.value as? String, "Zoom to fill")
+            sleep(2)
+            keep(app, "Fill" + engine)
+            zoom.tap()
+            XCTAssertEqual(zoom.value as? String, "Original")
+            for (title, name) in [("4:3", "Classic"), ("16:9", "Wide"), ("Stretch", "Stretch")] {
+                app.buttons["openPicture"].tap()
+                XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5))
+                if name == "Wide" { sleep(1); keep(app, "PictureSizes" + engine) }
+                app.buttons[title].tap()
+                XCTAssertEqual(zoom.value as? String, title)
+                sleep(2)
+                keep(app, name + engine)
+            }
+            XCTAssertEqual(surface.value as? String, engine + " playing")
+        }
+    }
+
+    func testIconOnTheHomeScreen() {
+        _ = launch()
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.orientation = .portrait
+        let icon = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons["StreamNit"].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 10))
+        sleep(2)
+        let attachment = XCTAttachment(screenshot: icon.screenshot())
+        attachment.name = "Phone-Icon"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testSkippingInAFilmContinuesAtTheNewTime() {
         let app = launch(section: "movies", extra: ["STREAMONE_UI_TESTING_LONG_FILM": "1"])
         let film = app.buttons["movies-item-movie-1"].firstMatch
