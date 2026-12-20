@@ -22,16 +22,37 @@ final class PhoneCast: NSObject, ObservableObject {
     private var discoverer: VLCRendererDiscoverer?
     private var browser: NWBrowser?
     private let awake = PhoneSilence()
+    #if STREAMONE_UI_TESTING
+    private var probe: NWBrowser?
+    #endif
+
+    /// Only in tests, where all devices are made up.
+    nonisolated static func log(_ text: String) {
+        #if STREAMONE_UI_TESTING
+        guard let file = FileHandle(forWritingAtPath: "/tmp/streamnit-cast.log") else { return }
+        file.seekToEndOfFile()
+        file.write(Data(("APP " + text + "\n").utf8))
+        try? file.close()
+        #endif
+    }
 
     /// iOS asks for access to the local network the first time.
     func search() {
         problem = nil
         if discoverer == nil {
             // The other one of VLC needs a permission that only Apple gives out.
-            let name = VLCRendererDiscoverer.list()?.map(\.name).first { $0.lowercased().contains("bonjour") }
-            discoverer = name.flatMap { VLCRendererDiscoverer(name: $0) }
+            let names = VLCRendererDiscoverer.list()?.map(\.name) ?? []
+            discoverer = names.first { $0.lowercased().contains("bonjour") }.flatMap { VLCRendererDiscoverer(name: $0) }
             discoverer?.delegate = self
-            _ = discoverer?.start()
+            let started = discoverer?.start() ?? false
+            Self.log("VLC can search with \(names), started \(started)")
+            #if STREAMONE_UI_TESTING
+            let probe = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
+            probe.stateUpdateHandler = { Self.log("Probe \($0)") }
+            probe.browseResultsChangedHandler = { results, _ in Self.log("Probe found \(results.map { "\($0.endpoint) \($0.metadata)" })") }
+            probe.start(queue: .main)
+            self.probe = probe
+            #endif
         }
         if browser == nil {
             let browser = NWBrowser(for: .bonjour(type: TVHandoff.serviceType, domain: nil), using: .tcp)
@@ -85,6 +106,7 @@ final class PhoneCast: NSObject, ObservableObject {
 
 extension PhoneCast: VLCRendererDiscovererDelegate {
     nonisolated func rendererDiscovererItemAdded(_ rendererDiscoverer: VLCRendererDiscoverer, item: VLCRendererItem) {
+        Self.log("VLC found \(item.name) \(item.type) \(item.flags)")
         // Speakers can be in the same list.
         guard item.flags & 2 != 0 else { return }
         DispatchQueue.main.async {

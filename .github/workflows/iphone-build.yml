@@ -135,6 +135,7 @@ jobs:
           chromecast=$!
           trap 'kill "$server" "$chromecast" 2>/dev/null || true' EXIT
           : > /tmp/streamnit-player.log
+          (dns-sd -B _googlecast._tcp local & search=$!; sleep 5; kill "$search") || true
           xcrun simctl boot "${{ steps.device.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.device.outputs.udid }}" -b > /dev/null
           # The keyboard otherwise shows an introduction that covers the keys.
