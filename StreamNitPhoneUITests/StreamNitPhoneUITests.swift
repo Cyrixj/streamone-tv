@@ -414,6 +414,56 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertEqual(username.value as? String, "viewer")
     }
 
+    func testAnM3ULinkFillsInTheLogin() {
+        let app = XCUIApplication()
+        app.launch()
+        let server = app.textFields["serverURLField"], username = app.textFields["usernameField"]
+        XCTAssertTrue(server.waitForExistence(timeout: 20))
+        func expectLogin(_ name: String, _ length: Int, line: UInt = #line) {
+            let filled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: username)
+            XCTAssertEqual(XCTWaiter.wait(for: [filled], timeout: 5), .completed, "\(username.value ?? "")", line: line)
+            XCTAssertEqual(server.value as? String, "http://tv.example.invalid:8080", line: line)
+            XCTAssertEqual(app.staticTexts["passwordLength"].label, "\(length) characters", line: line)
+        }
+        UIPasteboard.general.string = "http://tv.example.invalid:8080/get.php?username=first&password=abc&type=m3u_plus&output=ts"
+        app.buttons["pasteLink"].tap()
+        // iOS asks whether the app may read what was copied.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        expectLogin("first", 3)
+        sleep(1)
+        keep(app, "LoginLink")
+        // The same link put into the server field.
+        server.tap()
+        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
+        server.typeText("http://tv.example.invalid:8080/get.php?username=second&password=abcd&type=m3u")
+        username.tap()
+        expectLogin("second", 4)
+    }
+
+    func testDraggingOverTheMenuSwitchesPages() {
+        let app = launch()
+        let home = app.buttons["menu-home"], movies = app.buttons["menu-movies"], settings = app.buttons["menu-settings"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        func drag(_ from: XCUIElement, to: XCUIElement) {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        drag(home, to: movies)
+        XCTAssertTrue(movies.isSelected)
+        XCTAssertTrue(app.buttons["movies-item-movie-1"].firstMatch.waitForExistence(timeout: 10))
+        drag(movies, to: settings)
+        XCTAssertTrue(settings.isSelected)
+        XCTAssertTrue(app.buttons["manage-live"].waitForExistence(timeout: 5))
+        // Passing Search must not leave its keyboard open.
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        drag(settings, to: app.buttons["menu-search"])
+        XCTAssertTrue(app.buttons["menu-search"].isSelected)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["menu-live"].tap()
+        XCTAssertTrue(app.buttons["menu-live"].isSelected)
+        XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 10))
+    }
+
     func testLoginShowsItsFields() {
         let app = XCUIApplication()
         app.launch()

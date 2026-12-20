@@ -21,8 +21,17 @@ struct PhoneLoginView: View {
             VStack(alignment: .leading, spacing: layout(10)) {
                 StreamNitLogo(size: layout(58))
                 Text("Connect your TV provider").phoneFont(17)
-                Text(notice ?? "Use the same login as on your Apple TV.").phoneFont(14, bold: false)
-                    .foregroundStyle(StreamDesign.muted).fixedSize(horizontal: false, vertical: true)
+                // The keyboard leaves no room for it.
+                if keyboard == 0 {
+                    Text(notice ?? "Use the same login as on your Apple TV, or copy your provider's M3U link.").phoneFont(14, bold: false)
+                        .foregroundStyle(StreamDesign.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                PhonePill(title: "Paste M3U link", icon: "doc.on.clipboard") {
+                    focus = nil
+                    viewModel.use(link: UIPasteboard.general.string ?? "")
+                }
+                .padding(.top, layout(4))
+                .accessibilityIdentifier("pasteLink")
             }
             .frame(width: layout(252), alignment: .leading)
             ScrollViewReader { proxy in
@@ -31,6 +40,7 @@ struct PhoneLoginView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: focus) { field in
+                    if field != .server { viewModel.splitServerLink() }
                     guard let field else { return }
                     withAnimation { proxy.scrollTo(field) }
                 }
@@ -178,7 +188,7 @@ struct PhoneSettingsView: View {
         .confirmationDialog("Sign out and remove the saved login?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive, action: signOut)
         }
-        .confirmationDialog("Remove favourites, history and progress of this account from this iPhone?", isPresented: $confirmClear, titleVisibility: .visible) {
+        .confirmationDialog("Remove favourites, history and progress of this account from this device?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear", role: .destructive) { live.clearSavedLocalData(); message = "Viewing data cleared." }
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) { Button("OK", role: .cancel) {} }

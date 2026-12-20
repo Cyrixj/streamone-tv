@@ -103,6 +103,21 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertEqual(EPGProgram.decodeText("Plain programme"), "Plain programme")
     }
 
+    func testAnM3ULinkGivesTheLogin() throws {
+        let plain = try XCTUnwrap(ProviderLink("http://tv.example.invalid:8080/get.php?username=viewer&password=s3cret&type=m3u_plus&output=ts"))
+        XCTAssertEqual(plain.server, "http://tv.example.invalid:8080")
+        XCTAssertEqual(plain.username, "viewer")
+        XCTAssertEqual(plain.password, "s3cret")
+        let message = try XCTUnwrap(ProviderLink("Your list:\n HTTPS://tv.example.invalid/iptv/get.php?password=a%26b+c&username=me%40mail \nEnjoy"))
+        XCTAssertEqual(message.server, "https://tv.example.invalid/iptv")
+        XCTAssertEqual(message.username, "me@mail")
+        XCTAssertEqual(message.password, "a&b+c")
+        for text in ["", "viewer", "http://tv.example.invalid:8080", "http://tv.example.invalid/list.m3u",
+                     "http://tv.example.invalid/get.php?username=viewer&password=", "ftp://tv.example.invalid/get.php?username=a&password=b"] {
+            XCTAssertNil(ProviderLink(text), text)
+        }
+    }
+
     func testPageKeepsLargeResultsBoundedAndPreservesPositions() {
         var page = LibraryPage()
         page.reset(Array(0..<100_000))

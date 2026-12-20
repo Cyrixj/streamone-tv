@@ -55,7 +55,7 @@ struct PhoneLibraryView: View {
                         added
                     }
                     if isOverview, !viewModel.recentlyAddedIDs.isEmpty { Text("All \(viewModel.kind.title.lowercased())").phoneFont(18) }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: 6), spacing: layout(13)) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: layout.posterColumns), spacing: layout(13)) {
                         ForEach(viewModel.visibleItems) { item in poster(item) }
                         if viewModel.page.number + 1 < viewModel.page.pageCount {
                             ProgressView().tint(.white).onAppear { viewModel.loadMore() }
@@ -190,7 +190,7 @@ struct PhoneMediaPage: View {
 
     private var artwork: some View {
         ChannelLogoImage(url: backdrop ?? item.posterURL, fill: true, showsPlaceholder: false, maximumPixelSize: 1200)
-            .frame(width: layout(520), height: layout.size.height)
+            .frame(width: min(layout(520), layout.size.width * 0.62), height: layout.size.height)
             .clipped()
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0.02), .init(color: .black.opacity(0.9), location: 0.75)],
                                  startPoint: .leading, endPoint: .trailing))
@@ -257,7 +257,7 @@ struct PhoneMediaPage: View {
         }
         .padding(.leading, layout(6)).padding(.trailing, layout(18))
         .frame(height: layout(62))
-        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: layout(21), style: .continuous))
+        .background { PhoneGloss(RoundedRectangle(cornerRadius: layout(21), style: .continuous), strength: 0.75) }
     }
 
     private func playMovie(fromStart: Bool) {
@@ -290,6 +290,8 @@ struct PhoneMediaPage: View {
 struct PhoneSearchView: View {
     @Environment(\.phoneLayout) private var layout
     @ObservedObject var viewModel: GlobalSearchViewModel
+    /// False while a finger only passes by in the menu, which would open the keyboard each time.
+    let takesFocus: Bool
     let open: (PlaylistKind, String, String?, PhoneHomeList?) -> Void
     @FocusState private var typing: Bool
 
@@ -326,7 +328,8 @@ struct PhoneSearchView: View {
         }
         .overlay(alignment: .bottom) { PhoneBottomFade() }
         .task { await viewModel.load() }
-        .onAppear { if query.isEmpty { typing = true } }
+        .onAppear { if takesFocus, query.isEmpty { typing = true } }
+        .onChange(of: takesFocus) { if $0, query.isEmpty { typing = true } }
     }
 
     @ViewBuilder private var results: some View {
@@ -360,7 +363,7 @@ struct PhoneSearchView: View {
                     }
                     if !titles.isEmpty {
                         Text("Films and series").phoneFont(18)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: 6), spacing: layout(13)) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: layout.posterColumns), spacing: layout(13)) {
                             ForEach(titles) { result in
                                 Button { select(result) } label: { PhonePoster(title: result.title, url: result.posterURL) }
                                     .buttonStyle(PhonePressStyle())
@@ -390,7 +393,7 @@ struct PhoneSearchView: View {
             }
             .padding(.horizontal, layout(6))
             .frame(height: layout(56))
-            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: layout(20), style: .continuous))
+            .background { PhoneGloss(RoundedRectangle(cornerRadius: layout(20), style: .continuous), strength: 0.75) }
         }
         .buttonStyle(PhonePressStyle())
         .accessibilityIdentifier("result-" + result.id)

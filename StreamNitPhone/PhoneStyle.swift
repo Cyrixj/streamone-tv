@@ -7,9 +7,14 @@ struct PhoneLayout: Equatable {
     var size = CGSize(width: 956, height: 440)
     var sideMargin: CGFloat = 62
     var cameraOnLeft = false
+    var isPad = false
 
-    /// The designs are 390 points high. Larger phones get larger controls.
-    var scale: CGFloat { min(1.13, max(0.88, size.height / 390)) }
+    /// The designs are 390 points high. Larger phones get larger controls. An iPad is held further away, so it gets
+    /// larger ones too, but mostly shows more. In a small window it goes by the width.
+    var scale: CGFloat {
+        if isPad { return min(1.28, max(0.8, min(size.height / 600, size.width / 860))) }
+        return min(1.13, max(0.88, size.height / 390))
+    }
     func callAsFunction(_ value: CGFloat) -> CGFloat { (value * scale).rounded() }
 
     var railWidth: CGFloat { self(76) }
@@ -17,6 +22,12 @@ struct PhoneLayout: Equatable {
     var railLeading: CGFloat { cameraOnLeft ? max(self(14), sideMargin - 2) : self(14) }
     var contentLeading: CGFloat { railLeading + railWidth + self(20) }
     var contentTrailing: CGFloat { cameraOnLeft ? self(26) : max(self(26), sideMargin) }
+    /// The menu keeps its shape on a high screen and stays in reach of the thumb.
+    var railHeight: CGFloat { min(size.height - self(28), self(410)) }
+    /// Posters next to each other, in the width that the menu leaves.
+    var posterColumns: Int {
+        isPad ? max(3, Int((size.width - contentLeading - contentTrailing + self(11)) / self(119))) : 6
+    }
     /// Both sides of the player, so the video controls stay centered.
     var playerSide: CGFloat { max(self(26), sideMargin) }
 }
@@ -76,10 +87,12 @@ struct PhoneScreenReader: UIViewRepresentable {
         }
 
         private func report() {
-            guard let window, window.bounds.width > window.bounds.height else { return }
+            let isPad = traitCollection.userInterfaceIdiom == .pad
+            // While a phone turns, it is upright for a moment. A window on an iPad can have any shape.
+            guard let window, window.bounds.width > 0, isPad || window.bounds.width > window.bounds.height else { return }
             let insets = window.safeAreaInsets
             let layout = PhoneLayout(size: window.bounds.size, sideMargin: max(insets.left, insets.right),
-                                     cameraOnLeft: window.windowScene?.interfaceOrientation == .landscapeRight)
+                                     cameraOnLeft: !isPad && window.windowScene?.interfaceOrientation == .landscapeRight, isPad: isPad)
             guard layout != last else { return }
             last = layout
             DispatchQueue.main.async { [weak self] in self?.onChange?(layout) }

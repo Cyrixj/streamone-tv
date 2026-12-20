@@ -1,6 +1,37 @@
 import Foundation
 import Combine
 
+/// The login inside an M3U link of an Xtream provider, such as http://server:port/get.php?username=…&password=…
+struct ProviderLink: Equatable {
+    let server: String
+    let username: String
+    let password: String
+
+    init?(_ text: String) {
+        // Messages often have words around the link.
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let word = words.first(where: { $0.contains("://") }),
+              let link = URLComponents(string: word) ?? URLComponents(string: word.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? ""),
+              let scheme = link.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = link.host, !host.isEmpty else { return nil }
+        func value(_ name: String) -> String? {
+            link.queryItems?.first { $0.name.lowercased() == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        guard let username = value("username"), let password = value("password") else { return nil }
+        var server = URLComponents()
+        server.scheme = scheme
+        server.host = host
+        server.port = link.port
+        // Some providers are in a folder of their server.
+        let folder = link.path.split(separator: "/").dropLast()
+        if !folder.isEmpty { server.path = "/" + folder.joined(separator: "/") }
+        guard let address = server.string else { return nil }
+        self.server = address
+        self.username = username
+        self.password = password
+    }
+}
+
 @MainActor
 final class LoginViewModel: ObservableObject {
     @Published var serverAddress = ""
@@ -31,9 +62,34 @@ final class LoginViewModel: ObservableObject {
         }
     }
 
+    /// Fills in the login from a pasted link, or says why that is not possible.
+    func use(link text: String) {
+        fieldErrors = [:]
+        errorMessage = nil
+        guard let link = ProviderLink(text) else {
+            errorMessage = text.contains("://")
+                ? "This link has no username and password in it. StreamNit needs a link like http://server/get.php?username=…&password=…"
+                : "There is no M3U link on the clipboard. Copy the link from your provider first."
+            return
+        }
+        fill(link)
+    }
+
+    /// For a link that was put in the server field.
+    func splitServerLink() {
+        if let link = ProviderLink(serverAddress) { fill(link) }
+    }
+
+    private func fill(_ link: ProviderLink) {
+        serverAddress = link.server
+        username = link.username
+        password = link.password
+    }
+
     func connect() async {
         errorMessage = nil
         fieldErrors = [:]
+        splitServerLink()
 
         let trimmedServer = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)

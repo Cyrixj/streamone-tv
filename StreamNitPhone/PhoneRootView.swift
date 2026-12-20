@@ -147,6 +147,10 @@ struct PhoneMainView: View {
     @State private var section: PhoneSection
     @State private var page: Page?
     @State private var opening: Task<Void, Never>?
+    @State private var draggingMenu = false
+    /// Pages come in from the side of the menu they are on.
+    @State private var movesDown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(service: any XtreamServicing, account: XtreamAccount, live: LiveTVViewModel, playlist: PlaylistManager,
          signOut: @escaping () -> Void) {
@@ -168,12 +172,10 @@ struct PhoneMainView: View {
                 .padding(.leading, layout.contentLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .accessibilityHidden(player.fullscreen)
-            PhoneRail(section: showsSettings ? nil : section, select: { selected in
-                page = nil
-                section = selected
-            }, openSettings: { page = .settings })
+            PhoneRail(section: showsSettings ? nil : section, dragging: $draggingMenu, select: { go(to: $0, page: nil) },
+                      openSettings: { go(to: section, page: .settings) })
             .padding(.leading, layout.railLeading)
-            .padding(.vertical, layout(14))
+            .frame(maxHeight: .infinity)
             .accessibilityHidden(player.fullscreen)
             if let engine = player.engine {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, besideCategories: section == .live && page == nil)
@@ -220,6 +222,24 @@ struct PhoneMainView: View {
         } message: { Text(player.errorMessage ?? "") }
     }
 
+    /// Opens a part of the menu. Its page glides in the way the highlight moves.
+    private func go(to selected: PhoneSection, page next: Page?) {
+        let order = PhoneSection.allCases
+        let from = showsSettings ? order.count : order.firstIndex(of: section) ?? 0
+        let to = next == .settings ? order.count : order.firstIndex(of: selected) ?? 0
+        movesDown = to >= from
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.9)) {
+            section = selected
+            page = next
+        }
+    }
+
+    private var pageTransition: AnyTransition {
+        let arrives = AnyTransition.opacity.combined(with: .offset(y: reduceMotion ? 0 : layout(movesDown ? 26 : -26)))
+        // The old page leaves at once, so two pages never show through each other.
+        return .asymmetric(insertion: arrives, removal: .opacity.animation(.easeOut(duration: 0.08)))
+    }
+
     private var showsSettings: Bool {
         switch page {
         case .settings, .manage: return true
@@ -232,7 +252,7 @@ struct PhoneMainView: View {
             Group {
                 switch section {
                 case .home:
-                    PhoneHomeView(model: shelves, open: open, openLive: { section = .live })
+                    PhoneHomeView(model: shelves, open: open, openLive: { go(to: .live, page: nil) })
                 case .live:
                     PhoneLiveView(viewModel: live, player: player)
                 case .movies:
@@ -240,11 +260,14 @@ struct PhoneMainView: View {
                 case .series:
                     PhoneLibraryView(viewModel: series) { page = .media(.series, $0) } resume: { resume($0, in: series) }
                 case .search:
-                    PhoneSearchView(viewModel: search, open: open)
+                    PhoneSearchView(viewModel: search, takesFocus: !draggingMenu, open: open)
                 }
             }
+            .id(section)
+            .transition(pageTransition)
             // Stays in place below a page, so the list keeps its position.
             .opacity(page == nil ? 1 : 0)
+            .animation(page == nil ? .spring(response: 0.36, dampingFraction: 0.9) : .easeOut(duration: 0.08), value: page == nil)
             .accessibilityHidden(page != nil)
             .allowsHitTesting(page == nil)
             switch page {
@@ -252,6 +275,7 @@ struct PhoneMainView: View {
                 PhoneMediaPage(viewModel: kind == .movies ? movies : series, item: item, player: player) { page = nil }
             case .settings:
                 PhoneSettingsView(account: account, live: live, manage: { page = .manage($0) }, signOut: signOut)
+                    .transition(pageTransition)
             case .manage(let kind):
                 PhoneManagementView(playlist: playlist, kind: kind) { page = .settings }
             case nil:
@@ -320,44 +344,111 @@ extension MediaLibraryViewModel {
     }
 }
 
-/// The menu at the left edge. It moves in when the camera is on this side.
+/// The menu at the left edge. It moves in when the camera is on this side. One highlight glides to the open
+/// item, and follows a finger that is dragged over the menu.
 private struct PhoneRail: View {
+    private struct Item: Identifiable {
+        let id: String
+        let title: String
+        let icon: String
+        /// Nil for Settings.
+        let section: PhoneSection?
+    }
+
     @Environment(\.phoneLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Nil while Settings is open.
     let section: PhoneSection?
+    @Binding var dragging: Bool
     let select: (PhoneSection) -> Void
     let openSettings: () -> Void
+    /// Resets by itself, also when iOS takes the touch away.
+    @GestureState private var finger: CGFloat?
+    @State private var hovered: Int?
+    @State private var opening: Task<Void, Never>?
+    @State private var haptics = UISelectionFeedbackGenerator()
+
+    private static let items = PhoneSection.allCases.map { Item(id: $0.rawValue, title: $0.title, icon: $0.icon, section: $0) }
+        + [Item(id: "settings", title: "Settings", icon: "gearshape.fill", section: nil)]
+
+    private var selected: Int { Self.items.firstIndex { $0.section == section } ?? 0 }
+    private var itemSize: CGSize { CGSize(width: layout(64), height: layout(56)) }
+    private var trackHeight: CGFloat { layout.railHeight - 2 * layout(6) }
+    private var step: CGFloat { (trackHeight - itemSize.height) / CGFloat(Self.items.count - 1) }
+    private var highlightOffset: CGFloat {
+        if let finger { return min(max(0, finger - itemSize.height / 2), trackHeight - itemSize.height) }
+        return CGFloat(hovered ?? selected) * step
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(PhoneSection.allCases) { item in
-                button(item.title, icon: item.icon, id: item.rawValue, selected: item == section) { select(item) }
-                Spacer(minLength: 0)
+        ZStack(alignment: .top) {
+            PhoneGloss(RoundedRectangle(cornerRadius: layout(28), style: .continuous), strength: 1.7)
+                .frame(width: itemSize.width, height: itemSize.height)
+                .scaleEffect(finger == nil || reduceMotion ? 1 : 1.07)
+                .offset(y: highlightOffset)
+                .animation(reduceMotion ? nil : finger == nil ? .spring(response: 0.42, dampingFraction: 0.76)
+                                                              : .interactiveSpring(response: 0.18, dampingFraction: 0.84), value: highlightOffset)
+                .animation(.easeOut(duration: 0.18), value: finger == nil)
+            ForEach(Array(Self.items.enumerated()), id: \.element.id) { index, item in
+                button(item, on: index == (hovered ?? selected)).offset(y: CGFloat(index) * step)
             }
-            button("Settings", icon: "gearshape.fill", id: "settings", selected: section == nil, action: openSettings)
+        }
+        .frame(width: itemSize.width, height: trackHeight, alignment: .top)
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance: 8).updating($finger) { value, state, _ in state = value.location.y })
+        .onChange(of: finger) { position in
+            if let position { follow(position) } else { finish() }
         }
         .padding(layout(6))
         .frame(width: layout.railWidth)
-        .frame(maxHeight: .infinity)
         .phoneBar(radius: layout(37))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("menu")
     }
 
-    private func button(_ title: String, icon: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func button(_ item: Item, on: Bool) -> some View {
+        Button { open(item) } label: {
             VStack(spacing: layout(2)) {
-                Image(systemName: icon).font(.system(size: layout(18), weight: .semibold)).frame(height: layout(22))
-                Text(title).phoneFont(12).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: item.icon).font(.system(size: layout(18), weight: .semibold)).frame(height: layout(22))
+                Text(item.title).phoneFont(12).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.white.opacity(selected ? 1 : 0.74))
-            .frame(width: layout(64), height: layout(56))
-            .background {
-                if selected { PhoneGloss(RoundedRectangle(cornerRadius: layout(28), style: .continuous), strength: 1.7) }
-            }
+            .foregroundStyle(.white)
+            .opacity(on ? 1 : 0.74)
+            .animation(.easeOut(duration: 0.18), value: on)
+            .frame(width: itemSize.width, height: itemSize.height)
             .contentShape(Rectangle())
         }
         .buttonStyle(PhonePressStyle())
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("menu-" + id)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(item.title)
+        .accessibilityIdentifier("menu-" + item.id)
+        .accessibilityAddTraits(item.section == section ? .isSelected : [])
+    }
+
+    private func open(_ item: Item) {
+        if let section = item.section { select(section) } else { openSettings() }
+    }
+
+    private func follow(_ position: CGFloat) {
+        let index = min(Self.items.count - 1, max(0, Int(((position - itemSize.height / 2) / step).rounded())))
+        if !dragging { dragging = true; haptics.prepare() }
+        guard index != hovered else { return }
+        // The first one is where the finger already was.
+        if hovered != nil || index != selected { haptics.selectionChanged(); haptics.prepare() }
+        hovered = index
+        opening?.cancel()
+        guard index != selected else { return }
+        // A page opens once the finger is on its item for a moment, so a fast drag does not load every page it passes.
+        opening = Task {
+            do { try await Task.sleep(nanoseconds: 70_000_000) } catch { return }
+            open(Self.items[index])
+        }
+    }
+
+    private func finish() {
+        opening?.cancel()
+        opening = nil
+        if let hovered, hovered != selected { open(Self.items[hovered]) }
+        hovered = nil
+        dragging = false
     }
 }

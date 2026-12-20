@@ -21,7 +21,7 @@ def main(ipa):
         info = plistlib.loads((app / "Info.plist").read_bytes())
         assert info["CFBundleIdentifier"] == "com.streamone.phone"
         assert info["CFBundleDisplayName"] == "StreamNit"
-        assert info["UIDeviceFamily"] == [1]
+        assert info["UIDeviceFamily"] == [1, 2]
         assert set(info["UISupportedInterfaceOrientations"]) == {
             "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
         assert info["NSAppTransportSecurity"]["NSAllowsArbitraryLoads"] is True
