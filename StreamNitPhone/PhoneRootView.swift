@@ -182,7 +182,7 @@ struct PhoneMainView: View {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, besideCategories: section == .live && page == nil)
                     // The window takes its picture from this view, so it stays as it is, behind the menu.
                     .zIndex(player.inWindow && !player.fullscreen ? -2 : 0)
-                if player.inWindow, !player.fullscreen { palette.background.ignoresSafeArea().zIndex(-1) }
+                if player.inWindow, !player.fullscreen { StreamBackdrop().background(palette.background).ignoresSafeArea().zIndex(-1) }
             }
         }
         .overlay(alignment: .top) {
