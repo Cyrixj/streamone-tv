@@ -168,7 +168,8 @@ final class StreamNitPhoneUITests: XCTestCase {
             XCTAssertGreaterThan(seconds(), first, line: line)
         }
         XCTAssertTrue(position.waitForExistence(timeout: 5))
-        XCTAssertLessThan(seconds(), 60)
+        // The saved position of the fixture film is 1:30.
+        XCTAssertTrue((88...130).contains(seconds()), "\(seconds())")
         position.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         expect(580...625)

@@ -106,7 +106,14 @@ private struct PhoneBarSurface: ViewModifier {
     @Environment(\.streamPalette) private var palette
     let radius: CGFloat
     func body(content: Content) -> some View {
-        content.phoneGlass(RoundedRectangle(cornerRadius: radius, style: .continuous), tint: palette.surface, strength: 0.34)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        // The background is dark, so this glass needs light of its own to be seen.
+        content
+            .background {
+                shape.fill(LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.02), .white.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay { PhoneGlassEdge(shape: shape, strength: 0.9) }
+            }
+            .phoneGlass(shape, tint: palette.raised, strength: 0.42)
     }
 }
 
