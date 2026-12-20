@@ -111,6 +111,9 @@ struct PhonePlayerControls: View {
         let action: Action
     }
 
+    /// Not published, because it changes with every movement of the fingers.
+    private final class Moment { var date = Date.distantPast }
+
     enum Panel: Equatable { case channels, audio, subtitles, picture, more }
 
     @Environment(\.phoneLayout) private var layout
@@ -130,6 +133,7 @@ struct PhonePlayerControls: View {
     @StateObject private var levels = PhoneLevels()
     @State private var swiping: Swipe?
     @GestureState private var pinching = false
+    @State private var lastPinch = Moment()
     @State private var pictureNotice: VideoPicture?
     @State private var noticeTask: Task<Void, Never>?
 
@@ -183,7 +187,10 @@ struct PhonePlayerControls: View {
         .animation(.easeInOut(duration: 0.22), value: visible)
         .animation(.easeInOut(duration: 0.25), value: panel)
         // On the whole player, because the fingers often start on a button in the middle.
-        .simultaneousGesture(MagnificationGesture().updating($pinching) { _, state, _ in state = true }.onEnded { scale in
+        .simultaneousGesture(MagnificationGesture().updating($pinching) { _, state, _ in state = true }.onChanged { _ in
+            lastPinch.date = Date()
+        }.onEnded { scale in
+            lastPinch.date = Date()
             guard panel == nil else { return }
             if scale > 1.06 { choose(.fill) } else if scale < 0.94 { choose(.original) }
         })
@@ -324,6 +331,13 @@ struct PhonePlayerControls: View {
         }
     }
 
+    /// For the buttons in the middle. A pinch often starts on one of them and must not press it.
+    private func press(_ action: () -> Void) {
+        guard Date().timeIntervalSince(lastPinch.date) > 0.4 else { return }
+        action()
+        scheduleHide()
+    }
+
     @ViewBuilder private var center: some View {
         if engine.state == .finished {
             PhonePill(title: "Play again", icon: "arrow.counterclockwise", kind: .primary, height: 52) { engine.retry() }
@@ -332,13 +346,13 @@ struct PhonePlayerControls: View {
         if !connecting, !engine.state.isTerminal {
             HStack(spacing: layout(34)) {
                 if engine.canSeek, !player.isLive {
-                    PhoneRoundButton(title: "Back 15 seconds", icon: "gobackward.15", size: 56, overVideo: true) { engine.seek(seconds: -15); scheduleHide() }
+                    PhoneRoundButton(title: "Back 15 seconds", icon: "gobackward.15", size: 56, overVideo: true) { press { engine.seek(seconds: -15) } }
                 }
                 PhoneRoundButton(title: engine.state == .paused ? "Play" : "Pause", icon: engine.state == .paused ? "play.fill" : "pause.fill",
-                                 size: 76, overVideo: true) { engine.togglePlayback(); scheduleHide() }
+                                 size: 76, overVideo: true) { press { engine.togglePlayback() } }
                     .accessibilityIdentifier("pauseButton")
                 if engine.canSeek, !player.isLive {
-                    PhoneRoundButton(title: "Forward 15 seconds", icon: "goforward.15", size: 56, overVideo: true) { engine.seek(seconds: 15); scheduleHide() }
+                    PhoneRoundButton(title: "Forward 15 seconds", icon: "goforward.15", size: 56, overVideo: true) { press { engine.seek(seconds: 15) } }
                 }
             }
         }

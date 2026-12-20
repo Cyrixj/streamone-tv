@@ -158,6 +158,7 @@ final class StreamNitPhoneUITests: XCTestCase {
             let surface = app.descendants(matching: .any)["playbackSurface"]
             surface.pinch(withScale: 2, velocity: 2)
             XCTAssertEqual(zoom.value as? String, "Zoom to fill")
+            XCTAssertEqual(surface.value as? String, engine + " playing", "The pinch must not press the pause button below it")
             sleep(2)
             keep(app, "Fill" + engine)
             zoom.tap()
