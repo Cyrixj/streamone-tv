@@ -645,7 +645,15 @@ final class VLCPlaybackEngine: ObservableObject {
     /// VLC cuts or stretches the picture to a shape that it gets as text.
     private func applyPicture() {
         let screen = picture.screen.width > 0 ? "\(Int(picture.screen.width)):\(Int(picture.screen.height))" : nil
-        let shape = picture.mode == .stretch ? screen : picture.mode.ratio.map { "\(Int($0.width)):\(Int($0.height))" }
+        // VLC ignores a shape as wide as an iPhone, so for that it draws 16:9 and the result is stretched.
+        let ratio = picture.mode == .stretch ? VideoPicture.wide.ratio : picture.mode.ratio
+        let shape = ratio.map { "\(Int($0.width)):\(Int($0.height))" }
+        var stretch = CATransform3DIdentity
+        if picture.mode == .stretch, let ratio, picture.screen.height > 0 {
+            let fit = min(picture.screen.width / ratio.width, picture.screen.height / ratio.height)
+            stretch = CATransform3DMakeScale(picture.screen.width / (ratio.width * fit), picture.screen.height / (ratio.height * fit), 1)
+        }
+        videoView.layer.sublayerTransform = stretch
         func set(_ text: String?, _ path: ReferenceWritableKeyPath<VLCMediaPlayer, UnsafeMutablePointer<CChar>?>) {
             guard let text else { player[keyPath: path] = nil; return }
             // VLC copies the text.
