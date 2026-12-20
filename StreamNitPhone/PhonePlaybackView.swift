@@ -142,10 +142,6 @@ struct PhonePlayerControls: View {
                     if panel != nil { close() } else { setVisible(!visible) }
                 }
                 .gesture(DragGesture(minimumDistance: 14).onChanged(swipe).onEnded(endSwipe))
-                .simultaneousGesture(MagnificationGesture().updating($pinching) { _, state, _ in state = true }.onEnded { scale in
-                    guard panel == nil else { return }
-                    if scale > 1.06 { choose(.fill) } else if scale < 0.94 { choose(.original) }
-                })
                 .accessibilityLabel("Player")
                 .accessibilityIdentifier("playbackSurface")
                 .accessibilityValue(engine.engineName + " " + stateName)
@@ -186,6 +182,11 @@ struct PhonePlayerControls: View {
         }
         .animation(.easeInOut(duration: 0.22), value: visible)
         .animation(.easeInOut(duration: 0.25), value: panel)
+        // On the whole player, because the fingers often start on a button in the middle.
+        .simultaneousGesture(MagnificationGesture().updating($pinching) { _, state, _ in state = true }.onEnded { scale in
+            guard panel == nil else { return }
+            if scale > 1.06 { choose(.fill) } else if scale < 0.94 { choose(.original) }
+        })
         .animation(.easeInOut(duration: 0.2), value: levels.shown == nil)
         .animation(.easeInOut(duration: 0.2), value: pictureNotice)
         // A swipe near the edge belongs to the player first, not to Control Center or the Home Screen.
