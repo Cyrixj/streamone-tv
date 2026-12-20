@@ -1,0 +1,33 @@
+name: iPhone Icon
+
+# Draws the app icon in every Home Screen mode and prints the pictures into the log.
+on:
+  push:
+    branches: [feature/iphone]
+    paths: [StreamNitPhone/AppIcon.icon/**, .github/workflows/phone-icon.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Draw every mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool="$(find "$(xcode-select -p)/.." -path '*Icon Composer.app*' -type f \( -name ictool -o -name icontool \) | head -1)"
+          echo "Tool: $tool"
+          mkdir old && git archive HEAD~1 StreamNitPhone/AppIcon.icon | tar -x -C old
+          for version in old/StreamNitPhone StreamNitPhone; do
+            for mode in Default Dark TintedLight TintedDark ClearLight ClearDark; do
+              name="$(basename "$(dirname "$version")" | tr -d .)$mode"
+              "$tool" "$version/AppIcon.icon" --export-image --output-file "$name.png" --platform iOS --rendition "$mode" \
+                --width 256 --height 256 --scale 1 || { echo "No $mode"; continue; }
+              echo "PREVIEW-BEGIN $name"; base64 -b 4000 -i "$name.png"; echo "PREVIEW-END $name"
+            done
+          done
