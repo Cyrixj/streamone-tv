@@ -22,6 +22,7 @@ final class PhonePlayer: ObservableObject {
 
     init(live: LiveTVViewModel) {
         self.live = live
+        live.reloadsDuringPlayback = true
         pictureInPicture.restore = { [weak self] in self?.fullscreen = true }
         pictureInPicture.closed = { [weak self] in
             // The small window was closed while the app is not on screen.

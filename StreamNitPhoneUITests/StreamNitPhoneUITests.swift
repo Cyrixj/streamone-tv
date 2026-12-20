@@ -177,6 +177,96 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 
+    func testChannelManagementChangesTheListsOnThePhone() {
+        let scope = ["STREAMONE_UI_TESTING_SCOPE": "management-" + UUID().uuidString]
+        var app = launch(extra: scope)
+        func openManagement(_ kind: String) {
+            app.buttons["menu-home"].tap()
+            XCTAssertTrue(app.buttons["openSettings"].waitForExistence(timeout: 20))
+            app.buttons["openSettings"].tap()
+            let button = app.buttons["manage-" + kind]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            if kind == "live" { sleep(1); keep(app, "Settings") }
+            button.tap()
+        }
+        func expect(_ element: XCUIElement, _ value: String, line: UInt = #line) {
+            let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+            XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, "\(element.value ?? "")", line: line)
+        }
+
+        openManagement("live")
+        let news = app.buttons["group-test-news"], sports = app.buttons["group-test-sports"]
+        XCTAssertTrue(news.waitForExistence(timeout: 10))
+        expect(news, "Shown")
+        app.buttons["deselectAll"].tap()
+        expect(news, "Hidden")
+        expect(sports, "Hidden")
+        sports.tap()
+        expect(sports, "Shown")
+        sleep(1)
+        keep(app, "ManageLive")
+        app.buttons["menu-live"].tap()
+        XCTAssertTrue(app.buttons["category-test-sports"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["category-test-news"].waitForNonExistence(timeout: 10))
+
+        // Hide one channel and rename another.
+        openManagement("live")
+        XCTAssertTrue(app.buttons["selectAll"].waitForExistence(timeout: 10))
+        app.buttons["selectAll"].tap()
+        expect(news, "Shown")
+        app.buttons["openGroup-test-news"].tap()
+        let first = app.buttons["item-test-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        expect(first, "Hidden")
+        app.buttons["rename-showcase-4"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(" Two")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["item-showcase-4"].label.hasPrefix("Harbor Weather Two"), app.buttons["item-showcase-4"].label)
+        sleep(1)
+        keep(app, "ManageChannels")
+        app.buttons["closeGroup"].tap()
+        app.buttons["menu-live"].tap()
+        XCTAssertTrue(app.buttons["category-test-news"].waitForExistence(timeout: 10))
+        app.buttons["category-test-news"].tap()
+        let renamed = app.buttons["channel-showcase-4"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10))
+        XCTAssertTrue(renamed.label.contains("Harbor Weather Two"), renamed.label)
+        XCTAssertFalse(app.buttons["channel-test-1"].exists)
+
+        openManagement("movies")
+        XCTAssertTrue(app.buttons["group-test-films"].waitForExistence(timeout: 10))
+        app.buttons["deselectAll"].tap()
+        expect(app.buttons["group-test-films"], "Hidden")
+        app.buttons["manageKind-series"].tap()
+        XCTAssertTrue(app.buttons["group-test-shows"].waitForExistence(timeout: 10))
+        expect(app.buttons["group-test-shows"], "Shown")
+        app.buttons["menu-movies"].tap()
+        XCTAssertTrue(app.buttons["movies-item-movie-1"].waitForNonExistence(timeout: 10))
+
+        // Everything is still there after a restart.
+        app.terminate()
+        app = launch(section: "live", extra: scope)
+        XCTAssertTrue(app.buttons["category-test-news"].waitForExistence(timeout: 20))
+        app.buttons["category-test-news"].tap()
+        XCTAssertTrue(app.buttons["channel-showcase-4"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["channel-test-1"].exists)
+        openManagement("live")
+        let moved = app.buttons["group-test-sports"]
+        XCTAssertTrue(moved.waitForExistence(timeout: 10))
+        app.buttons["groupMenu-test-sports"].tap()
+        app.buttons["Move to top"].tap()
+        sleep(1)
+        XCTAssertLessThan(moved.frame.minY, app.buttons["group-test-news"].frame.minY)
+        app.buttons["managementMenu"].tap()
+        app.buttons["Restore original"].tap()
+        app.buttons["Restore"].firstMatch.tap()
+        sleep(1)
+        XCTAssertGreaterThan(moved.frame.minY, app.buttons["group-test-news"].frame.minY)
+    }
+
     func testEveryLoginFieldStaysAboveTheKeyboard() {
         let app = XCUIApplication()
         app.launch()

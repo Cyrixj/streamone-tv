@@ -121,21 +121,21 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
         return result
     }
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {
-        let (r, rev) = await MainActor.run { (manager.rules, manager.revision) }
+        let (r, rev) = await MainActor.run { (manager.rules, manager.revision(for: .live)) }
         let result = try await liveCache.value(revision: rev) {
             try await load(.live, rules: r) { try await base.fetchLiveStreams(categoryID: $0) }
         }
         return categoryID.map { id in result.filter { $0.categoryID == id } } ?? result
     }
     func fetchVODMovies(categoryID: String?) async throws -> [VODMovie] {
-        let (r, rev) = await MainActor.run { (manager.rules, manager.revision) }
+        let (r, rev) = await MainActor.run { (manager.rules, manager.revision(for: .movies)) }
         let result = try await movieCache.value(revision: rev) {
             try await load(.movies, rules: r) { try await base.fetchVODMovies(categoryID: $0) }
         }
         return categoryID.map { id in result.filter { $0.categoryID == id } } ?? result
     }
     func fetchSeries(categoryID: String?) async throws -> [TVSeries] {
-        let (r, rev) = await MainActor.run { (manager.rules, manager.revision) }
+        let (r, rev) = await MainActor.run { (manager.rules, manager.revision(for: .series)) }
         let result = try await seriesCache.value(revision: rev) {
             try await load(.series, rules: r) { try await base.fetchSeries(categoryID: $0) }
         }

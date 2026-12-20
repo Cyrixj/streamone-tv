@@ -26,7 +26,6 @@ targets:
       - path: ../StreamOneTV/ViewModels
       - path: ../StreamOneTV/Views/ChannelLogoImage.swift
       - path: ../StreamOneTV/Views/PlayerBar.swift
-      - path: ../StreamOneTV/Views/PlaylistSettingsView.swift
       - path: ../StreamOneTV/Views/StreamDesign.swift
       - path: ../StreamOneTV/Views/VideoSurfaces.swift
       - path: ../StreamOneTV/Resources/Quicksand.ttf

@@ -61,16 +61,6 @@ struct PhoneRootView: View {
             #endif
             await session.restoreSession()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            session.playlistManager?.setAppVisible(true)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            session.playlistManager?.setAppVisible(false)
-        }
-        .onReceive(session.$playlistManager) { $0?.setAppVisible(UIApplication.shared.applicationState != .background) }
-        .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistPlaybackEnded)) { _ in
-            session.playlistManager?.playbackEnded()
-        }
     }
 
     private var screen: some View {
@@ -141,6 +131,7 @@ struct PhoneMainView: View {
     enum Page: Equatable {
         case media(MediaLibraryKind, MediaLibraryItem)
         case settings
+        case manage(PlaylistKind)
     }
 
     @Environment(\.phoneLayout) private var layout
@@ -193,9 +184,10 @@ struct PhoneMainView: View {
         .onChange(of: section) { UserDefaults.standard.set($0.rawValue, forKey: ConnectionPreferences.lastSectionKey) }
         .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { note in
             guard note.object as? String == live.accountScope else { return }
-            Task { await live.reloadPlaylist() }
-            Task { await movies.reloadPlaylist() }
-            Task { await series.reloadPlaylist() }
+            let kinds = note.userInfo?["kinds"] as? Set<PlaylistKind> ?? Set(PlaylistKind.allCases)
+            if kinds.contains(.live) { Task { await live.reloadPlaylist() } }
+            if kinds.contains(.movies) { Task { await movies.reloadPlaylist() } }
+            if kinds.contains(.series) { Task { await series.reloadPlaylist() } }
             Task { await search.reloadPlaylist() }
             loadShelves()
         }
@@ -252,7 +244,9 @@ struct PhoneMainView: View {
             case .media(let kind, let item):
                 PhoneMediaPage(viewModel: kind == .movies ? movies : series, item: item, player: player) { page = nil }
             case .settings:
-                PhoneSettingsView(account: account, live: live, playlist: playlist, signOut: signOut) { page = nil }
+                PhoneSettingsView(account: account, live: live, manage: { page = .manage($0) }, signOut: signOut) { page = nil }
+            case .manage(let kind):
+                PhoneManagementView(playlist: playlist, kind: kind) { page = .settings }
             case nil:
                 EmptyView()
             }

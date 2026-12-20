@@ -29,10 +29,16 @@ struct PlaylistDisk: Sendable {
     private var defaults: UserDefaults { suite.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
     private var key: String { "StreamOneTV.playlist.state." + scope }
     var cacheFile: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        FileManager.default.urls(for: Self.folder, in: .userDomainMask)[0]
             .appendingPathComponent("StreamOneTVPlaylists", isDirectory: true)
             .appendingPathComponent(scope + ".json")
     }
+    #if os(tvOS)
+    private static let folder = FileManager.SearchPathDirectory.cachesDirectory
+    #else
+    // The iPhone has permanent storage, and no PC that could send the rules again.
+    private static let folder = FileManager.SearchPathDirectory.applicationSupportDirectory
+    #endif
     func load() -> PlaylistState {
         let stored = defaults.data(forKey: key).flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data }
         return decode(try? Data(contentsOf: cacheFile)) ?? decode(stored) ?? PlaylistState()
@@ -56,6 +62,13 @@ struct PlaylistDisk: Sendable {
         let identity = try JSONEncoder().encode(PlaylistState(accountID: state.accountID))
         defaults.set(try (identity as NSData).compressed(using: .lzfse) as Data, forKey: key)
     }
+}
+
+/// A channel, film or series as the provider names it.
+struct PlaylistManagedItem: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let artwork: URL?
 }
 
 private struct PlaylistFavoriteChange: Sendable {
@@ -170,6 +183,8 @@ final class PlaylistManager: ObservableObject {
     private var favoritesPending = false
     private var synchronizing = false
     private var browser: NWBrowser?
+    private var changedKinds: Set<PlaylistKind> = []
+    private var kindRevisions: [PlaylistKind: Int] = [:]
 
     init(service: any XtreamServicing, initialRules: PlaylistRules? = nil) {
         base = service
@@ -560,6 +575,67 @@ final class PlaylistManager: ObservableObject {
         }
         return changed
     }
+    // MARK: Changes made on this device
+
+    /// The lists are read again only for the kinds that changed.
+    func revision(for kind: PlaylistKind) -> Int { revision + (kindRevisions[kind] ?? 0) }
+
+    /// Saves a change at once. `applyLocalChanges` then refreshes the lists.
+    @discardableResult
+    func change(_ kind: PlaylistKind, _ edit: (inout PlaylistRules) -> Void) -> Bool {
+        var next = rules
+        edit(&next)
+        guard next != rules else { return true }
+        next.version += 1
+        var updated = state
+        updated.rules = next
+        guard next.validated(), (try? disk.save(updated)) != nil else { return false }
+        state = updated
+        rules = next
+        changedKinds.insert(kind)
+        return true
+    }
+
+    func applyLocalChanges() {
+        guard !changedKinds.isEmpty else { return }
+        let kinds = changedKinds
+        changedKinds = []
+        for kind in kinds { kindRevisions[kind, default: 0] += 1 }
+        NotificationCenter.default.post(name: .streamOnePlaylistChanged, object: scope, userInfo: ["kinds": kinds])
+    }
+
+    /// Every group of the provider, also the hidden ones.
+    func allCategories(_ kind: PlaylistKind) async throws -> [LiveCategory] {
+        let rows: [LiveCategory]
+        switch kind {
+        case .live: rows = try await base.fetchLiveCategories()
+        case .movies: rows = try await base.fetchVODCategories()
+        case .series: rows = try await base.fetchSeriesCategories()
+        }
+        var seen = Set<String>()
+        return rows.filter { safeID($0.id) && seen.insert($0.id).inserted }
+    }
+
+    func allItems(_ kind: PlaylistKind, category: String) async throws -> [PlaylistManagedItem] {
+        let sanitizer = PlaylistMetadataSanitizer(base: base)
+        func list<T: PlaylistEntry>(_ rows: [T], artwork: @escaping @Sendable (T) -> URL?) async -> [PlaylistManagedItem] {
+            await Task.detached(priority: .userInitiated) {
+                var seen = Set<String>()
+                return rows.compactMap { row in
+                    // Some providers ignore the requested group and send everything.
+                    guard row.categoryID == nil || row.categoryID == category, sanitizer.id(row.id),
+                          seen.insert(row.id).inserted else { return nil }
+                    return PlaylistManagedItem(id: row.id, name: row.name, artwork: artwork(row))
+                }
+            }.value
+        }
+        switch kind {
+        case .live: return await list(try await base.fetchLiveStreams(categoryID: category)) { $0.logoURL }
+        case .movies: return await list(try await base.fetchVODMovies(categoryID: category)) { $0.posterURL }
+        case .series: return await list(try await base.fetchSeries(categoryID: category)) { $0.posterURL }
+        }
+    }
+
     func refresh() {
         sendCatalog = true
         revision += 1

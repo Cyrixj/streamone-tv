@@ -31,7 +31,14 @@ struct UITestXtreamService: XtreamServicing {
     }
 
     func fetchLiveCategories() async throws -> [LiveCategory] {
-        [LiveCategory(id: "test-news", name: "News"), LiveCategory(id: "test-sports", name: "Sports")]
+        var groups = [LiveCategory(id: "test-news", name: "News"), LiveCategory(id: "test-sports", name: "Sports")]
+        #if os(iOS)
+        if Self.isShowcase {
+            groups += ["GL| Documentaries HD", "Nature GOLD", "AL| Regional RAW", "Music", "Kids Corner", "Weather"].enumerated()
+                .map { LiveCategory(id: "showcase-group-\($0.offset)", name: $0.element) }
+        }
+        #endif
+        return groups
     }
 
     func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] {

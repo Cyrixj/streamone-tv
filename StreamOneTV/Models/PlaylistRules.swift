@@ -98,8 +98,12 @@ struct PlaylistRules: Codable, Equatable, Sendable {
     }
 
     func orderedCategories(_ source: [LiveCategory], kind: PlaylistKind) -> [LiveCategory] {
-        let visible = source.enumerated().filter { categoryVisible($0.element.id, kind: kind) }
-        return visible.sorted {
+        sortedCategories(source.filter { categoryVisible($0.id, kind: kind) }, kind: kind)
+    }
+
+    /// In the chosen order and with the chosen names, also when hidden.
+    func sortedCategories(_ source: [LiveCategory], kind: PlaylistKind) -> [LiveCategory] {
+        source.enumerated().sorted {
             let a = categories[kind.key($0.element.id)]?.order ?? Int.max
             let b = categories[kind.key($1.element.id)]?.order ?? Int.max
             return a == b ? $0.offset < $1.offset : a < b
@@ -107,6 +111,71 @@ struct PlaylistRules: Codable, Equatable, Sendable {
             let c = $0.element
             return LiveCategory(id: c.id, name: categories[kind.key(c.id)]?.name ?? c.name, parentID: c.parentID)
         }
+    }
+}
+
+/// Changes made in the iPhone app itself.
+extension PlaylistRules {
+    static func cleanName(_ name: String) -> String? {
+        let kept = String(String.UnicodeScalarView(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
+        let result = String(kept.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        return result.isEmpty ? nil : result
+    }
+
+    /// Everything is shown until the first change. Groups that the provider adds later are shown too.
+    private mutating func startLocalChanges() {
+        guard fullLibrary else { return }
+        fullLibrary = false
+        newCategoryPolicy = "enable"
+        for key in Array(categories.keys) { categories[key]?.visible = true }
+        for key in Array(items.keys) { items[key]?.visible = nil }
+    }
+
+    private mutating func changeCategory(_ id: String, _ kind: PlaylistKind, _ change: (inout PlaylistCategoryRule) -> Void) {
+        var rule = categories[kind.key(id)] ?? PlaylistCategoryRule(visible: categoryVisible(id, kind: kind))
+        change(&rule)
+        categories[kind.key(id)] = rule
+    }
+
+    private mutating func changeItem(_ id: String, _ kind: PlaylistKind, _ change: (inout PlaylistItemRule) -> Void) {
+        var rule = items[kind.key(id)] ?? PlaylistItemRule()
+        change(&rule)
+        items[kind.key(id)] = rule == PlaylistItemRule() ? nil : rule
+    }
+
+    mutating func setCategories(_ ids: [String], visible: Bool, kind: PlaylistKind) {
+        startLocalChanges()
+        for id in ids { changeCategory(id, kind) { $0.visible = visible } }
+    }
+
+    mutating func setItems(_ ids: [String], visible: Bool, kind: PlaylistKind) {
+        startLocalChanges()
+        for id in ids { changeItem(id, kind) { $0.visible = visible ? nil : false } }
+    }
+
+    mutating func renameCategory(_ id: String, to name: String?, kind: PlaylistKind) {
+        startLocalChanges()
+        changeCategory(id, kind) { $0.name = name }
+    }
+
+    mutating func renameItem(_ id: String, to name: String?, kind: PlaylistKind) {
+        startLocalChanges()
+        changeItem(id, kind) { $0.name = name }
+    }
+
+    /// `ids` holds every group in its new order.
+    mutating func orderCategories(_ ids: [String], kind: PlaylistKind) {
+        startLocalChanges()
+        for (position, id) in ids.enumerated() { changeCategory(id, kind) { $0.order = position } }
+    }
+
+    /// Back to the provider's names and order, with everything shown.
+    mutating func reset(_ kind: PlaylistKind, categories ids: [String]) {
+        startLocalChanges()
+        let prefix = kind.rawValue + ":"
+        categories = categories.filter { !$0.key.hasPrefix(prefix) }
+        items = items.filter { !$0.key.hasPrefix(prefix) }
+        if newCategoryPolicy != "enable" { setCategories(ids, visible: true, kind: kind) }
     }
 }
 

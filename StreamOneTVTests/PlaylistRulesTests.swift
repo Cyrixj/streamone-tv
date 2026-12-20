@@ -98,6 +98,67 @@ final class PlaylistRulesTests: XCTestCase {
     }
 
     @MainActor
+    func testChangesOnTheDevice() throws {
+        let groups = ["1", "2", "3"].map { LiveCategory(id: $0, name: "Group " + $0) }
+        var r = PlaylistRules()
+        // Rules that had no effect before the first change must not hide anything after it.
+        r.categories["live:2"] = PlaylistCategoryRule(visible: false, name: "Old")
+        r.items["live:20"] = PlaylistItemRule(visible: false)
+        r.setCategories(["1"], visible: false, kind: .live)
+        XCTAssertEqual(r.orderedCategories(groups, kind: .live).map(\.name), ["Old", "Group 3"])
+        XCTAssertTrue(r.itemVisible("20", category: "2", kind: .live))
+        XCTAssertTrue(r.categoryVisible("added later", kind: .live))
+        XCTAssertEqual(r.orderedCategories(groups, kind: .movies).count, 3)
+
+        r.setCategories(groups.map(\.id), visible: false, kind: .live)
+        XCTAssertTrue(r.orderedCategories(groups, kind: .live).isEmpty)
+        XCTAssertEqual(r.sortedCategories(groups, kind: .live).count, 3)
+        r.setCategories(groups.map(\.id), visible: true, kind: .live)
+        XCTAssertEqual(r.orderedCategories(groups, kind: .live).count, 3)
+
+        r.orderCategories(["3", "1", "2"], kind: .live)
+        r.renameCategory("3", to: PlaylistRules.cleanName("  News\n "), kind: .live)
+        XCTAssertEqual(r.orderedCategories(groups, kind: .live).map(\.name), ["News", "Group 1", "Old"])
+        XCTAssertNil(PlaylistRules.cleanName(" \n"))
+
+        r.setItems(["7", "8"], visible: false, kind: .live)
+        r.setItems(["8"], visible: true, kind: .live)
+        r.renameItem("8", to: "Renamed", kind: .live)
+        let channels = ["7", "8"].map { LiveChannel(id: $0, name: "Channel " + $0, categoryID: "1") }
+        XCTAssertEqual(PlaylistFiltering.apply(channels, rules: r, kind: .live).map(\.name), ["Renamed"])
+        XCTAssertTrue(r.validated())
+
+        r.reset(.live, categories: groups.map(\.id))
+        XCTAssertEqual(r.orderedCategories(groups, kind: .live).map(\.name), groups.map(\.name))
+        XCTAssertEqual(PlaylistFiltering.apply(channels, rules: r, kind: .live).count, 2)
+    }
+
+    @MainActor
+    func testChangesOnTheDeviceAreSavedAndRefreshOnlyTheirKind() async {
+        struct Service: XtreamServicing {
+            let accountScope = "local-changes-" + UUID().uuidString
+            func authenticate() async throws -> XtreamAccount {
+                XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
+            }
+            func fetchLiveCategories() async throws -> [LiveCategory] { [] }
+            func fetchLiveStreams(categoryID: String?) async throws -> [LiveChannel] { [] }
+        }
+        let service = Service()
+        let manager = PlaylistManager(service: service)
+        let refreshed = expectation(forNotification: .streamOnePlaylistChanged, object: service.accountScope) {
+            $0.userInfo?["kinds"] as? Set<PlaylistKind> == [.movies]
+        }
+        XCTAssertTrue(manager.change(.movies) { $0.setCategories(["5"], visible: false, kind: .movies) })
+        XCTAssertEqual(manager.revision(for: .movies), 0)
+        manager.applyLocalChanges()
+        manager.applyLocalChanges()
+        XCTAssertEqual(manager.revision(for: .movies), 1)
+        XCTAssertEqual(manager.revision(for: .live), 0)
+        await fulfillment(of: [refreshed], timeout: 2)
+        XCTAssertFalse(PlaylistManager(service: service).rules.categoryVisible("5", kind: .movies))
+        UserDefaults.standard.removeObject(forKey: "StreamOneTV.playlist.state." + service.accountScope)
+    }
+
     func testCategoryRequestsAndUnsupportedProviderFallback() async throws {
         var r = PlaylistRules()
         r.fullLibrary = false

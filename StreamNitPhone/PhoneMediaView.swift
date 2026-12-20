@@ -45,7 +45,8 @@ struct PhoneLibraryView: View {
         } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
             PhoneNotice(text: error) { Task { await viewModel.load() } }
         } else if viewModel.visibleItems.isEmpty {
-            PhoneNotice(text: viewModel.showingFavorites ? "No favourites yet." : "Nothing in this category.")
+            PhoneNotice(text: viewModel.showingFavorites ? "No favourites yet." : viewModel.categories.isEmpty
+                ? "All groups are hidden. You can show them in Settings, under Channel management." : "Nothing in this category.")
         } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: layout(12)) {

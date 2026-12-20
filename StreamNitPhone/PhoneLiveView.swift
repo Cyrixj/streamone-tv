@@ -118,7 +118,8 @@ struct PhoneChannelList: View {
         } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
             PhoneNotice(text: error) { Task { await viewModel.load() } }
         } else if viewModel.visibleChannels.isEmpty {
-            PhoneNotice(text: "No channels in this list.")
+            PhoneNotice(text: viewModel.categories.isEmpty && viewModel.page.totalCount == 0 && !viewModel.showingFavorites
+                ? "All groups are hidden. You can show them in Settings, under Channel management." : "No channels in this list.")
         } else {
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {

@@ -114,14 +114,13 @@ struct PhoneSettingsView: View {
     @Environment(\.phoneLayout) private var layout
     let account: XtreamAccount
     @ObservedObject var live: LiveTVViewModel
-    @ObservedObject var playlist: PlaylistManager
+    let manage: (PlaylistKind) -> Void
     let signOut: () -> Void
     let back: () -> Void
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @AppStorage(ConnectionPreferences.startupKey) private var startup = StartupSection.home.rawValue
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
     @AppStorage(ConnectionPreferences.engineOrderKey) private var engineOrder = ""
-    @State private var showingPlaylist = false
     @State private var confirmSignOut = false
     @State private var confirmClear = false
     @State private var message: String?
@@ -135,6 +134,15 @@ struct PhoneSettingsView: View {
                 }
                 section("Theme") {
                     HStack(spacing: layout(12)) { ForEach(StreamAppearance.allCases) { themeCard($0) } }
+                }
+                section("Channel management") {
+                    Text("Choose what you see, and change names and order.").phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
+                    HStack(spacing: layout(10)) {
+                        ForEach(PlaylistKind.allCases, id: \.self) { kind in
+                            PhonePill(title: kind.title, icon: kind.icon, height: 50) { manage(kind) }
+                                .accessibilityIdentifier("manage-" + kind.rawValue)
+                        }
+                    }
                 }
                 section("Open the app with") {
                     pills(StartupSection.allCases.map { ($0.rawValue, $0.title) }, selected: startup) { startup = $0 }
@@ -154,10 +162,6 @@ struct PhoneSettingsView: View {
                         }
                     }
                 }
-                section("Playlist Manager on your PC") {
-                    Text(playlist.status).phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
-                    PhonePill(title: "Open Playlist Manager", icon: "desktopcomputer") { showingPlaylist = true }
-                }
                 section("Account") {
                     if let date = account.expirationDate {
                         Text("Expires \(date.formatted(date: .long, time: .omitted))").phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
@@ -175,7 +179,6 @@ struct PhoneSettingsView: View {
             .padding(.top, layout(20)).padding(.bottom, layout(84)).padding(.trailing, layout.contentTrailing)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .sheet(isPresented: $showingPlaylist) { PlaylistSettingsView(manager: playlist) }
         .confirmationDialog("Sign out and remove the saved login?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive, action: signOut)
         }

@@ -27,12 +27,6 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_streamnit._tcp</string>
-	</array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your Windows PC to synchronize playlist customizations.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

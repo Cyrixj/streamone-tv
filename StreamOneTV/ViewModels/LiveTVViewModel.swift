@@ -34,6 +34,9 @@ final class LiveTVViewModel: ObservableObject {
     private let programmePermits = RequestPermits(3)
     private var hasLoaded = false
     private(set) var playbackActive = false
+    /// The Apple TV player steps through this list by position. The iPhone player does not depend on it.
+    var reloadsDuringPlayback = false
+    private var keepsList: Bool { playbackActive && !reloadsDuringPlayback }
     private var playlistReloadPending = false
     private var preferredChannelID: String?
     private var requestedCategoryID: String?
@@ -54,7 +57,7 @@ final class LiveTVViewModel: ObservableObject {
         errorMessage = nil
         defer {
             isLoading = false
-            if playlistReloadPending, !playbackActive {
+            if playlistReloadPending, !keepsList {
                 playlistReloadPending = false
                 Task { await reloadPlaylist() }
             }
@@ -110,7 +113,7 @@ final class LiveTVViewModel: ObservableObject {
     }
 
     func reloadPlaylist() async {
-        guard !isLoading, !playbackActive else { playlistReloadPending = true; return }
+        guard !isLoading, !keepsList else { playlistReloadPending = true; return }
         preferredChannelID = selectedChannel?.id
         selectedChannel = nil
         programmeTask?.cancel()
