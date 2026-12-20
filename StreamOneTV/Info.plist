@@ -5,11 +5,10 @@
 	<key>CFBundleDisplayName</key>
 	<string>StreamNit</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your Windows PC to synchronize playlist customizations, and play what your iPhone sends.</string>
+	<string>Connect to your Windows PC to synchronize playlist customizations.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_streamnit._tcp</string>
-		<string>_streamnit-tv._tcp</string>
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>

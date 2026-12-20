@@ -43,9 +43,6 @@ struct HomeView: View {
     @State private var initialMediaID: String?
     @State private var initialResumeID: String?
     @State private var startupSelected = false
-    @StateObject private var handoff = TVHandoffReceiver()
-    @State private var handoffTask: Task<Void, Never>?
-    @State private var handoffsPlayed = 0
 
     var body: some View {
         ZStack {
@@ -100,7 +97,6 @@ struct HomeView: View {
         }
         .onChange(of: session.service != nil) { connected in
             if connected && !startupSelected { selectStartup() }
-            if connected { listenForHandoff() } else { handoff.stop() }
             if !connected {
                 startupSelected = false
                 initialMediaID = nil
@@ -113,12 +109,9 @@ struct HomeView: View {
         // Reading scenePhase here would rebuild the whole screen just as tvOS starts its zoom to the Home Screen.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             session.playlistManager?.setAppVisible(true)
-            listenForHandoff()
         }
-        .onChange(of: handoff.count) { _ in if let request = handoff.request { play(request) } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             session.playlistManager?.setAppVisible(false)
-            handoff.stop()
         }
         .onReceive(session.$playlistManager) { manager in
             manager?.setAppVisible(UIApplication.shared.applicationState != .background)
@@ -164,40 +157,6 @@ struct HomeView: View {
         .focusSection()
     }
 
-    private func listenForHandoff() {
-        guard let service = session.service else { return }
-        Task {
-            guard let key = await service.handoffKey(), session.service != nil,
-                  UIApplication.shared.applicationState != .background else { return }
-            handoff.start(key: key, name: nil)
-        }
-    }
-
-    /// Plays what an iPhone sent, at the same place.
-    private func play(_ request: HandoffRequest) {
-        guard let live = session.liveViewModel else { return }
-        NotificationCenter.default.post(name: .streamOneHandoff, object: nil)
-        handoffTask?.cancel()
-        handoffTask = Task {
-            // The player here closes first, and so does the one on the iPhone. A provider may allow only one connection.
-            do { try await Task.sleep(nanoseconds: 1_200_000_000) } catch { return }
-            if request.kind == "live" {
-                initialMediaID = nil
-                initialResumeID = nil
-                selectedSection = .live
-                live.handoffChannelID = request.itemID
-                return
-            }
-            PlaybackProgressStore(accountScope: live.accountScope)
-                .save(mediaID: request.mediaID, parentID: request.parentID, title: request.title, kind: request.kind,
-                      position: request.position, duration: request.duration)
-            initialMediaID = request.itemID
-            initialResumeID = request.mediaID
-            handoffsPlayed += 1
-            selectedSection = request.kind == "movies" ? .movies : .series
-        }
-    }
-
     private func openSection(_ section: HomeSection) {
         initialMediaID = nil
         initialResumeID = nil
@@ -227,7 +186,7 @@ struct HomeView: View {
         case .movies, .series:
             MediaLibraryView(kind: selectedSection == .movies ? .movies : .series, service: service,
                              initialItemID: initialMediaID, initialResumeID: initialResumeID)
-                .id("\(selectedSection.rawValue)-\(handoffsPlayed)")
+                .id(selectedSection)
         case .guide:
             EPGGuideView(viewModel: live)
         case .search:
@@ -266,15 +225,6 @@ struct HomeView: View {
         }
         session.beginSession(service: fixture,
                              account: XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil))
-        if let kind = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_HANDOFF"] {
-            let request = kind == "live"
-                ? HandoffRequest(kind: "live", mediaID: "live:test-2", parentID: nil, title: "Test Channel Two", position: 0, duration: 0)
-                : HandoffRequest(kind: "movies", mediaID: "movies:movie-1", parentID: nil, title: "Fixture Film", position: 12, duration: 30)
-            Task {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                play(request)
-            }
-        }
         if ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYLIST_SYNC"] == "1",
            let manager = session.playlistManager {
             Task {

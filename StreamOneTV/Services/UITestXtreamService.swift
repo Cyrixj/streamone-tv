@@ -26,7 +26,6 @@ struct UITestXtreamService: XtreamServicing {
         }
         return "ui-playback-fixture-" + (ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_SCOPE"] ?? "default")
     }
-    func handoffKey() async -> Data? { Data(repeating: 7, count: 32) }
     func authenticate() async throws -> XtreamAccount {
         XtreamAccount(status: "active", expirationDate: nil, serverInfo: nil)
     }

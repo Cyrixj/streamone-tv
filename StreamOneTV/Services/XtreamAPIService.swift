@@ -3,8 +3,6 @@ import CryptoKit
 
 protocol XtreamServicing {
     var accountScope: String { get }
-    /// Connects StreamNit on the iPhone with StreamNit on the Apple TV. Nil if there is no login.
-    func handoffKey() async -> Data?
     func isSensitivePlaylistLabel(_ value: String) -> Bool
     func allowsPlaylistEPG(for channel: LiveChannel) async -> Bool
     func authenticate() async throws -> XtreamAccount
@@ -65,7 +63,6 @@ private actor XtreamCatalogueCache {
 
 extension XtreamServicing {
     var accountScope: String { "default" }
-    func handoffKey() async -> Data? { nil }
     func allowsPlaylistEPG(for channel: LiveChannel) async -> Bool { true }
     func isSensitivePlaylistLabel(_ value: String) -> Bool {
         value.contains("://") || value.range(of: #"(?i)(username|password|token)="#, options: .regularExpression) != nil
@@ -107,8 +104,6 @@ struct XtreamAPIService: XtreamServicing {
     private let catalogueCache: XtreamCatalogueCache
     private let allowedOutputFormats: [String]
     private let serverTimeZone: TimeZone?
-
-    func handoffKey() async -> Data? { await TVHandoff.key(username: credentials.username, password: credentials.password) }
 
     var accountScope: String {
         let identity = "\(server.baseURL.absoluteString)\n\(credentials.username)"

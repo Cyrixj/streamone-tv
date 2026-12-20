@@ -28,15 +28,13 @@ final class PhonePlayer: ObservableObject {
     private var programmeTask: Task<Void, Never>?
     private var switchTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
-    private let handoffKey: () async -> Data?
     private var queue: LiveTVViewModel.ChannelQueue?
     private var nextItem: ((PlaybackQueueItem) -> PlaybackQueueItem?)?
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var observers: [NSObjectProtocol] = []
 
-    init(live: LiveTVViewModel, handoffKey: @escaping () async -> Data? = { nil }) {
+    init(live: LiveTVViewModel) {
         self.live = live
-        self.handoffKey = handoffKey
         live.reloadsDuringPlayback = true
         pictureInPicture.started = { [weak self] in
             // Opened with the button: go on in the app. Opened by iOS on the way to another app: come back to the player.
@@ -113,22 +111,9 @@ final class PhonePlayer: ObservableObject {
 
     // MARK: Other devices
 
-    func play(on chromecast: VLCRendererItem?) {
+    func play(on chromecast: PhoneCast.Device?) {
         pictureInPicture.detach()
         cast.play(on: chromecast, engine: engine)
-    }
-
-    /// Continues in StreamNit on the Apple TV, at the same place. This device stops, because a provider may allow only one connection.
-    func play(on television: PhoneCast.Television) {
-        guard let item, let engine else { return }
-        let position = isLive ? nil : engine.position
-        let request = HandoffRequest(kind: item.kind, mediaID: item.progressID ?? item.id, parentID: item.parentID, title: item.title,
-                                     position: position?.seconds ?? 0, duration: position?.duration ?? 0)
-        Task {
-            guard await cast.send(request, to: television, key: await handoffKey()), self.item?.id == item.id else { return }
-            stop()
-            show("Playing on " + television.name)
-        }
     }
 
     private func show(_ text: String) {

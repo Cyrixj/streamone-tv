@@ -159,7 +159,7 @@ struct PhoneMainView: View {
         self.live = live
         self.playlist = playlist
         self.signOut = signOut
-        _player = StateObject(wrappedValue: PhonePlayer(live: live, handoffKey: { await service.handoffKey() }))
+        _player = StateObject(wrappedValue: PhonePlayer(live: live))
         _shelves = StateObject(wrappedValue: HomeShelfModel(service: service))
         _movies = StateObject(wrappedValue: MediaLibraryViewModel(kind: .movies, service: service))
         _series = StateObject(wrappedValue: MediaLibraryViewModel(kind: .series, service: service))

@@ -5,8 +5,6 @@ import Combine
 final class LiveTVViewModel: ObservableObject {
     @Published private(set) var categories: [LiveCategory] = []
     @Published private(set) var visibleChannels: [LiveChannel] = []
-    /// A channel that an iPhone sent to the Apple TV. The Live TV page plays it.
-    @Published var handoffChannelID: String?
     @Published private(set) var page = LibraryPage()
     @Published private(set) var selectedChannel: LiveChannel?
     @Published private(set) var selectedChannelProgrammes: [EPGProgram] = []

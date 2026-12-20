@@ -1,5 +1,6 @@
-"""A pretend Chromecast for the tests. It speaks the parts of Google's protocol that VLC uses, takes the stream
-like a TV does, and writes what happened to a log. It shows nothing and accepts only test media."""
+"""A pretend Chromecast for the tests. It speaks the parts of Google's protocol that StreamNit and VLC use, takes the
+stream like a TV does, and writes what happened to a log. It shows nothing and accepts only test media.
+With --refuse-direct it acts like a TV that cannot fetch the provider's stream itself."""
 
 import argparse
 import json
@@ -11,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 APP = "CC1AD845"
@@ -57,8 +59,8 @@ def parse(data):
 
 
 class Receiver:
-    def __init__(self, connection, log):
-        self.connection, self.log = connection, log
+    def __init__(self, connection, log, refuse):
+        self.connection, self.log, self.refuse = connection, log, refuse
         self.lock = threading.Lock()
         self.started = False
         self.state, self.base, self.since, self.content, self.duration = "IDLE", 0.0, None, None, None
@@ -86,9 +88,42 @@ class Receiver:
             status["media"] = {"contentId": self.content, "streamType": "LIVE", "contentType": "video/x-matroska"}
         self.send("web-1", "*", BASE + "media", {"type": "MEDIA_STATUS", "requestId": request, "status": [status]})
 
+    def received(self, before, total, first):
+        if before < 60_000 <= total:
+            self.state, self.since = "PLAYING", time.time()
+            self.media(0)
+            self.log(f"PLAYING {first.hex()}")
+        if total // 400_000 > before // 400_000:
+            self.log(f"RECEIVED {total}")
+
+    def watch_hls(self, url, content):
+        """Reads the playlists and their segments, as the player of a Chromecast does."""
+        total, queue, seen = 0, [url], set()
+        while queue and self.content == content:
+            address = queue.pop(0)
+            if address in seen:
+                continue
+            seen.add(address)
+            with urllib.request.urlopen(address, timeout=30) as response:
+                data = response.read()
+            if address.split("?")[0].endswith(".m3u8"):
+                for line in data.decode().splitlines():
+                    line = line.strip()
+                    if 'URI="' in line:
+                        queue.append(urllib.parse.urljoin(address, line.split('URI="')[1].split('"')[0]))
+                    elif line and not line.startswith("#"):
+                        queue.append(urllib.parse.urljoin(address, line))
+                continue
+            before, total = total, total + len(data)
+            self.received(before, total, data[:12])
+        self.log(f"TOTAL {total}")
+
     def watch(self, url):
         total, first = 0, b""
         try:
+            if url.split("?")[0].endswith(".m3u8"):
+                self.watch_hls(url, url)
+                return
             with urllib.request.urlopen(url, timeout=30) as stream:
                 self.log(f"STREAM {stream.status} {stream.headers.get('Content-Type')}")
                 while True:
@@ -97,12 +132,7 @@ class Receiver:
                         break
                     first = first or data[:12]
                     before, total = total, total + len(data)
-                    if before < 60_000 <= total:
-                        self.state, self.since = "PLAYING", time.time()
-                        self.media(0)
-                        self.log(f"PLAYING {first.hex()}")
-                    if total // 400_000 > before // 400_000:
-                        self.log(f"RECEIVED {total}")
+                    self.received(before, total, first)
                     # A TV takes the stream about as fast as it plays.
                     time.sleep(0.01)
         except Exception as error:
@@ -133,6 +163,10 @@ class Receiver:
                     self.started = False
                 self.status(request)
             elif namespace.endswith("media"):
+                if kind == "LOAD" and self.refuse and ":18769/" in payload["media"]["contentId"]:
+                    self.log("REFUSED")
+                    self.send("web-1", source, namespace, {"type": "LOAD_FAILED", "requestId": request})
+                    continue
                 if kind == "LOAD":
                     self.content = payload["media"]["contentId"]
                     self.state, self.base, self.since = "BUFFERING", 0.0, None
@@ -151,12 +185,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", default="StreamNit Test TV")
     parser.add_argument("--log", default="/tmp/streamnit-cast.log")
+    parser.add_argument("--refuse-direct", action="store_true")
     args = parser.parse_args()
-    open(args.log, "w").close()
+    tag = "OLD " if args.refuse_direct else ""
+    if not args.refuse_direct:
+        open(args.log, "w").close()
 
     def log(text):
         with open(args.log, "a") as file:
-            file.write(text + "\n")
+            file.write(tag + text + "\n")
     folder = tempfile.mkdtemp()
     key, certificate = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=test",
@@ -165,8 +202,8 @@ def main():
     context.load_cert_chain(certificate, key)
     server = socket.create_server(("0.0.0.0", 0))
     port = server.getsockname()[1]
-    subprocess.Popen(["dns-sd", "-R", "Chromecast-streamnittest", "_googlecast._tcp", "local", str(port),
-                      "id=streamnittest", "ve=05", "md=Chromecast", "fn=" + args.name, "ca=4101", "st=0"],
+    service = "streamnitold" if args.refuse_direct else "streamnittest"
+    subprocess.Popen(["dns-sd", "-R", "Chromecast-" + service, "_googlecast._tcp", "local", str(port), "id=" + service, "ve=05", "md=Chromecast", "fn=" + args.name, "ca=4101", "st=0"],
                      stdout=subprocess.DEVNULL)
     log(f"READY {port}")
     while True:
@@ -175,7 +212,7 @@ def main():
         def serve(raw=raw):
             try:
                 log("CONNECTED")
-                Receiver(context.wrap_socket(raw, server_side=True), log).run()
+                Receiver(context.wrap_socket(raw, server_side=True), log, args.refuse_direct).run()
             except Exception as error:
                 log(f"CONNECTION ENDED {type(error).__name__} {error}")
         threading.Thread(target=serve, daemon=True).start()

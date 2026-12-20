@@ -178,7 +178,7 @@ struct PhonePlayerControls: View {
                 ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
             }
 
-            if let target = engine.castTarget { castSign(target.title) }
+            if let name = player.cast.active?.name, engine.castTarget != nil || engine.remote != nil { castSign(name) }
             if visible, panel == nil {
                 controls.transition(.opacity)
             }
@@ -694,8 +694,7 @@ struct PhonePlayerControls: View {
                 }
             case .cast:
                 PhoneCastList(cast: player.cast, playHere: { close(); player.play(on: nil) },
-                              playOnChromecast: { close(); player.play(on: $0) },
-                              playOnTelevision: { player.play(on: $0) })
+                              playOnChromecast: { close(); player.play(on: $0) })
             case .more:
                 PhoneStreamDetails(engine: engine, player: player, live: live)
             }

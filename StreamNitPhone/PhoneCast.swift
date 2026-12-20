@@ -4,27 +4,28 @@ import Network
 import SwiftUI
 import UIKit
 
-/// Finds Chromecasts and Apple TVs with StreamNit in the same network, and plays on them.
+/// Finds Chromecasts in the same network and plays on them. The Chromecast fetches the stream itself.
+/// If it cannot play the stream, VLC on this device takes the stream and passes the picture on.
 @MainActor
 final class PhoneCast: NSObject, ObservableObject {
-    struct Television: Identifiable, Equatable {
+    struct Device: Identifiable, Equatable {
         let name: String
+        let model: String
         let endpoint: NWEndpoint
         var id: String { name }
     }
 
-    @Published private(set) var chromecasts: [VLCRendererItem] = []
-    @Published private(set) var televisions: [Television] = []
-    /// The Chromecast that plays now. This device receives the stream and passes it on.
-    @Published private(set) var active: VLCRendererItem?
-    @Published private(set) var sendingTo: String?
+    @Published private(set) var devices: [Device] = []
+    /// The Chromecast that plays now.
+    @Published private(set) var active: Device?
+    /// True while this device passes the picture on, because the Chromecast could not play the stream itself.
+    @Published private(set) var relaying = false
     @Published private(set) var problem: String?
+    private var chromecasts: [VLCRendererItem] = []
+    private var direct: PhoneChromecast?
     private var discoverer: VLCRendererDiscoverer?
     private var browser: NWBrowser?
     private let awake = PhoneSilence()
-    #if STREAMONE_UI_TESTING
-    private var probe: NWBrowser?
-    #endif
 
     /// Only in tests, where all devices are made up.
     nonisolated static func log(_ text: String) {
@@ -44,24 +45,20 @@ final class PhoneCast: NSObject, ObservableObject {
             let names = VLCRendererDiscoverer.list()?.map(\.name) ?? []
             discoverer = names.first { $0.lowercased().contains("bonjour") }.flatMap { VLCRendererDiscoverer(name: $0) }
             discoverer?.delegate = self
-            let started = discoverer?.start() ?? false
-            Self.log("VLC can search with \(names), started \(started)")
-            #if STREAMONE_UI_TESTING
-            let probe = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
-            probe.stateUpdateHandler = { Self.log("Probe \($0)") }
-            probe.browseResultsChangedHandler = { results, _ in Self.log("Probe found \(results.map { "\($0.endpoint) \($0.metadata)" })") }
-            probe.start(queue: .main)
-            self.probe = probe
-            #endif
+            _ = discoverer?.start()
         }
         if browser == nil {
-            let browser = NWBrowser(for: .bonjour(type: TVHandoff.serviceType, domain: nil), using: .tcp)
+            let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_googlecast._tcp", domain: nil), using: .tcp)
             browser.browseResultsChangedHandler = { [weak self] results, _ in
-                let found = results.compactMap { result -> Television? in
-                    guard case .service(let name, _, _, _) = result.endpoint else { return nil }
-                    return Television(name: name, endpoint: result.endpoint)
+                let found = results.compactMap { result -> Device? in
+                    guard case .service(let service, _, _, _) = result.endpoint else { return nil }
+                    var text: [String: String] = [:]
+                    if case .bonjour(let record) = result.metadata { text = record.dictionary }
+                    // Groups of speakers have no screen.
+                    if let capabilities = text["ca"].flatMap(Int.init), capabilities & 1 == 0 { return nil }
+                    return Device(name: text["fn"] ?? service, model: text["md"] ?? "Chromecast", endpoint: result.endpoint)
                 }
-                Task { @MainActor [weak self] in self?.televisions = found.sorted { $0.name < $1.name } }
+                MainActor.assumeIsolated { self?.devices = found.sorted { $0.name < $1.name } }
             }
             browser.start(queue: .main)
             self.browser = browser
@@ -71,36 +68,48 @@ final class PhoneCast: NSObject, ObservableObject {
     func stopSearching() {
         browser?.cancel()
         browser = nil
-        televisions = []
+        if active == nil { devices = [] }
         // VLC follows the Chromecast it plays on.
-        guard active == nil else { return }
+        guard !relaying else { return }
         discoverer?.stop()
         discoverer = nil
         chromecasts = []
     }
 
-    func play(on chromecast: VLCRendererItem?, engine: PlaybackCoordinator?) {
-        active = chromecast
-        if chromecast != nil { awake.start() } else { awake.stop() }
-        engine?.cast(to: chromecast)
+    /// Plays on a Chromecast, or here again with nil.
+    func play(on device: Device?, engine: PlaybackCoordinator?) {
+        direct?.stop()
+        direct = nil
+        relaying = false
+        problem = nil
+        active = device
+        guard let device, let engine else {
+            awake.stop()
+            engine?.cast(to: nil)
+            return
+        }
+        // The phone keeps its connection to the TV for the buttons, also when the screen is off.
+        awake.start()
+        let player = PhoneChromecast(name: device.name, endpoint: device.endpoint)
+        player.onFailure = { [weak self, weak engine] _ in
+            guard let self, let engine, self.direct === player else { return }
+            self.relay(to: device, engine: engine)
+        }
+        direct = player
+        engine.play(on: player)
     }
 
-    /// Returns true once the Apple TV has taken over.
-    func send(_ request: HandoffRequest, to television: Television, key: Data?) async -> Bool {
-        guard sendingTo == nil else { return false }
-        problem = nil
-        guard let key else { problem = "Sign in to your provider first."; return false }
-        sendingTo = television.name
-        defer { sendingTo = nil }
-        do {
-            try await TVHandoff.send(request, to: television.endpoint, key: key)
-            return true
-        } catch TVHandoff.Failure.refused {
-            problem = "\(television.name) uses another login. Sign in there with the same account."
-        } catch {
-            problem = "\(television.name) did not answer. Check that StreamNit is open there."
+    /// The Chromecast could not fetch the stream itself, for example because the provider allows only its own players.
+    private func relay(to device: Device, engine: PlaybackCoordinator) {
+        guard let item = chromecasts.first(where: { $0.title == device.name }) else {
+            problem = "\(device.name) could not play this stream."
+            return
         }
-        return false
+        Self.log("Relay to \(device.name)")
+        direct?.stop()
+        direct = nil
+        relaying = true
+        engine.cast(to: item)
     }
 }
 
@@ -117,7 +126,6 @@ extension VLCRendererItem {
 
 extension PhoneCast: VLCRendererDiscovererDelegate {
     nonisolated func rendererDiscovererItemAdded(_ rendererDiscoverer: VLCRendererDiscoverer, item: VLCRendererItem) {
-        Self.log("VLC found \(item.name) \(item.type) \(item.flags)")
         // Speakers can be in the same list.
         guard item.flags & 2 != 0 else { return }
         DispatchQueue.main.async {
@@ -162,8 +170,7 @@ struct PhoneCastList: View {
     @Environment(\.streamPalette) private var palette
     @ObservedObject var cast: PhoneCast
     let playHere: () -> Void
-    let playOnChromecast: (VLCRendererItem) -> Void
-    let playOnTelevision: (PhoneCast.Television) -> Void
+    let playOnChromecast: (PhoneCast.Device) -> Void
 
     private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "This iPad" : "This iPhone" }
 
@@ -172,14 +179,10 @@ struct PhoneCastList: View {
             VStack(alignment: .leading, spacing: layout(7)) {
                 row(device, cast.active == nil ? "Playing here" : "Continue here",
                     icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad.landscape" : "iphone.landscape", on: cast.active == nil, action: playHere)
-                ForEach(cast.televisions) { television in
-                    row(television.name, cast.sendingTo == television.name ? "Connecting…" : "Continues in StreamNit on the TV",
-                        icon: "appletv", on: false) { playOnTelevision(television) }
-                        .disabled(cast.sendingTo != nil)
-                }
-                ForEach(cast.chromecasts, id: \.name) { chromecast in
-                    let on = cast.active?.name == chromecast.name
-                    row(chromecast.title, on ? "Playing there" : chromecast.model, icon: "tv", on: on) { playOnChromecast(chromecast) }
+                ForEach(cast.devices) { device in
+                    let on = cast.active?.name == device.name
+                    row(device.name, on ? (cast.relaying ? "Playing there through this device" : "Playing there") : device.model,
+                        icon: "tv", on: on) { playOnChromecast(device) }
                 }
                 if let problem = cast.problem {
                     Text(problem).phoneFont(14).foregroundStyle(Color(red: 1, green: 0.72, blue: 0.66))
@@ -188,7 +191,7 @@ struct PhoneCastList: View {
                 }
                 HStack(alignment: .top, spacing: layout(10)) {
                     ProgressView().tint(.white).controlSize(.small)
-                    Text("Looking for devices in your Wi-Fi. On an Apple TV, StreamNit must be open.")
+                    Text("Looking for Chromecasts in your Wi-Fi.")
                         .phoneFont(13, bold: false).foregroundStyle(StreamDesign.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, layout(8)).padding(.top, layout(8))

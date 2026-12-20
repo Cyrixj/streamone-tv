@@ -13,6 +13,18 @@ import MobileVLCKit
 final class VLCRendererItem {}
 #endif
 
+/// A device that fetches the stream and plays it itself, such as a Chromecast.
+@MainActor
+protocol RemotePlayer: AnyObject {
+    var name: String { get }
+    var state: PlaybackState { get }
+    var position: (seconds: Double, duration: Double)? { get }
+    var onChange: (() -> Void)? { get set }
+    func load(_ url: URL, title: String, isLive: Bool, startAt seconds: Double)
+    func setPaused(_ paused: Bool)
+    func seek(to seconds: Double)
+}
+
 enum PlaybackEngineMode: String, CaseIterable, Identifiable {
     case automatic = "Automatic"
     case metal = "Metal"
@@ -92,6 +104,9 @@ final class PlaybackCoordinator: ObservableObject {
     private var inBackground = false
     /// A Chromecast that shows the picture instead of this device. Only VLC can send to it.
     @Published private(set) var castTarget: VLCRendererItem?
+    /// A device that plays the stream itself. Nothing plays here then, so the provider sees one connection.
+    private(set) var remote: RemotePlayer?
+    private var remoteSaved = Date.distantPast
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
          parentID: String?, title: String, kind: String, resumeEnabled: Bool,
@@ -124,6 +139,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     var state: PlaybackState {
+        if let remote { return remote.state }
         if waitingForVLC { return .preparing }
         let current = metal?.state ?? vlc?.state ?? av?.state ?? .idle
         // The next player takes over, so this is not the viewer's final result yet.
@@ -137,7 +153,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
     var audioTracks: [String] { metal?.audioTracks ?? vlc?.audioTracks ?? av?.audioTracks ?? [] }
     var subtitleTracks: [String] { metal?.subtitleTracks ?? vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
-    var engineName: String { castTarget != nil ? "Chromecast" : metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
+    var engineName: String { castTarget != nil || remote != nil ? "Chromecast" : metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
 
     // Player, resolution and sound, once a picture is playing.
     var streamSummary: String? {
@@ -151,6 +167,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
     var formats: [PlaybackFormat] { source.formats }
     var canSeek: Bool {
+        if let remote { return kind != "live" && remote.position != nil }
         if let metal { return metal.isSeekable }
         if let vlc { return vlc.isSeekable }
         return !(av?.player.currentItem?.seekableTimeRanges.isEmpty ?? true)
@@ -159,6 +176,7 @@ final class PlaybackCoordinator: ObservableObject {
     /// Where a film or an episode is, once its length is known.
     var position: (seconds: Double, duration: Double)? {
         let value: (seconds: Double, duration: Double)
+        if let remote { return remote.position }
         if let metal { value = metal.progress }
         else if let vlc { value = (vlc.playbackSeconds, vlc.duration) }
         else if let player = av?.player { value = (player.currentTime().seconds, player.currentItem?.duration.seconds ?? 0) }
@@ -169,6 +187,7 @@ final class PlaybackCoordinator: ObservableObject {
     func togglePlayback() {
         // Pausing a failed or finished stream would hide its Retry and Play Again actions.
         if state.isTerminal { retry(); return }
+        if let remote { remote.setPaused(remote.state != .paused); return }
         if let metal { metal.togglePause() }
         else if let vlc { vlc.togglePause() }
         else if let av {
@@ -178,7 +197,7 @@ final class PlaybackCoordinator: ObservableObject {
 
     func enterBackground() {
         // The TV keeps playing what this device sends.
-        guard castTarget == nil else { return }
+        guard castTarget == nil, remote == nil else { return }
         inBackground = true
         av?.suspend()
         vlc?.suspend()
@@ -218,6 +237,10 @@ final class PlaybackCoordinator: ObservableObject {
 
     func seek(seconds: Int32) {
         guard canSeek else { return }
+        if let remote, let position = remote.position {
+            remote.seek(to: min(max(0, position.seconds + Double(seconds)), max(0, position.duration - 1)))
+            return
+        }
         if let metal { metal.jump(seconds: seconds); return }
         if let vlc { vlc.jump(seconds: seconds); return }
         guard let player = av?.player else { return }
@@ -284,13 +307,53 @@ final class PlaybackCoordinator: ObservableObject {
 
     /// Continues on a Chromecast, or here again with nil.
     func cast(to target: VLCRendererItem?) {
-        guard castTarget !== target else { return }
+        guard castTarget !== target || remote != nil else { return }
+        remote = nil
         castTarget = target
         resetAttemptHistory()
         startPreferredEngine()
     }
 
+    /// Continues on a device that plays the stream itself, or here again with nil.
+    func play(on player: RemotePlayer?) {
+        guard remote !== player else { return }
+        remote = player
+        castTarget = nil
+        resetAttemptHistory()
+        startPreferredEngine()
+    }
+
+    private func loadRemote() {
+        guard let remote else { return }
+        remainingEngines = []
+        clearEngines()
+        objectWillChange.send()
+        remote.onChange = { [weak self, weak remote] in
+            guard let self, let remote, self.remote === remote else { return }
+            self.objectWillChange.send()
+            self.saveRemoteProgress()
+        }
+        // Chromecasts play HLS, MP4 and Matroska, but not a plain transport stream.
+        let urls = source.urls
+        guard let url = urls.first(where: { PlaybackFormat(url: $0) == .hls }) ?? urls.first(where: { PlaybackFormat(url: $0) != .transportStream }) ?? urls.first else { return }
+        var start = 0.0
+        if kind != "live", resumeEnabled, let progressID, let record = progressStore?.record(for: progressID),
+           record.position > 5, record.duration > record.position + 20 {
+            start = record.position
+        }
+        remote.load(url, title: kind == "live" ? StreamNitStyle.displayName(title) : title, isLive: kind == "live", startAt: start)
+    }
+
+    private func saveRemoteProgress() {
+        guard kind != "live", resumeEnabled, let progressID, let remote, remote.state == .playing || remote.state == .paused,
+              let position = remote.position, Date().timeIntervalSince(remoteSaved) > 10 else { return }
+        remoteSaved = Date()
+        progressStore?.save(mediaID: progressID, parentID: parentID, title: title, kind: kind,
+                            position: position.seconds, duration: position.duration)
+    }
+
     private func startPreferredEngine() {
+        if remote != nil { loadRemote(); return }
         PlaybackAudioSession.activate()
         usingRememberedEngine = false
         if castTarget != nil {

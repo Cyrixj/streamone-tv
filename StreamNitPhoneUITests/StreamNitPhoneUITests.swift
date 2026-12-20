@@ -367,13 +367,27 @@ final class StreamNitPhoneUITests: XCTestCase {
         let surface = app.descendants(matching: .any)["playbackSurface"]
         let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Chromecast playing'"), object: surface)
         XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 60), .completed, "\(surface.value ?? "")\n" + text())
-        XCTAssertTrue(text().contains("LOAD"), text())
-        XCTAssertTrue(text().contains("PLAYING"), text())
+        // The Chromecast fetches the stream itself, so nothing plays on this device.
+        XCTAssertTrue(text().contains("\nLOAD application/x-mpegURL"), text())
+        XCTAssertTrue(text().contains("\nPLAYING"), text())
+        XCTAssertFalse(text().contains("Relay"), text())
         keep(app, "Chromecast")
         // The next channel goes to the TV as well.
         app.buttons["nextChannel"].tap()
-        sleep(12)
-        XCTAssertGreaterThanOrEqual(text().components(separatedBy: "LOAD ").count, 3, text())
+        sleep(10)
+        XCTAssertEqual(text().components(separatedBy: "\nLOAD application/x-mpegURL").count, 3, text())
+        // A TV that cannot fetch the stream gets the picture from this device.
+        if !app.buttons["openCast"].exists { surface.tap() }
+        app.buttons["openCast"].tap()
+        let old = app.buttons["device-StreamNit Old TV"]
+        XCTAssertTrue(old.waitForExistence(timeout: 20), text())
+        old.tap()
+        for _ in 0..<60 where !text().contains("OLD PLAYING") { sleep(1) }
+        XCTAssertTrue(text().contains("OLD REFUSED"), text())
+        XCTAssertTrue(text().contains("APP Relay to StreamNit Old TV"), text())
+        XCTAssertTrue(text().contains("OLD PLAYING"), text())
+        XCTAssertEqual(surface.value as? String, "Chromecast playing")
+        keep(app, "ChromecastRelay")
         // And back to this device.
         if !app.buttons["openCast"].exists { surface.tap() }
         app.buttons["openCast"].tap()
