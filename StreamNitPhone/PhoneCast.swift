@@ -104,6 +104,17 @@ final class PhoneCast: NSObject, ObservableObject {
     }
 }
 
+extension VLCRendererItem {
+    /// VLC adds the model to the name, such as "Living room (Chromecast Ultra)".
+    var title: String { split?.0 ?? name }
+    var model: String { split?.1 ?? "Chromecast" }
+
+    private var split: (String, String)? {
+        guard name.hasSuffix(")"), let start = name.range(of: " (", options: .backwards), start.lowerBound > name.startIndex else { return nil }
+        return (String(name[..<start.lowerBound]), String(name[start.upperBound...].dropLast()))
+    }
+}
+
 extension PhoneCast: VLCRendererDiscovererDelegate {
     nonisolated func rendererDiscovererItemAdded(_ rendererDiscoverer: VLCRendererDiscoverer, item: VLCRendererItem) {
         Self.log("VLC found \(item.name) \(item.type) \(item.flags)")
@@ -168,7 +179,7 @@ struct PhoneCastList: View {
                 }
                 ForEach(cast.chromecasts, id: \.name) { chromecast in
                     let on = cast.active?.name == chromecast.name
-                    row(chromecast.name, on ? "Playing there" : "Chromecast", icon: "tv", on: on) { playOnChromecast(chromecast) }
+                    row(chromecast.title, on ? "Playing there" : chromecast.model, icon: "tv", on: on) { playOnChromecast(chromecast) }
                 }
                 if let problem = cast.problem {
                     Text(problem).phoneFont(14).foregroundStyle(Color(red: 1, green: 0.72, blue: 0.66))

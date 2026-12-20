@@ -184,7 +184,7 @@ struct PhonePlayerControls: View {
                 ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
             }
 
-            if let target = engine.castTarget { castSign(target.name) }
+            if let target = engine.castTarget { castSign(target.title) }
             if visible, panel == nil {
                 controls.transition(.opacity)
             }
