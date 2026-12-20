@@ -97,7 +97,6 @@ final class PlaylistRulesTests: XCTestCase {
         XCTAssertFalse(r.validated())
     }
 
-    @MainActor
     func testChangesOnTheDevice() throws {
         let groups = ["1", "2", "3"].map { LiveCategory(id: $0, name: "Group " + $0) }
         var r = PlaylistRules()
@@ -159,6 +158,7 @@ final class PlaylistRulesTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "StreamOneTV.playlist.state." + service.accountScope)
     }
 
+    @MainActor
     func testCategoryRequestsAndUnsupportedProviderFallback() async throws {
         var r = PlaylistRules()
         r.fullLibrary = false

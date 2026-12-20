@@ -49,6 +49,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - Bundle ID `com.streamone.phone`, iOS 16 or later, sideways only. The owner has an iPhone 18 Pro Max.
 - Take every size from `PhoneLayout`, which scales with the screen and keeps content clear of the camera. iOS reports equal margins on both sides, so the camera's side comes from the orientation.
 - The menu is at the left edge. It moves in when the camera is on the left.
+- Channel management is in Settings on the phone (`PhoneManagementView.swift`), with separate parts for Live TV, movies and series. The iPhone app does not connect to the Windows companion. It uses the same `PlaylistRules`, changed through `PlaylistManager.change` and `applyLocalChanges`.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
 - Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.

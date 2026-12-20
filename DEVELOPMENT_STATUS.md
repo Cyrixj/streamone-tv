@@ -4,12 +4,15 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `fa47c66`. The unsigned IPA has SHA-256 `e36c8cfe1f6c74f5991288489759c6f0c7fad52ea4830719636afc87d34a210a`. All 8 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50565702021)
+Production source `f6e22ff`. The unsigned IPA has SHA-256 `2c927a624f88f90f8b66ce3c360a8e5d6e666432087daaa4eb7c312766f61e49`. All 9 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50592913226)
 
 - The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
 - The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
 
-Not tested yet on the iPhone: provider streams with Metal, 4K and HDR, subtitles in Metal, Picture in Picture, and pairing with the Windows companion. Video over AirPlay is gone together with AVPlayer.
+- The owner confirmed on 2026-12-20 that the app with Metal (`fa47c66`) works on his iPhone.
+- Channel management on the phone replaces the Windows companion there: show, hide, rename and order groups, and show, hide and rename what is in them, separately for Live TV, movies and series. The owner's check is pending.
+
+Not confirmed separately on the iPhone: HDR, subtitles in Metal, and Picture in Picture. Video over AirPlay is gone together with AVPlayer.
 
 The Apple TV app changed only in how files are divided, and Metal now starts a film again if its saved position is past the end. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50565701187) passed. Its [simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50565703468) were running at this checkpoint.
 
