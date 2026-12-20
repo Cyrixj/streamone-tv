@@ -4,7 +4,7 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `137a5cd`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `e5dc41c268ddafd66c09bcbca2920b895fe072e78fe7fc53a8dcdece5811da4f`. All 15 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50633911114)
+Production source `d197856`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `84e5fbd9ad363672ccdfc5ee413a38e8ffad76c9a417a5debcb7f6476e2f70f0`. All 16 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50641136180)
 
 - The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
 - The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
@@ -20,6 +20,8 @@ Production source `137a5cd`. One unsigned IPA for iPhone and iPad, uploaded with
 - The login accepts an M3U link of an Xtream provider (`ProviderLink`), pasted with a button or put into the server field. The owner chose this instead of complete M3U support, which can follow later. The Apple TV login understands such a link in its server field too. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50631524130) and [87 unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50631527706) passed at `bcaf923`.
 - The menu has one highlight that glides and follows a dragged finger. Pages open while dragging.
 - The app supports iPad, sideways. The owner has an iPad Air 5. Not tested on a real iPad yet.
+- Two cards in the live player show the logo of the previous and the next channel and switch to them (the owner chose design C). They follow the list that playback started from. Shared file `LiveTVViewModel.swift` changed, so the Apple TV [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50641146524) and [88 unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50641149060) ran and passed.
+- Designs sent, not approved: 10 second skips, hold and slide to a time, and a cast button.
 
 Not confirmed separately on the iPhone: HDR, subtitles in Metal, and Picture in Picture. Video over AirPlay is gone together with AVPlayer.
 
