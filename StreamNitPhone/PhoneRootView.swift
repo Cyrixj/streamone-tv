@@ -260,7 +260,7 @@ struct PhoneMainView: View {
                 case .series:
                     PhoneLibraryView(viewModel: series) { page = .media(.series, $0) } resume: { resume($0, in: series) }
                 case .search:
-                    PhoneSearchView(viewModel: search, takesFocus: !draggingMenu, open: open)
+                    PhoneSearchView(viewModel: search, takesFocus: !draggingMenu && page == nil, open: open)
                 }
             }
             .id(section)

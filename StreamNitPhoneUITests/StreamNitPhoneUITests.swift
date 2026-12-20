@@ -210,6 +210,8 @@ final class StreamNitPhoneUITests: XCTestCase {
             sleep(3)
             XCTAssertGreaterThan(seconds(), first, line: line)
         }
+        // In a slow simulator the controls can be hidden again by now.
+        if !position.waitForExistence(timeout: 3) { surface.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap() }
         XCTAssertTrue(position.waitForExistence(timeout: 5))
         // The saved position of the fixture film is 1:30.
         XCTAssertTrue((88...130).contains(seconds()), "\(seconds())")
