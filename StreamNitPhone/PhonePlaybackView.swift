@@ -96,6 +96,14 @@ struct PhonePlaybackLayer: View {
 }
 
 struct PhonePlayerControls: View {
+    /// What a swipe does depends on where it starts: brightness at the left, volume at the right, leaving in the middle.
+    private struct Swipe {
+        enum Action { case brightness, volume, leave, none }
+        let start: CGPoint
+        let offset: CGFloat
+        let action: Action
+    }
+
     enum Panel: Equatable { case channels, audio, subtitles, more }
 
     @Environment(\.phoneLayout) private var layout
@@ -112,6 +120,8 @@ struct PhonePlayerControls: View {
     @State private var accent: Color?
     /// Where the viewer drags a film to, as a part of its length.
     @State private var scrub: Double?
+    @StateObject private var levels = PhoneLevels()
+    @State private var swiping: Swipe?
 
     private var connecting: Bool { engine.state == .preparing || engine.state == .buffering }
 
@@ -121,14 +131,7 @@ struct PhonePlayerControls: View {
                 .onTapGesture {
                     if panel != nil { close() } else { setVisible(!visible) }
                 }
-                .gesture(DragGesture(minimumDistance: 24)
-                    .onChanged { value in
-                        if value.translation.height > abs(value.translation.width) || pull > 0 { pull = max(0, value.translation.height) }
-                    }
-                    .onEnded { value in
-                        if pull > layout(90) || (pull > 0 && value.predictedEndTranslation.height > layout(240)) { leave() }
-                        else { withAnimation(.easeOut(duration: 0.2)) { pull = 0 } }
-                    })
+                .gesture(DragGesture(minimumDistance: 14).onChanged(swipe).onEnded(endSwipe))
                 .accessibilityLabel("Player")
                 .accessibilityIdentifier("playbackSurface")
                 .accessibilityValue(engine.engineName + " " + stateName)
@@ -142,6 +145,14 @@ struct PhonePlayerControls: View {
             if visible, panel == nil {
                 controls.transition(.opacity)
             }
+            PhoneVolumeAccess(view: levels.volumeView).frame(width: 1, height: 1).accessibilityHidden(true)
+            if let level = levels.shown {
+                PhoneLevelIndicator(level: level)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, layout(20))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
             if let panel {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -152,8 +163,11 @@ struct PhonePlayerControls: View {
         }
         .animation(.easeInOut(duration: 0.22), value: visible)
         .animation(.easeInOut(duration: 0.25), value: panel)
-        .onAppear { scheduleHide() }
-        .onDisappear { hideTask?.cancel() }
+        .animation(.easeInOut(duration: 0.2), value: levels.shown == nil)
+        // A swipe near the edge belongs to the player first, not to Control Center or the Home Screen.
+        .defersSystemGestures(on: .vertical)
+        .onAppear { scheduleHide(); levels.start() }
+        .onDisappear { hideTask?.cancel(); levels.stop() }
         .onChange(of: engine.state) { state in
             // Shows the player, the resolution and the sound once the stream has connected.
             if state == .playing { setVisible(true) } else if state.isTerminal { setVisible(true) }
@@ -171,6 +185,37 @@ struct PhonePlayerControls: View {
         case .finished: return "finished"
         case .failed: return "failed"
         }
+    }
+
+    // MARK: Swiping
+
+    private func swipe(_ value: DragGesture.Value) {
+        guard panel == nil else { return }
+        // iOS can cancel a swipe without an end, so a different start means a new one.
+        if swiping == nil || swiping?.start != value.startLocation {
+            let action: Swipe.Action
+            if abs(value.translation.height) <= abs(value.translation.width) { action = .none }
+            else if value.startLocation.x < layout.size.width / 3 { action = .brightness }
+            else if value.startLocation.x > layout.size.width * 2 / 3 { action = .volume }
+            else { action = .leave }
+            swiping = Swipe(start: value.startLocation, offset: value.translation.height, action: action)
+            if action == .brightness { levels.begin(.brightness) }
+            if action == .volume { levels.begin(.volume) }
+        }
+        guard let swiping else { return }
+        switch swiping.action {
+        case .brightness, .volume: levels.move(by: -(value.translation.height - swiping.offset) / (layout.size.height * 0.65))
+        case .leave: pull = max(0, value.translation.height)
+        case .none: break
+        }
+    }
+
+    private func endSwipe(_ value: DragGesture.Value) {
+        let leaves = swiping?.action == .leave
+        swiping = nil
+        levels.end()
+        if leaves, pull > layout(90) || (pull > 0 && value.predictedEndTranslation.height > layout(240)) { leave() }
+        else { withAnimation(.easeOut(duration: 0.2)) { pull = 0 } }
     }
 
     // MARK: Showing and hiding

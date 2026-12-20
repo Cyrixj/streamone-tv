@@ -101,6 +101,39 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertTrue(app.buttons["smallPlayer"].waitForNonExistence(timeout: 5))
     }
 
+    func testSwipesChangeBrightnessAndVolumeAndLeaveThePlayer() {
+        let app = launch(section: "live")
+        let channel = app.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 20))
+        channel.tap()
+        waitForPlaying(app)
+        func swipe(_ x: CGFloat, from: CGFloat, to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: to)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        let level = app.descendants(matching: .any)["levelIndicator"]
+        func percent() -> Int { Int((level.value as? String ?? "").replacingOccurrences(of: " percent", with: "")) ?? -1 }
+
+        swipe(0.2, from: 0.3, to: 0.6)
+        XCTAssertTrue(level.waitForExistence(timeout: 3))
+        XCTAssertEqual(level.label, "Brightness")
+        let dark = percent()
+        swipe(0.2, from: 0.6, to: 0.25)
+        XCTAssertEqual(level.label, "Brightness")
+        XCTAssertGreaterThan(percent(), dark)
+        keep(app, "Brightness")
+
+        swipe(0.8, from: 0.6, to: 0.25)
+        XCTAssertEqual(level.label, "Volume")
+        XCTAssertGreaterThan(percent(), 20)
+        keep(app, "Volume")
+        XCTAssertFalse(app.buttons["smallPlayer"].exists)
+
+        swipe(0.4, from: 0.25, to: 0.7)
+        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+    }
+
     func testPlaybackFailureCanBeClosed() {
         let app = launch(section: "live", extra: ["STREAMONE_UI_TESTING_BAD_PLAYBACK": "1"])
         let channel = app.buttons["channel-test-1"]
