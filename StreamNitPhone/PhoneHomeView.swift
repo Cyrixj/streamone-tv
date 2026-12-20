@@ -3,7 +3,6 @@ import SwiftUI
 struct PhoneHomeView: View {
     @Environment(\.phoneLayout) private var layout
     @ObservedObject var model: HomeShelfModel
-    let openSettings: () -> Void
     let open: (PlaylistKind, String, String?, PhoneHomeList?) -> Void
     let openLive: () -> Void
 
@@ -12,13 +11,7 @@ struct PhoneHomeView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: layout(16)) {
-                HStack {
-                    StreamNitLogo(size: layout(38))
-                    Spacer()
-                    PhoneRoundButton(title: "Settings", icon: "slider.horizontal.3", action: openSettings)
-                        .accessibilityIdentifier("openSettings")
-                }
-                .padding(.trailing, layout.contentTrailing)
+                StreamNitLogo(size: layout(38))
                 if recent.isEmpty {
                     VStack(alignment: .leading, spacing: layout(10)) {
                         Text("Recent channels").phoneFont(18)

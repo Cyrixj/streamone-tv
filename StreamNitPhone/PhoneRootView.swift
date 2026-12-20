@@ -168,10 +168,10 @@ struct PhoneMainView: View {
                 .padding(.leading, layout.contentLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .accessibilityHidden(player.fullscreen)
-            PhoneRail(section: section) { selected in
+            PhoneRail(section: showsSettings ? nil : section, select: { selected in
                 page = nil
                 section = selected
-            }
+            }, openSettings: { page = .settings })
             .padding(.leading, layout.railLeading)
             .padding(.vertical, layout(14))
             .accessibilityHidden(player.fullscreen)
@@ -220,12 +220,19 @@ struct PhoneMainView: View {
         } message: { Text(player.errorMessage ?? "") }
     }
 
+    private var showsSettings: Bool {
+        switch page {
+        case .settings, .manage: return true
+        case .media, nil: return false
+        }
+    }
+
     @ViewBuilder private var content: some View {
         ZStack(alignment: .topLeading) {
             Group {
                 switch section {
                 case .home:
-                    PhoneHomeView(model: shelves, openSettings: { page = .settings }, open: open, openLive: { section = .live })
+                    PhoneHomeView(model: shelves, open: open, openLive: { section = .live })
                 case .live:
                     PhoneLiveView(viewModel: live, player: player)
                 case .movies:
@@ -244,7 +251,7 @@ struct PhoneMainView: View {
             case .media(let kind, let item):
                 PhoneMediaPage(viewModel: kind == .movies ? movies : series, item: item, player: player) { page = nil }
             case .settings:
-                PhoneSettingsView(account: account, live: live, manage: { page = .manage($0) }, signOut: signOut) { page = nil }
+                PhoneSettingsView(account: account, live: live, manage: { page = .manage($0) }, signOut: signOut)
             case .manage(let kind):
                 PhoneManagementView(playlist: playlist, kind: kind) { page = .settings }
             case nil:
@@ -316,33 +323,41 @@ extension MediaLibraryViewModel {
 /// The menu at the left edge. It moves in when the camera is on this side.
 private struct PhoneRail: View {
     @Environment(\.phoneLayout) private var layout
-    let section: PhoneSection
+    /// Nil while Settings is open.
+    let section: PhoneSection?
     let select: (PhoneSection) -> Void
+    let openSettings: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(PhoneSection.allCases) { item in
-                if item != .home { Spacer(minLength: 0) }
-                Button { select(item) } label: {
-                    VStack(spacing: layout(3)) {
-                        Image(systemName: item.icon).font(.system(size: layout(19), weight: .semibold)).frame(height: layout(23))
-                        Text(item.title).phoneFont(12).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(.white.opacity(item == section ? 1 : 0.74))
-                    .frame(width: layout(64), height: layout(62))
-                    .background {
-                        if item == section { RoundedRectangle(cornerRadius: layout(30), style: .continuous).fill(.white.opacity(0.17)) }
-                    }
-                }
-                .buttonStyle(PhonePressStyle())
-                .accessibilityLabel(item.title)
-                .accessibilityIdentifier("menu-" + item.rawValue)
-                .accessibilityAddTraits(item == section ? .isSelected : [])
+                button(item.title, icon: item.icon, id: item.rawValue, selected: item == section) { select(item) }
+                Spacer(minLength: 0)
             }
+            button("Settings", icon: "gearshape.fill", id: "settings", selected: section == nil, action: openSettings)
         }
         .padding(layout(6))
         .frame(width: layout.railWidth)
         .frame(maxHeight: .infinity)
         .phoneBar(radius: layout(37))
+    }
+
+    private func button(_ title: String, icon: String, id: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: layout(2)) {
+                Image(systemName: icon).font(.system(size: layout(18), weight: .semibold)).frame(height: layout(22))
+                Text(title).phoneFont(12).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white.opacity(selected ? 1 : 0.74))
+            .frame(width: layout(64), height: layout(56))
+            .background {
+                if selected { RoundedRectangle(cornerRadius: layout(28), style: .continuous).fill(.white.opacity(0.17)) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PhonePressStyle())
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("menu-" + id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

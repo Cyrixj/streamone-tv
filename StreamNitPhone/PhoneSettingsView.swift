@@ -116,7 +116,6 @@ struct PhoneSettingsView: View {
     @ObservedObject var live: LiveTVViewModel
     let manage: (PlaylistKind) -> Void
     let signOut: () -> Void
-    let back: () -> Void
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
     @AppStorage(ConnectionPreferences.startupKey) private var startup = StartupSection.home.rawValue
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
@@ -128,10 +127,7 @@ struct PhoneSettingsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: layout(20)) {
-                HStack(spacing: layout(12)) {
-                    PhoneRoundButton(title: "Back", icon: "chevron.left", action: back).accessibilityIdentifier("closePage")
-                    Text("Settings").phoneFont(26)
-                }
+                Text("Settings").phoneFont(26)
                 section("Theme") {
                     HStack(spacing: layout(12)) { ForEach(StreamAppearance.allCases) { themeCard($0) } }
                 }

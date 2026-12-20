@@ -198,12 +198,14 @@ final class StreamNitPhoneUITests: XCTestCase {
             keep(app, "LiveTV-" + theme)
         }
         let app = launch()
-        XCTAssertTrue(app.buttons["openSettings"].waitForExistence(timeout: 20))
-        app.buttons["openSettings"].tap()
+        XCTAssertTrue(app.buttons["menu-settings"].waitForExistence(timeout: 20))
+        app.buttons["menu-settings"].tap()
         XCTAssertTrue(app.buttons["theme-deepocean"].waitForExistence(timeout: 5))
         sleep(1)
         keep(app, "Settings")
-        app.buttons["closePage"].tap()
+        XCTAssertTrue(app.buttons["menu-settings"].isSelected)
+        app.buttons["menu-home"].tap()
+        XCTAssertTrue(app.buttons["menu-home"].isSelected)
         XCUIDevice.shared.orientation = .landscapeRight
         sleep(3)
         keep(app, "HomeTurned")
@@ -214,9 +216,8 @@ final class StreamNitPhoneUITests: XCTestCase {
         let scope = ["STREAMONE_UI_TESTING_SCOPE": "management-" + UUID().uuidString]
         var app = launch(extra: scope)
         func openManagement(_ kind: String) {
-            app.buttons["menu-home"].tap()
-            XCTAssertTrue(app.buttons["openSettings"].waitForExistence(timeout: 20))
-            app.buttons["openSettings"].tap()
+            XCTAssertTrue(app.buttons["menu-settings"].waitForExistence(timeout: 20))
+            app.buttons["menu-settings"].tap()
             let button = app.buttons["manage-" + kind]
             XCTAssertTrue(button.waitForExistence(timeout: 5))
             if kind == "live" { sleep(1); keep(app, "Settings") }
