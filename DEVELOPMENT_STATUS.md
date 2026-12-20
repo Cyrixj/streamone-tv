@@ -4,7 +4,7 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `d4ff598`. The unsigned IPA, uploaded without a ZIP, has SHA-256 `ae9e03406a287040c3dfae60bda38774e0cabc1ed05d08fb26f56982d47c7c4e`. All 11 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. One test ran into a 5 second limit in a slow simulator first and passed when repeated. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50614407761)
+Production source `1771b82`. The unsigned IPA, uploaded without a ZIP, has SHA-256 `d9de0596146d4ddad0a59ae1153692b604c0d9a91f20c868a2f0bd043e3dc8ab`. All 13 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50627083436)
 
 - The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
 - The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
@@ -14,6 +14,8 @@ Production source `d4ff598`. The unsigned IPA, uploaded without a ZIP, has SHA-2
 - Swiping up or down in the player changes the brightness at the left and the volume at the right. Settings moved from Home to the bottom of the menu. The simulator cannot show the real brightness or loudness, so the owner's check is pending.
 - Skipping in a film with Metal stopped playback, and the film started again from the beginning after 15 seconds. KSPlayer waits for `play()` after every seek, and the app never called it. A lost connection now also continues at the last position. The Apple TV's Metal engine had the same error and contains the same fix: its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50612763882) and [86 unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50612766286) passed at `be3b091`. The owner's check with a provider film is pending.
 - The menu, the player and its panels use Liquid Glass. Rows, pills and fields use painted glass (`PhoneGloss`). The logo is clearer glass, and its name stays on one line.
+- The player has picture sizes: Original, Zoom to fill, Stretch, 16:9 and 4:3. A button and a pinch switch between Original and Zoom to fill. Screenshots confirmed each size in both players. Shared player files changed, so the Apple TV [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50627094662) and [unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50627097127) ran again and passed. The Apple TV app has no picture sizes yet.
+- The app icon is layered (`AppIcon.icon`). iOS 26 draws it as Liquid Glass. The name is on one line. The owner's check on his Home Screen is pending.
 
 Not confirmed separately on the iPhone: HDR, subtitles in Metal, and Picture in Picture. Video over AirPlay is gone together with AVPlayer.
 

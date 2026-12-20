@@ -52,6 +52,8 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - Channel management is in Settings on the phone (`PhoneManagementView.swift`), with separate parts for Live TV, movies and series. The iPhone app does not connect to the Windows companion. It uses the same `PlaylistRules`, changed through `PlaylistManager.change` and `applyLocalChanges`.
 - In the fullscreen player, a vertical swipe changes the brightness in the left third and the volume in the right third (`PhoneLevels.swift`). Swiping down in the middle leaves the player.
 - What floats uses Liquid Glass through `phoneGlass`. What scrolls uses `PhoneGloss`, which only looks like glass and is cheap to draw.
+- Picture sizes are in `VideoPicture`. `PlaybackCoordinator.show(_:on:)` passes them to both players. Original and Zoom to fill are remembered, and the others end with the channel or film. VLC ignores a shape as wide as the screen, so Stretch scales its 16:9 picture.
+- The app icon is `StreamNitPhone/AppIcon.icon`, with one SVG per layer and text as paths. XcodeGen 2.43 does not know this type, so `generate-phone-project.sh` sets it.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
 - Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.
