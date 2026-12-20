@@ -32,7 +32,7 @@ final class PhoneCast: NSObject, ObservableObject {
         #if STREAMONE_UI_TESTING
         guard let file = FileHandle(forWritingAtPath: "/tmp/streamnit-cast.log") else { return }
         file.seekToEndOfFile()
-        file.write(Data(("APP " + text + "\n").utf8))
+        file.write(Data(("APP \(text) @\(Date().formatted(date: .omitted, time: .standard))\n").utf8))
         try? file.close()
         #endif
     }
@@ -69,8 +69,8 @@ final class PhoneCast: NSObject, ObservableObject {
         browser?.cancel()
         browser = nil
         if active == nil { devices = [] }
-        // VLC follows the Chromecast it plays on.
-        guard !relaying else { return }
+        // VLC follows the Chromecast it plays on, and may need to take over.
+        guard active == nil else { return }
         discoverer?.stop()
         discoverer = nil
         chromecasts = []
@@ -101,15 +101,24 @@ final class PhoneCast: NSObject, ObservableObject {
 
     /// The Chromecast could not fetch the stream itself, for example because the provider allows only its own players.
     private func relay(to device: Device, engine: PlaybackCoordinator) {
-        guard let item = chromecasts.first(where: { $0.title == device.name }) else {
-            problem = "\(device.name) could not play this stream."
-            return
-        }
         Self.log("Relay to \(device.name)")
         direct?.stop()
         direct = nil
         relaying = true
-        engine.cast(to: item)
+        search()
+        Task { [weak self, weak engine] in
+            // VLC may still be looking.
+            for _ in 0..<30 {
+                guard let self, self.active == device else { return }
+                if let item = self.chromecasts.first(where: { $0.title == device.name }) {
+                    engine?.cast(to: item)
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            self?.relaying = false
+            self?.problem = "\(device.name) could not play this stream."
+        }
     }
 }
 

@@ -93,7 +93,7 @@ class Receiver:
             self.state, self.since = "PLAYING", time.time()
             self.media(0)
             self.log(f"PLAYING {first.hex()}")
-        if total // 400_000 > before // 400_000:
+        if total // 4_000_000 > before // 4_000_000:
             self.log(f"RECEIVED {total}")
 
     def watch_hls(self, url, content):
@@ -193,7 +193,7 @@ def main():
 
     def log(text):
         with open(args.log, "a") as file:
-            file.write(tag + text + "\n")
+            file.write(f"{tag}{text} @{time.strftime('%H:%M:%S')}\n")
     folder = tempfile.mkdtemp()
     key, certificate = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=test",
