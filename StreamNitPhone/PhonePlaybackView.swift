@@ -474,12 +474,12 @@ struct PhonePlayerControls: View {
     }
 
     private func castSign(_ name: String) -> some View {
-        VStack(spacing: layout(10)) {
-            Image(systemName: "tv").font(.system(size: layout(44), weight: .medium))
+        VStack(spacing: layout(7)) {
+            Image(systemName: "tv").font(.system(size: layout(36), weight: .medium))
             Text("Playing on " + name).phoneFont(18).lineLimit(1)
         }
         .foregroundStyle(.white.opacity(0.82))
-        .offset(y: -layout(visible ? 118 : 10))
+        .offset(y: -layout(visible ? 128 : 10))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("castSign")
