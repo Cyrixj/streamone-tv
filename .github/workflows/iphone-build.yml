@@ -18,9 +18,9 @@ on:
         type: string
         default: ""
       repeat:
-        description: Run the tests this many times, until one fails
+        description: Repeat the tests until one fails, at most this many times (2 or more)
         type: string
-        default: "1"
+        default: ""
 
 concurrency:
   group: iphone-${{ github.ref }}
@@ -131,7 +131,7 @@ jobs:
         shell: bash
         env:
           ONLY: ${{ inputs.only }}
-          REPEAT: ${{ inputs.repeat || '1' }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           set -euo pipefail
           python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/fixtures" &
@@ -147,7 +147,7 @@ jobs:
           xcrun simctl spawn "${{ steps.device.outputs.udid }}" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           xcodebuild -project StreamNitPhone/StreamNitPhone.xcodeproj -scheme StreamNitPhone -sdk iphonesimulator \
             ${ONLY:+-only-testing:StreamNitPhoneUITests/StreamNitPhoneUITests/$ONLY} \
-            -test-iterations "$REPEAT" -run-tests-until-failure \
+            ${REPEAT:+-test-iterations "$REPEAT" -run-tests-until-failure} \
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/derived" \
             -resultBundlePath "$RUNNER_TEMP/phone.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test \
             > "$RUNNER_TEMP/test.log" 2>&1 && status=0 || status=$?
