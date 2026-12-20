@@ -163,7 +163,7 @@ final class StreamNitPhoneUITests: XCTestCase {
             keep(app, "Fill" + engine)
             zoom.tap()
             XCTAssertEqual(zoom.value as? String, "Original")
-            for (title, name) in [("4:3", "Classic"), ("16:9", "Wide"), ("Stretch", "Stretch")] {
+            for (title, name) in [("Stretch", "Stretch"), ("4:3", "Classic"), ("Stretch", "StretchAgain"), ("16:9", "Wide")] {
                 app.buttons["openPicture"].tap()
                 XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5))
                 if name == "Wide" { sleep(1); keep(app, "PictureSizes" + engine) }
