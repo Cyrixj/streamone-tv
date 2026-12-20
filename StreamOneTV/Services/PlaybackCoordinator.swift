@@ -8,6 +8,11 @@ import TVVLCKit
 import MobileVLCKit
 #endif
 
+#if os(tvOS)
+/// The VLC library of the Apple TV does not know Chromecasts. The TV is what others send to.
+final class VLCRendererItem {}
+#endif
+
 enum PlaybackEngineMode: String, CaseIterable, Identifiable {
     case automatic = "Automatic"
     case metal = "Metal"
@@ -559,7 +564,9 @@ final class VLCPlaybackEngine: ObservableObject {
         if player == nil {
             player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any", "--stats"])
             player.libraryInstance.loggers = nil
+            #if os(iOS)
             if let renderer { _ = player.setRendererItem(renderer) }
+            #endif
         }
         stopped = false
         suspended = false

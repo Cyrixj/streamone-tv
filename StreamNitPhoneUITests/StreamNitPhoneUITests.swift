@@ -300,7 +300,8 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertEqual(surface.value as? String, "Metal playing")
         // It also works from a button in the middle, and does not press it.
         let before = seconds()
-        app.buttons["Forward 10 seconds"].press(forDuration: 0.8, thenDragTo: point(0.35), withVelocity: .slow, thenHoldForDuration: 0.5)
+        app.buttons["Forward 10 seconds"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: point(0.35), withVelocity: .slow, thenHoldForDuration: 0.5)
         sleep(4)
         XCTAssertLessThan(seconds(), before - 60)
         XCTAssertEqual(surface.value as? String, "Metal playing")
