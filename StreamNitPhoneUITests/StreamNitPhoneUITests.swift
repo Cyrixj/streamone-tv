@@ -85,6 +85,38 @@ final class StreamNitPhoneUITests: XCTestCase {
         keep(app, "LiveTV")
     }
 
+    func testCardsSwitchToTheNextAndPreviousChannel() {
+        let app = launch(section: "live")
+        XCTAssertTrue(app.buttons["category-test-news"].waitForExistence(timeout: 20))
+        app.buttons["category-test-news"].tap()
+        let first = app.buttons["channel-test-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        waitForPlaying(app)
+        let next = app.buttons["nextChannel"], previous = app.buttons["previousChannel"]
+        XCTAssertEqual(next.label, "Next channel, North Shore")
+        XCTAssertFalse(previous.exists)
+        next.tap()
+        XCTAssertEqual(previous.label, "Previous channel, Test Channel One")
+        XCTAssertEqual(next.label, "Next channel, Harbor Weather")
+        // Two quick taps go two channels further.
+        next.tap()
+        next.tap()
+        XCTAssertEqual(previous.label, "Previous channel, Harbor Weather")
+        XCTAssertTrue(app.staticTexts["Public Arts"].firstMatch.exists)
+        sleep(1)
+        waitForPlaying(app)
+        sleep(1)
+        keep(app, "ChannelCards")
+        previous.tap()
+        XCTAssertEqual(next.label, "Next channel, Public Arts")
+        sleep(1)
+        waitForPlaying(app)
+        app.buttons["leavePlayer"].tap()
+        XCTAssertTrue(app.buttons["channel-showcase-4"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["channel-showcase-4"].isSelected)
+    }
+
     func testVLCPlaysInFullscreenAndInTheSmallPlayer() {
         let app = launch(section: "live", arguments: ["-StreamOneTV.playbackMode", "VLC"])
         let channel = app.buttons["channel-test-1"]

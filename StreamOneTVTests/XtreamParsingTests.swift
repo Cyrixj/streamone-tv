@@ -239,6 +239,38 @@ final class XtreamParsingTests: XCTestCase {
         }
     }
 
+    @MainActor func testNextAndPreviousChannelFollowTheListPlaybackStartedFrom() async throws {
+        let scope = "neighbours-\(UUID().uuidString)"
+        defer {
+            PlaybackProgressStore(accountScope: scope).clear()
+            UserDefaults.standard.removeObject(forKey: "StreamOneTV.live.lastCategory.v1.\(scope)")
+            UserDefaults.standard.removeObject(forKey: "StreamOneTV.favorites.v1.\(scope)")
+        }
+        let viewModel = LiveTVViewModel(service: SearchFixtureService(accountScope: scope, channelCount: 400))
+        await viewModel.load()
+        viewModel.selectAll()
+        func channel(_ number: Int) throws -> LiveChannel { try XCTUnwrap(viewModel.channel(id: "fixture-\(number)")) }
+        let queue = try XCTUnwrap(viewModel.channelQueue(with: channel(150)))
+        // Both ends have nothing beyond them, and the end of a loaded part is not the end of the list.
+        XCTAssertEqual(viewModel.neighbour(of: try channel(150), by: 1, in: queue)?.id, "fixture-151")
+        XCTAssertEqual(viewModel.neighbour(of: try channel(150), by: -1, in: queue)?.id, "fixture-149")
+        XCTAssertNil(viewModel.neighbour(of: try channel(1), by: -1, in: queue))
+        XCTAssertNil(viewModel.neighbour(of: try channel(400), by: 1, in: queue))
+        XCTAssertEqual(viewModel.visibleChannels.count, 150)
+        viewModel.showIfNext(try channel(151))
+        XCTAssertEqual(viewModel.visibleChannels.count, 300)
+
+        // Looking at another list while a channel plays keeps the order it was opened from.
+        viewModel.toggleFavorite(try channel(10))
+        viewModel.toggleFavorite(try channel(20))
+        viewModel.selectFavorites()
+        XCTAssertNil(viewModel.channelQueue(with: try channel(150)))
+        XCTAssertEqual(viewModel.neighbour(of: try channel(150), by: 1, in: queue)?.id, "fixture-151")
+        let favorites = try XCTUnwrap(viewModel.channelQueue(with: channel(10)))
+        XCTAssertEqual(viewModel.neighbour(of: try channel(10), by: 1, in: favorites)?.id, "fixture-20")
+        XCTAssertNil(viewModel.neighbour(of: try channel(20), by: 1, in: favorites))
+    }
+
     @MainActor func testSwitchedChannelStaysSelectedAfterPlayback() async {
         let scope = "switched-channel-\(UUID().uuidString)"
         let store = PlaybackProgressStore(accountScope: scope)

@@ -10,6 +10,9 @@ final class PhonePlayer: ObservableObject {
     @Published private(set) var item: PlaybackQueueItem?
     @Published private(set) var channel: LiveChannel?
     @Published private(set) var programmes = PlaybackProgrammes()
+    /// The channels that the cards at both sides of the video lead to.
+    @Published private(set) var previousChannel: LiveChannel?
+    @Published private(set) var nextChannel: LiveChannel?
     @Published var fullscreen = false
     @Published var errorMessage: String?
     @Published private(set) var picture = PhonePlayer.savedPicture
@@ -17,6 +20,8 @@ final class PhonePlayer: ObservableObject {
 
     private let live: LiveTVViewModel
     private var programmeTask: Task<Void, Never>?
+    private var switchTask: Task<Void, Never>?
+    private var queue: LiveTVViewModel.ChannelQueue?
     private var nextItem: ((PlaybackQueueItem) -> PlaybackQueueItem?)?
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var observers: [NSObjectProtocol] = []
@@ -71,15 +76,51 @@ final class PhonePlayer: ObservableObject {
         nextItem = nil
         picture = Self.savedPicture
         self.channel = channel
-        start(PlaybackQueueItem(id: channel.id, title: channel.name, source: source, progressID: "live:\(channel.id)",
-                                parentID: nil, kind: "live", resumeEnabled: false, artwork: channel.logoURL))
+        queue = live.channelQueue(with: channel)
+        findNeighbours()
+        start(Self.item(for: channel, source: source))
         followProgrammes(of: channel)
+    }
+
+    private static func item(for channel: LiveChannel, source: PlaybackSource) -> PlaybackQueueItem {
+        PlaybackQueueItem(id: channel.id, title: channel.name, source: source, progressID: "live:\(channel.id)",
+                          parentID: nil, kind: "live", resumeEnabled: false, artwork: channel.logoURL)
+    }
+
+    /// Goes to the channel on one of the cards. The bar changes at once. The stream follows when the viewer stops
+    /// tapping, so going past several channels opens only the last one.
+    func switchChannel(forward: Bool) {
+        guard let engine, let target = forward ? nextChannel : previousChannel else { return }
+        guard let source = try? live.playbackSource(for: target) else {
+            errorMessage = "This provider did not include a playable stream for this channel."
+            return
+        }
+        let item = Self.item(for: target, source: source)
+        channel = target
+        self.item = item
+        picture = Self.savedPicture
+        live.showIfNext(target)
+        findNeighbours()
+        updateNowPlaying()
+        followProgrammes(of: target, settle: true)
+        switchTask?.cancel()
+        switchTask = Task {
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+            engine.load(item)
+        }
+    }
+
+    /// Also after the list of channels changed.
+    func findNeighbours() {
+        previousChannel = channel.flatMap { live.neighbour(of: $0, by: -1, in: queue) }
+        nextChannel = channel.flatMap { live.neighbour(of: $0, by: 1, in: queue) }
     }
 
     func play(_ item: PlaybackQueueItem, next: ((PlaybackQueueItem) -> PlaybackQueueItem?)? = nil) {
         programmeTask?.cancel()
         programmes = PlaybackProgrammes()
         channel = nil
+        findNeighbours()
         picture = Self.savedPicture
         nextItem = next
         start(item)
@@ -93,11 +134,14 @@ final class PhonePlayer: ObservableObject {
     func stop() {
         guard let engine else { return }
         programmeTask?.cancel()
+        switchTask?.cancel()
         pictureInPicture.detach()
         engine.stop()
         self.engine = nil
         item = nil
         channel = nil
+        queue = nil
+        findNeighbours()
         nextItem = nil
         programmes = PlaybackProgrammes()
         fullscreen = false
@@ -110,6 +154,7 @@ final class PhonePlayer: ObservableObject {
     }
 
     private func start(_ item: PlaybackQueueItem) {
+        switchTask?.cancel()
         self.item = item
         if let engine {
             engine.load(item)
@@ -126,12 +171,12 @@ final class PhonePlayer: ObservableObject {
         updateNowPlaying()
     }
 
-    private func followProgrammes(of channel: LiveChannel) {
+    private func followProgrammes(of channel: LiveChannel, settle: Bool = false) {
         programmeTask?.cancel()
         programmes = PlaybackProgrammes(loading: true)
         programmeTask = Task { [weak self] in
             while !Task.isCancelled {
-                let loaded = await self?.live.programmes(for: channel, settle: false) ?? []
+                let loaded = await self?.live.programmes(for: channel, settle: settle) ?? []
                 guard let self, !Task.isCancelled, self.channel?.id == channel.id else { return }
                 self.programmes = PlaybackProgrammes(current: loaded.current(), next: loaded.next())
                 let wait = loaded.current()?.endDate?.timeIntervalSinceNow ?? 900

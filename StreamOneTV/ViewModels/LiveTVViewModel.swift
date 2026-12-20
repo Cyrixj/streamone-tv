@@ -26,7 +26,8 @@ final class LiveTVViewModel: ObservableObject {
     let accountScope: String
     private let favoritesStore: FavoritesStore
     private let lastCategoryKey: String
-    private var channelIndex = LiveChannelIndex(channels: [])
+    private var channelIndex = LiveChannelIndex(channels: []) { didSet { indexVersion += 1 } }
+    private var indexVersion = 0
     private var searchTask: Task<Void, Never>?
     private var programmeTask: Task<Void, Never>?
     private var programmeCache: [String: (Date, [EPGProgram])] = [:]
@@ -308,6 +309,43 @@ final class LiveTVViewModel: ObservableObject {
         return PlaybackQueueItem(id: channel.id, title: channel.name, source: source,
                                  progressID: "live:\(channel.id)", parentID: nil,
                                  kind: "live", resumeEnabled: false, artwork: channel.logoURL)
+    }
+
+    /// The channel list that playback started from. Browsing other groups does not change it.
+    struct ChannelQueue {
+        fileprivate let positions: [Int]
+        fileprivate let version: Int
+    }
+
+    /// The open list, if it has this channel.
+    func channelQueue(with channel: LiveChannel) -> ChannelQueue? {
+        guard let position = channelIndex.position(forID: channel.id), page.positions.contains(position) else { return nil }
+        return ChannelQueue(positions: page.positions, version: indexVersion)
+    }
+
+    /// The channel before (-1) or after (1) this one. Headings that providers put between channels are left out.
+    func neighbour(of channel: LiveChannel, by step: Int, in queue: ChannelQueue?) -> LiveChannel? {
+        // A changed playlist has other positions, so the open list takes over.
+        let current = queue.flatMap { $0.version == indexVersion ? $0 : nil } ?? channelQueue(with: channel)
+        guard step != 0, let positions = current?.positions, let position = channelIndex.position(forID: channel.id),
+              var index = positions.firstIndex(of: position) else { return nil }
+        index += step
+        while positions.indices.contains(index) {
+            if let next = channelIndex.channel(at: positions[index]), !Self.isHeading(next.name) { return next }
+            index += step
+        }
+        return nil
+    }
+
+    private static func isHeading(_ name: String) -> Bool {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.hasPrefix("##") && title.hasSuffix("##")
+    }
+
+    /// Adds the next part of the open list when the viewer switched to its first channel.
+    func showIfNext(_ channel: LiveChannel) {
+        let next = visibleChannels.count
+        if page.positions.indices.contains(next), page.positions[next] == channelIndex.position(forID: channel.id) { loadMore() }
     }
 
     func selectPlayingChannel(id: String) {

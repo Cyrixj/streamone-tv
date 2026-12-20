@@ -327,8 +327,46 @@ struct PhonePlayerControls: View {
                 bar.padding(.bottom, layout(24))
             }
             .padding(.horizontal, layout.playerSide)
+            channelCards
+                .padding(.horizontal, layout.playerSide)
+                .offset(y: -layout(36))
             center.offset(y: -layout(36))
         }
+    }
+
+    /// The channels before and after this one, under the thumbs.
+    private var channelCards: some View {
+        HStack {
+            if let previous = player.previousChannel { channelCard(previous, forward: false) }
+            Spacer(minLength: 0)
+            if let next = player.nextChannel { channelCard(next, forward: true) }
+        }
+    }
+
+    private func channelCard(_ channel: LiveChannel, forward: Bool) -> some View {
+        let tile = ChannelTile(name: StreamNitStyle.nameAndTag(channel.name).name, url: channel.logoURL, localData: channel.customLogoData,
+                               width: layout(66), height: layout(39), radius: layout(14), textSize: layout(12))
+            .id(channel.id)
+            .transition(.opacity)
+        let arrow = Image(systemName: forward ? "chevron.right" : "chevron.left").font(.system(size: layout(16), weight: .bold))
+        return Button {
+            press {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.2)) { player.switchChannel(forward: forward) }
+            }
+        } label: {
+            HStack(spacing: layout(8)) {
+                if forward { tile; arrow } else { arrow; tile }
+            }
+            .foregroundStyle(.white)
+            .padding(forward ? .leading : .trailing, layout(8))
+            .padding(forward ? .trailing : .leading, layout(11))
+            .frame(height: layout(55))
+            .phoneGlass(RoundedRectangle(cornerRadius: layout(21), style: .continuous), tint: .black, strength: 0.3)
+        }
+        .buttonStyle(PhonePressStyle())
+        .accessibilityLabel((forward ? "Next channel, " : "Previous channel, ") + StreamNitStyle.displayName(channel.name))
+        .accessibilityIdentifier(forward ? "nextChannel" : "previousChannel")
     }
 
     /// For the buttons in the middle. A pinch often starts on one of them and must not press it.

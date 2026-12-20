@@ -187,7 +187,7 @@ struct PhoneMainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .streamOnePlaylistChanged)) { note in
             guard note.object as? String == live.accountScope else { return }
             let kinds = note.userInfo?["kinds"] as? Set<PlaylistKind> ?? Set(PlaylistKind.allCases)
-            if kinds.contains(.live) { Task { await live.reloadPlaylist() } }
+            if kinds.contains(.live) { Task { await live.reloadPlaylist(); player.findNeighbours() } }
             if kinds.contains(.movies) { Task { await movies.reloadPlaylist() } }
             if kinds.contains(.series) { Task { await series.reloadPlaylist() } }
             Task { await search.reloadPlaylist() }
