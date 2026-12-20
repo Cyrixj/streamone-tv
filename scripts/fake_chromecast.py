@@ -115,8 +115,10 @@ class Receiver:
                         queue.append(urllib.parse.urljoin(address, line))
                 continue
             before, total = total, total + len(data)
-            self.received(before, total, data[:12])
-        self.log(f"TOTAL {total}")
+            if before < 60_000 <= total:
+                self.received(before, total, data[:12])
+            # A TV takes the stream about as fast as it plays.
+            time.sleep(0.3)
 
     def watch(self, url):
         total, first = 0, b""

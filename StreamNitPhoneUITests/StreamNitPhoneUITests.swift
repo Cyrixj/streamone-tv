@@ -386,7 +386,8 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertTrue(text().contains("OLD REFUSED"), text())
         XCTAssertTrue(text().contains("APP Relay to StreamNit Old TV"), text())
         XCTAssertTrue(text().contains("OLD PLAYING"), text())
-        XCTAssertEqual(surface.value as? String, "Chromecast playing")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Chromecast playing'"), object: surface)],
+                                      timeout: 30), .completed, "\(surface.value ?? "")")
         keep(app, "ChromecastRelay")
         // And back to this device.
         if !app.buttons["openCast"].exists { surface.tap() }
