@@ -4,7 +4,7 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `1771b82`. The unsigned IPA, uploaded without a ZIP, has SHA-256 `d9de0596146d4ddad0a59ae1153692b604c0d9a91f20c868a2f0bd043e3dc8ab`. All 13 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50627083436)
+Production source `137a5cd`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `e5dc41c268ddafd66c09bcbca2920b895fe072e78fe7fc53a8dcdece5811da4f`. All 15 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50633911114)
 
 - The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
 - The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
@@ -16,6 +16,10 @@ Production source `1771b82`. The unsigned IPA, uploaded without a ZIP, has SHA-2
 - The menu, the player and its panels use Liquid Glass. Rows, pills and fields use painted glass (`PhoneGloss`). The logo is clearer glass, and its name stays on one line.
 - The player has picture sizes: Original, Zoom to fill, Stretch, 16:9 and 4:3. A button and a pinch switch between Original and Zoom to fill. Screenshots confirmed each size in both players. Shared player files changed, so the Apple TV [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50627094662) and [unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50627097127) ran again and passed. The Apple TV app has no picture sizes yet.
 - The app icon is layered (`AppIcon.icon`). iOS 26 draws it as Liquid Glass. The name is on one line. The owner's check on his Home Screen is pending.
+- The owner's dark Home Screen showed the first layered icon with a dark name. It had no dark version, and only light mode had been checked. The icon now has its own dark and tinted versions, and a workflow draws every mode. His check is pending.
+- The login accepts an M3U link of an Xtream provider (`ProviderLink`), pasted with a button or put into the server field. The owner chose this instead of complete M3U support, which can follow later. The Apple TV login understands such a link in its server field too. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50631524130) and [87 unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50631527706) passed at `bcaf923`.
+- The menu has one highlight that glides and follows a dragged finger. Pages open while dragging.
+- The app supports iPad, sideways. The owner has an iPad Air 5. Not tested on a real iPad yet.
 
 Not confirmed separately on the iPhone: HDR, subtitles in Metal, and Picture in Picture. Video over AirPlay is gone together with AVPlayer.
 

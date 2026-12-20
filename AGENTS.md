@@ -46,14 +46,14 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 
 ## iPhone rules
 
-- Bundle ID `com.streamone.phone`, iOS 16 or later, sideways only. The owner has an iPhone 18 Pro Max.
+- Bundle ID `com.streamone.phone`, iOS 16 or later, for iPhone and iPad, sideways only. The owner has an iPhone 18 Pro Max and an iPad Air 5.
 - Take every size from `PhoneLayout`, which scales with the screen and keeps content clear of the camera. iOS reports equal margins on both sides, so the camera's side comes from the orientation.
-- The menu is at the left edge, with Settings at the bottom. It moves in when the camera is on the left.
+- The menu is at the left edge, with Settings at the bottom. It moves in when the camera is on the left. Its highlight follows a dragged finger, and Search opens the keyboard only when the finger stays there.
 - Channel management is in Settings on the phone (`PhoneManagementView.swift`), with separate parts for Live TV, movies and series. The iPhone app does not connect to the Windows companion. It uses the same `PlaylistRules`, changed through `PlaylistManager.change` and `applyLocalChanges`.
 - In the fullscreen player, a vertical swipe changes the brightness in the left third and the volume in the right third (`PhoneLevels.swift`). Swiping down in the middle leaves the player.
 - What floats uses Liquid Glass through `phoneGlass`. What scrolls uses `PhoneGloss`, which only looks like glass and is cheap to draw.
 - Picture sizes are in `VideoPicture`. `PlaybackCoordinator.show(_:on:)` passes them to both players. Original and Zoom to fill are remembered, and the others end with the channel or film. VLC ignores a shape as wide as the screen, so Stretch scales its 16:9 picture.
-- The app icon is `StreamNitPhone/AppIcon.icon`, with one SVG per layer and text as paths. XcodeGen 2.43 does not know this type, so `generate-phone-project.sh` sets it.
+- The app icon is `StreamNitPhone/AppIcon.icon`, with one SVG per layer and text as paths. XcodeGen 2.43 does not know this type, so `generate-phone-project.sh` sets it. Each layer needs its colors for dark mode too, because iOS otherwise darkens them. `phone-icon.yml` draws all modes after a change.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
 - Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.
@@ -78,7 +78,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 | --- | --- | --- |
 | `tvos-device-ipa.yml` | Unsigned ARM64 IPA with package checks | about 4 min |
 | `tvos-build.yml` | Simulator build, unit and UI tests | about 30 min |
-| `iphone-build.yml` | Unsigned iPhone IPA, UI tests on a simulated Pro Max, screenshots in the log | about 20 min |
+| `iphone-build.yml` | Unsigned IPA for iPhone and iPad, UI tests on a simulated Pro Max and iPad Air, screenshots in the log | about 20 min |
 | `playlist-manager-windows.yml` | Windows companion. Run only when its source changes. | about 2 min |
 
 - Start one with `gh workflow run <file> --ref <branch>`. Some branches also start the tvOS workflows on push.
