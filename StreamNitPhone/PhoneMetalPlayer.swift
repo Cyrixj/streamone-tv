@@ -13,6 +13,8 @@ final class PhoneMetalBackend: MetalPlayerBackend {
     private let isLive: Bool
     private let subtitles = SubtitleModel()
     private var subtitleTimer: Timer?
+    private var wantsToPlay = false
+    private var seeking = 0
 
     init(url: URL, isLive: Bool, startPosition: Double) {
         self.isLive = isLive
@@ -36,6 +38,11 @@ final class PhoneMetalBackend: MetalPlayerBackend {
         player.delegate = relay
         player.contentMode = .scaleAspectFit
         relay.onEvent = { [weak self] in self?.onEvent?($0) }
+        relay.onChange = { [weak self] in
+            // The skip buttons of the small Picture in Picture window reach KSPlayer directly.
+            guard let self, self.seeking == 0, self.player.playbackState == .seeking else { return }
+            self.resumeAfterSeek()
+        }
         if let video = player.view {
             video.frame = view.bounds
             video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -46,19 +53,36 @@ final class PhoneMetalBackend: MetalPlayerBackend {
     var pictureInPicture: AVPictureInPictureController? { player.pipController }
 
     func prepare() { player.prepareToPlay() }
-    func play() { player.play() }
-    func pause() { player.pause() }
+    func play() { wantsToPlay = true; player.play() }
+    func pause() { wantsToPlay = false; player.pause() }
 
     func stop() {
         subtitleTimer?.invalidate()
         subtitleTimer = nil
         relay.onEvent = nil
+        relay.onChange = nil
         player.delegate = nil
         player.shutdown()
         player.view?.removeFromSuperview()
     }
 
-    func seek(to seconds: Double) { player.seek(time: seconds) { _ in } }
+    func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
+        seeking += 1
+        let count = seeking
+        player.seek(time: seconds) { [weak self] arrived in
+            DispatchQueue.main.async {
+                // KSPlayer reports only the last of several skips.
+                if let self, self.seeking == count {
+                    self.seeking = 0
+                    self.resumeAfterSeek()
+                }
+                completion(arrived)
+            }
+        }
+    }
+
+    /// KSPlayer stays in its seeking state, without sound or picture, until it is told to go on.
+    private func resumeAfterSeek() { wantsToPlay ? player.play() : player.pause() }
 
     func selectAudioTrack(at index: Int) {
         let tracks = player.tracks(mediaType: .audio)
@@ -178,9 +202,10 @@ private final class PhoneMetalView: UIView {
 @MainActor
 private final class PhoneMetalRelay: MediaPlayerDelegate {
     var onEvent: ((MetalPlayerEvent) -> Void)?
+    var onChange: (() -> Void)?
 
     func readyToPlay(player: some MediaPlayerProtocol) { onEvent?(.ready) }
-    func changeLoadState(player: some MediaPlayerProtocol) {}
+    func changeLoadState(player: some MediaPlayerProtocol) { onChange?() }
     func changeBuffering(player: some MediaPlayerProtocol, progress: Int) {}
     func playBack(player: some MediaPlayerProtocol, loopCount: Int) {}
 

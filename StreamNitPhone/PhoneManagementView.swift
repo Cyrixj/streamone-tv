@@ -385,7 +385,7 @@ private struct PhoneMenuSymbol: View {
     var body: some View {
         Image(systemName: "ellipsis").font(.system(size: layout(18), weight: .semibold)).foregroundStyle(.white)
             .frame(width: max(44, layout(44)), height: max(44, layout(44)))
-            .background(Circle().fill(.white.opacity(0.11)))
+            .background { PhoneGloss(Circle()) }
     }
 }
 
@@ -408,7 +408,7 @@ private struct PhoneFilterField: View {
         }
         .padding(.leading, layout(15)).padding(.trailing, layout(4))
         .frame(height: max(44, layout(44)))
-        .background(.white.opacity(0.11), in: Capsule())
+        .background { PhoneGloss(Capsule(), strength: 0.9) }
     }
 }
 
@@ -416,7 +416,7 @@ private struct PhoneManagementCell: ViewModifier {
     @Environment(\.phoneLayout) private var layout
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: layout(18), style: .continuous)
-        content.frame(height: layout(50)).background(.white.opacity(0.09), in: shape).contentShape(shape)
+        content.frame(height: layout(50)).background { PhoneGloss(shape, strength: 0.75) }.contentShape(shape)
     }
 }
 

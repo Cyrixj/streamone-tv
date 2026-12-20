@@ -120,7 +120,7 @@ struct PhoneLevelIndicator: View {
         }
         .padding(.horizontal, layout(18))
         .frame(height: layout(44))
-        .background(Capsule().fill(.black.opacity(0.62)))
+        .phoneGlass(Capsule(), tint: .black, strength: 0.34)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(level.kind == .brightness ? "Brightness" : "Volume")
         .accessibilityValue("\(Int((level.value * 100).rounded())) percent")

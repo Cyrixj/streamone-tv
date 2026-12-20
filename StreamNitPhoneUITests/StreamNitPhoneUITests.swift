@@ -146,6 +146,49 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertTrue(app.buttons["channel-test-1"].waitForExistence(timeout: 5))
     }
 
+    func testSkippingInAFilmContinuesAtTheNewTime() {
+        let app = launch(section: "movies", extra: ["STREAMONE_UI_TESTING_LONG_FILM": "1"])
+        let film = app.buttons["movies-item-movie-1"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 20))
+        film.tap()
+        app.buttons["playMovie"].tap()
+        waitForPlaying(app)
+        let surface = app.descendants(matching: .any)["playbackSurface"]
+        let position = app.descendants(matching: .any)["position"]
+        func seconds() -> Int {
+            (position.value as? String ?? "").split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+        }
+        /// Plays from the expected time, and time goes on from there.
+        func expect(_ range: ClosedRange<Int>, line: UInt = #line) {
+            sleep(4)
+            let first = seconds()
+            XCTAssertEqual(surface.value as? String, "Metal playing", line: line)
+            XCTAssertTrue(range.contains(first), "\(first)", line: line)
+            sleep(3)
+            XCTAssertGreaterThan(seconds(), first, line: line)
+        }
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        XCTAssertLessThan(seconds(), 60)
+        position.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        expect(580...625)
+        keep(app, "FilmSkipped")
+        app.buttons["Forward 15 seconds"].tap()
+        app.buttons["Forward 15 seconds"].tap()
+        app.buttons["Forward 15 seconds"].tap()
+        expect(630...690)
+        position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+        expect(100...145)
+        // A skip while paused stays paused.
+        app.buttons["pauseButton"].tap()
+        app.buttons["Forward 15 seconds"].tap()
+        sleep(2)
+        XCTAssertEqual(surface.value as? String, "Metal paused")
+        app.buttons["pauseButton"].tap()
+        expect(110...175)
+    }
+
     func testFilmsSeriesAndSearch() {
         let app = launch(section: "movies")
         let film = app.buttons["movies-item-movie-1"].firstMatch

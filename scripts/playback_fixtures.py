@@ -102,6 +102,8 @@ def generate(directory):
     (directory / "fixture-noidr.m3u8").write_text("\n".join(lines[:first] + lines[first + 2:]) + "\n", encoding="utf-8")
     run("-i", str(movie), "-c", "copy", "-f", "mpegts", str(directory / "fixture.ts"))
     run("-i", str(movie), "-c", "copy", str(directory / "fixture.mkv"))
+    # Too long to load at once, so a skip has to ask the server for another part of the file.
+    run("-stream_loop", "39", "-i", str(movie), "-c", "copy", str(directory / "fixture-long.mkv"))
     run("-i", str(movie), "-map", "0:a:0", "-c", "copy", str(directory / "fixture-audio.m4a"))
     # Preserve the MP4 track and audio while replacing the H.264 sample data.
     damaged = directory / "fixture-damaged.mp4"

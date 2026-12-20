@@ -13,7 +13,7 @@ private final class FakeMetalBackend: MetalPlayerBackend {
     func play() { startedAt = startedAt ?? Date() }
     func pause() {}
     func stop() {}
-    func seek(to seconds: Double) {}
+    func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {}
     func selectAudioTrack(at index: Int) {}
     func snapshot() -> MetalPlayerSnapshot {
         let position = startedAt.map { 50_000 + Date().timeIntervalSince($0) } ?? 0
@@ -25,7 +25,82 @@ private final class FakeMetalBackend: MetalPlayerBackend {
     }
 }
 
+/// A film that answers a skip only when the test says so.
+@MainActor
+private final class FakeFilmBackend: MetalPlayerBackend {
+    static var starts: [Double] = []
+    static weak var latest: FakeFilmBackend?
+    let view = UIView()
+    var onEvent: ((MetalPlayerEvent) -> Void)?
+    private(set) var seeks: [Double] = []
+    private var completion: (@MainActor (Bool) -> Void)?
+    private var base: Double
+    private var playingSince: Date?
+
+    init(start: Double) {
+        base = start
+        Self.starts.append(start)
+        Self.latest = self
+    }
+    func prepare() { Task { @MainActor [weak self] in self?.onEvent?(.ready) } }
+    func play() { playingSince = playingSince ?? Date() }
+    func pause() { base = position; playingSince = nil }
+    func stop() {}
+    func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
+        pause()
+        seeks.append(seconds)
+        self.completion = completion
+    }
+    func finishSeek(_ arrived: Bool) {
+        if arrived, let target = seeks.last { base = target }
+        play()
+        completion?(arrived)
+    }
+    func selectAudioTrack(at index: Int) {}
+    private var position: Double { base + (playingSince.map { Date().timeIntervalSince($0) } ?? 0) }
+    func snapshot() -> MetalPlayerSnapshot {
+        MetalPlayerSnapshot(position: position, duration: 5_900, isSeekable: true, hasPicture: true, hasVideoTrack: true, hasAudioTrack: true)
+    }
+}
+
 final class PlaybackStateTests: XCTestCase {
+    @MainActor
+    func testSkippingInAFilmKeepsItsPositionAlsoAfterAReconnect() async throws {
+        FakeFilmBackend.starts = []
+        let source = PlaybackSource(url: try XCTUnwrap(URL(string: "https://example.invalid/film.mkv")))
+        let engine = MetalPlaybackEngine(source: source, progressStore: nil, progressID: nil, parentID: nil, title: "Film", kind: "movies",
+                                         resumeEnabled: true) { _, _, start in FakeFilmBackend(start: start) }
+        defer { engine.stop() }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.addSubview(engine.videoView)
+        func wait(_ condition: () -> Bool) async throws {
+            for _ in 0..<60 where !condition() { try await Task.sleep(nanoseconds: 100_000_000) }
+            XCTAssertTrue(condition(), engine.diagnostics.reason)
+        }
+        try await wait { engine.state == .playing }
+
+        // Skips made while the first one loads add up, and the new time shows at once.
+        engine.jump(seconds: 600)
+        engine.jump(seconds: 15)
+        XCTAssertEqual(engine.progress.seconds, 615, accuracy: 3)
+        let backend = try XCTUnwrap(FakeFilmBackend.latest)
+        XCTAssertEqual(backend.seeks.count, 2)
+        backend.finishSeek(true)
+        try await wait { engine.state == .playing && engine.progress.seconds > 616 }
+
+        // A refused skip stays where it was.
+        engine.jump(seconds: 1_000)
+        backend.finishSeek(false)
+        XCTAssertLessThan(engine.progress.seconds, 640)
+        XCTAssertFalse(engine.diagnostics.failures.isEmpty)
+
+        // A connection lost during a skip continues at its target, not at the start of the film.
+        engine.jump(seconds: 1_200)
+        backend.onEvent?(.failed("Metal player error 1"))
+        XCTAssertEqual(FakeFilmBackend.starts.count, 2)
+        XCTAssertEqual(FakeFilmBackend.starts.last ?? 0, 1_818, accuracy: 15)
+    }
+
     func testVideoReadinessSeparatesAudioOnlySlowStartupAndMissingOutput() {
         var undecoded = PlaybackVideoMonitor()
         for _ in 0..<23 {

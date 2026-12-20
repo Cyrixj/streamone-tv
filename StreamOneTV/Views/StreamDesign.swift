@@ -381,6 +381,8 @@ struct StreamNitLogo: View {
             (Text("Stream").foregroundColor(.white) + Text("Nit").foregroundColor(palette.wordmark))
                 .font(StreamNitStyle.font(size * 46 / 84, bold: true))
                 .tracking(-0.5)
+                // The name never wraps, also next to other text or with larger system fonts.
+                .lineLimit(1).fixedSize()
         }
         .foregroundStyle(.white)
         .accessibilityElement(children: .ignore)
@@ -398,12 +400,16 @@ private struct StreamNitLogoTile: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 27 / 84, style: .continuous)
         ZStack {
-            if #available(tvOS 26.0, iOS 26.0, *), !reduceTransparency {
+            #if os(iOS)
+            glass(shape)
+            #else
+            if #available(tvOS 26.0, *), !reduceTransparency {
                 shape.fill(LinearGradient(colors: palette.logo.map { $0.opacity(0.55) }, startPoint: .top, endPoint: .bottom))
                     .glassEffect(.regular.tint(palette.logo[0].opacity(0.45)), in: shape)
             } else {
                 shape.fill(LinearGradient(colors: palette.logo, startPoint: .top, endPoint: .bottom))
             }
+            #endif
             // A soft reflection at the top and a faint light from below, as on a curved piece of glass.
             shape.fill(EllipticalGradient(colors: [.white.opacity(0.34), .white.opacity(0)], center: UnitPoint(x: 0.5, y: -0.12),
                                           startRadiusFraction: 0, endRadiusFraction: 0.62))
@@ -418,6 +424,23 @@ private struct StreamNitLogoTile: View {
             .shadow(color: .black.opacity(0.22), radius: size * 5 / 84, y: size * 3 / 84)
         }
     }
+
+    #if os(iOS)
+    /// Clearer glass than on the TV, with light caught by its rim. The pixels of a phone are fine enough for that line.
+    @ViewBuilder private func glass(_ shape: RoundedRectangle) -> some View {
+        let fill = LinearGradient(colors: [palette.logo[0].opacity(0.62), palette.logo[1].opacity(0.34)], startPoint: .top, endPoint: .bottom)
+        if #available(iOS 26.0, *), !reduceTransparency {
+            shape.fill(fill).glassEffect(.clear.tint(palette.logo[0].opacity(0.3)), in: shape)
+        } else {
+            shape.fill(LinearGradient(colors: palette.logo, startPoint: .top, endPoint: .bottom))
+        }
+        shape.strokeBorder(.white.opacity(0.34), lineWidth: size * 5 / 84).blur(radius: size * 3 / 84).clipShape(shape)
+        shape.strokeBorder(AngularGradient(stops: [.init(color: .white.opacity(0.12), location: 0), .init(color: .white.opacity(0.62), location: 0.13),
+                                                   .init(color: .white.opacity(0.12), location: 0.32), .init(color: .white.opacity(0.95), location: 0.63),
+                                                   .init(color: .white.opacity(0.12), location: 0.86), .init(color: .white.opacity(0.12), location: 1)],
+                                           center: .center), lineWidth: max(1, size * 1.8 / 84))
+    }
+    #endif
 }
 
 /// The triangle of the logo, drawn in its 84 point tile. A thick stroke with round joins softens its corners.

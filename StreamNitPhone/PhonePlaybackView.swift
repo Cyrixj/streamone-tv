@@ -336,10 +336,7 @@ struct PhonePlayerControls: View {
             timeline
         }
         .padding(EdgeInsets(top: layout(11), leading: layout(player.isLive ? 11 : 22), bottom: layout(12), trailing: layout(16)))
-        .background {
-            shape.fill(LinearGradient(colors: palette.bar, startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
-        }
+        .phoneGlass(shape, tint: palette.background, strength: 0.42)
     }
 
     private var programme: some View {
@@ -410,6 +407,7 @@ struct PhonePlayerControls: View {
             .frame(height: layout(26))
             .accessibilityElement()
             .accessibilityLabel("Position")
+            .accessibilityIdentifier("position")
             .accessibilityValue(line?.start ?? "")
             .accessibilityAdjustableAction { engine.seek(seconds: $0 == .increment ? 15 : -15) }
             Text(line?.end ?? "")
@@ -480,11 +478,7 @@ struct PhonePlayerControls: View {
         .padding(.trailing, trailing)
         .frame(width: layout(356) + trailing)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background {
-            shape.fill(palette.background.opacity(0.55))
-                .overlay { shape.fill(LinearGradient(colors: palette.bar, startPoint: .topLeading, endPoint: .bottomTrailing)) }
-                .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 1) }
-        }
+        .phoneGlass(shape, tint: palette.background, strength: 0.55)
         .clipShape(shape)
         .accessibilityAction(.escape, close)
     }
@@ -498,7 +492,7 @@ struct PhonePlayerControls: View {
                             .padding(.horizontal, layout(18))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: layout(50))
-                            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: layout(19), style: .continuous))
+                            .background { PhoneGloss(RoundedRectangle(cornerRadius: layout(19), style: .continuous), strength: 0.75) }
                     }
                     .buttonStyle(PhonePressStyle())
                 }

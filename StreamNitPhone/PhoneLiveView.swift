@@ -92,7 +92,7 @@ private struct PhoneCategoryList: View {
             .frame(height: max(44, layout(44)))
             .background {
                 if selected {
-                    Capsule().fill(.white.opacity(0.20)).overlay { Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+                    PhoneGloss(Capsule(), strength: 1.7)
                 }
             }
         }
@@ -198,7 +198,9 @@ private struct PhoneChannelRow: View {
         .foregroundStyle(playing ? StreamDesign.ink : .white)
         .padding(.leading, layout(6)).padding(.trailing, layout(16))
         .frame(height: layout(height))
-        .background { shape.fill(playing ? palette.cream : .white.opacity(0.09)) }
+        .background {
+            if playing { shape.fill(palette.cream) } else { PhoneGloss(shape, strength: 0.75) }
+        }
         .contentShape(shape)
         .task(id: channel.id) { await follow() }
     }

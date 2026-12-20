@@ -315,7 +315,7 @@ struct PhoneSearchView: View {
                 }
                 .padding(.leading, layout(16)).padding(.trailing, layout(4))
                 .frame(height: max(44, layout(46)))
-                .background(.white.opacity(0.11), in: Capsule())
+                .background { PhoneGloss(Capsule(), strength: 0.9) }
                 ForEach(GlobalSearchFilter.allCases, id: \.self) { filter in
                     PhonePill(title: filter.rawValue, kind: viewModel.selectedFilter == filter ? .selected : .plain) { viewModel.selectedFilter = filter }
                 }

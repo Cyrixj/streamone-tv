@@ -24,7 +24,7 @@ struct PhoneLoginView: View {
                 Text(notice ?? "Use the same login as on your Apple TV.").phoneFont(14, bold: false)
                     .foregroundStyle(StreamDesign.muted).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: layout(240), alignment: .leading)
+            .frame(width: layout(252), alignment: .leading)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
                     form.padding(.vertical, layout(12)).frame(minHeight: height)
@@ -35,7 +35,7 @@ struct PhoneLoginView: View {
                     withAnimation { proxy.scrollTo(field) }
                 }
             }
-            .frame(width: layout(480))
+            .frame(width: layout(470))
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
@@ -98,7 +98,7 @@ struct PhoneLoginView: View {
             content()
                 .phoneFont(16).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, layout(16)).frame(height: max(44, layout(46)))
-                .background(.white.opacity(0.11), in: RoundedRectangle(cornerRadius: layout(18), style: .continuous))
+                .background { PhoneGloss(RoundedRectangle(cornerRadius: layout(18), style: .continuous), strength: 0.9) }
                 .accessibilityLabel(title)
             if let error { Text(error).phoneFont(13).foregroundStyle(Color(red: 1, green: 0.62, blue: 0.62)).padding(.leading, layout(6)) }
         }

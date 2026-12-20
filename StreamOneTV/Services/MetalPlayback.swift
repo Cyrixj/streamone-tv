@@ -34,7 +34,8 @@ protocol MetalPlayerBackend: AnyObject {
     func play()
     func pause()
     func stop()
-    func seek(to seconds: Double)
+    /// Continues playing or stays paused afterwards. Reports whether the player arrived.
+    func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void)
     func selectAudioTrack(at index: Int)
     func snapshot() -> MetalPlayerSnapshot
     func selectSubtitleTrack(at index: Int?)
@@ -232,6 +233,12 @@ final class MetalPlaybackEngine: ObservableObject {
     private(set) var failedWithoutPicture = false
     private var startPosition: Double = 0
     private var startsAtBeginning = false
+    /// Where the viewer wants to be, until playback has moved on from there.
+    private var seekTarget: Double?
+    private var seekArrived = false
+    private var seekCount = 0
+    /// Where a film continues after the connection was lost.
+    private var reconnectPosition: Double?
     private var pollTask: Task<Void, Never>?
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?, parentID: String?,
@@ -255,7 +262,7 @@ final class MetalPlaybackEngine: ObservableObject {
     var isSeekable: Bool { backend?.snapshot().isSeekable ?? false }
     var progress: (seconds: Double, duration: Double) {
         let snapshot = backend?.snapshot()
-        return (snapshot?.position ?? 0, snapshot?.duration ?? 0)
+        return (seekTarget ?? snapshot?.position ?? 0, snapshot?.duration ?? 0)
     }
 
     func selectCandidate(_ index: Int) {
@@ -296,9 +303,27 @@ final class MetalPlaybackEngine: ObservableObject {
         guard let backend else { return }
         let snapshot = backend.snapshot()
         guard snapshot.isSeekable else { return }
-        let target = max(0, snapshot.position + Double(seconds))
+        // Several skips in a row add up, also while the first one is loading.
+        let wanted = max(0, (seekTarget ?? snapshot.position) + Double(seconds))
+        let target = snapshot.duration > 1 ? min(wanted, snapshot.duration - 1) : wanted
         lastAdvance = now
-        backend.seek(to: snapshot.duration > 0 ? min(target, snapshot.duration) : target)
+        seekTarget = target
+        seekArrived = false
+        seekCount += 1
+        let count = seekCount, current = generation
+        backend.seek(to: target) { [weak self] arrived in
+            guard let self, self.generation == current, self.seekCount == count, !self.stopped else { return }
+            self.lastAdvance = self.now
+            if arrived {
+                self.seekArrived = true
+                self.position = target
+                // While paused, nothing advances that could end the skip.
+                if self.paused { self.seekTarget = nil }
+            } else {
+                self.seekTarget = nil
+                self.diagnostics.recordFailure(engine: "Metal", reason: "The provider refused the skip")
+            }
+        }
     }
 
     func selectAudioTrack(at index: Int?) {
@@ -356,6 +381,8 @@ final class MetalPlaybackEngine: ObservableObject {
         paused = false
         failedWithoutPicture = false
         position = 0
+        seekTarget = nil
+        seekArrived = false
         audioTracks = []
         subtitleTracks = []
         diagnostics = PlaybackDiagnostics(format: source.formats[index], attempts: attempts,
@@ -366,6 +393,8 @@ final class MetalPlaybackEngine: ObservableObject {
            record.position > 5, record.duration > record.position + 20 {
             start = record.position
         }
+        if let reconnectPosition, !startsAtBeginning { start = reconnectPosition }
+        reconnectPosition = nil
         startPosition = start
         let player = makeBackend(source.urls[index], isLive, start)
         let current = generation
@@ -415,6 +444,7 @@ final class MetalPlaybackEngine: ObservableObject {
             position = snapshot.position
             lastAdvance = time
             advanced = true
+            if seekArrived { seekTarget = nil; seekArrived = false }
         }
         inspect(snapshot, advance: advance)
         if diagnostics.video.readiness.canPlay, advanced {
@@ -434,7 +464,7 @@ final class MetalPlaybackEngine: ObservableObject {
             fail(reason: failure.rawValue, reconnect: false)
             return
         }
-        let limit: TimeInterval = advanced || hasPlayed ? 15 : (isLive ? 12 : 25)
+        let limit: TimeInterval = seekTarget == nil && (advanced || hasPlayed) ? 15 : (isLive ? 12 : 25)
         if time - lastAdvance > limit {
             fail(reason: advanced ? "Playback stopped advancing" : "Stream startup timed out")
         } else if advanced, time - lastAdvance > 1.5 {
@@ -455,11 +485,13 @@ final class MetalPlaybackEngine: ObservableObject {
     }
 
     private func fail(reason: String, reconnect: Bool = true) {
+        let reached = seekTarget ?? position
         releaseBackend()
         diagnostics.recordFailure(engine: "Metal", reason: reason)
         if reconnect, isLive || resumeEnabled,
            PlaybackReconnectPolicy.allows(hasPlayed: hasPlayed, secondsSinceLastReconnect: lastReconnectAt.map { now - $0 }) {
             lastReconnectAt = now
+            if !isLive, reached > 5 { reconnectPosition = reached }
             install()
             return
         }
@@ -504,6 +536,7 @@ private final class KSPlayerBackend: MetalPlayerBackend {
     private let player: KSMEPlayer
     private let relay = KSPlayerRelay()
     private let isLive: Bool
+    private var wantsToPlay = false
     var view: UIView { player.view }
 
     init(url: URL, isLive: Bool, startPosition: Double) {
@@ -522,8 +555,8 @@ private final class KSPlayerBackend: MetalPlayerBackend {
     }
 
     func prepare() { player.prepareToPlay() }
-    func play() { player.play() }
-    func pause() { player.pause() }
+    func play() { wantsToPlay = true; player.play() }
+    func pause() { wantsToPlay = false; player.pause() }
 
     func stop() {
         relay.onEvent = nil
@@ -531,7 +564,15 @@ private final class KSPlayerBackend: MetalPlayerBackend {
         player.stop()
     }
 
-    func seek(to seconds: Double) { player.seek(time: seconds) { _ in } }
+    func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
+        player.seek(time: seconds) { [weak self] arrived in
+            DispatchQueue.main.async {
+                // KSPlayer stays in its seeking state until it is told to go on.
+                if let self { self.wantsToPlay ? self.player.play() : self.player.pause() }
+                completion(arrived)
+            }
+        }
+    }
 
     func selectAudioTrack(at index: Int) {
         let tracks = player.tracks(mediaType: .audio)

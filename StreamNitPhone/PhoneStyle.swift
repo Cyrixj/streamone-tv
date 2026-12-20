@@ -106,13 +106,66 @@ private struct PhoneBarSurface: ViewModifier {
     @Environment(\.streamPalette) private var palette
     let radius: CGFloat
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        content.background {
-            shape.fill(palette.surface)
-                .overlay { shape.fill(LinearGradient(colors: [.white.opacity(0.05), .clear], startPoint: .top, endPoint: .bottom)) }
-                .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 1) }
-                .shadow(color: .black.opacity(0.4), radius: 16, y: 10)
+        content.phoneGlass(RoundedRectangle(cornerRadius: radius, style: .continuous), tint: palette.surface, strength: 0.34)
+    }
+}
+
+extension View {
+    /// Liquid Glass for what floats above the lists or the video. `strength` darkens it, so white text stays readable.
+    func phoneGlass<S: InsettableShape>(_ shape: S, tint: Color, strength: Double) -> some View {
+        modifier(PhoneGlass(shape: shape, tint: tint, strength: strength))
+    }
+}
+
+private struct PhoneGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+    let tint: Color
+    let strength: Double
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background { shape.fill(tint).overlay { PhoneGlassEdge(shape: shape) } }
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(tint.opacity(strength)), in: shape)
+        } else {
+            content.background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay { shape.fill(tint.opacity(strength)) }
+                    .overlay { PhoneGlassEdge(shape: shape) }
+                    .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
+            }
         }
+    }
+}
+
+/// Light on the rim of the glass, brightest at the top left and again at the bottom right.
+struct PhoneGlassEdge<S: InsettableShape>: View {
+    let shape: S
+    var strength = 1.0
+    var body: some View {
+        shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(min(1, 0.46 * strength)), location: 0),
+                                                  .init(color: .white.opacity(0.09 * strength), location: 0.38),
+                                                  .init(color: .white.opacity(0.06 * strength), location: 0.66),
+                                                  .init(color: .white.opacity(min(1, 0.26 * strength)), location: 1)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+    }
+}
+
+/// Painted glass for rows, pills and fields. Lists hold many of them, so they do not use the real one.
+struct PhoneGloss<S: InsettableShape>: View {
+    let shape: S
+    var strength = 1.0
+    init(_ shape: S, strength: Double = 1) {
+        self.shape = shape
+        self.strength = strength
+    }
+    var body: some View {
+        shape.fill(LinearGradient(stops: [.init(color: .white.opacity(0.19 * strength), location: 0),
+                                          .init(color: .white.opacity(0.08 * strength), location: 0.5),
+                                          .init(color: .white.opacity(0.11 * strength), location: 1)],
+                                  startPoint: .top, endPoint: .bottom))
+            .overlay { PhoneGlassEdge(shape: shape, strength: strength) }
     }
 }
 
@@ -140,10 +193,18 @@ struct PhoneRoundButton: View {
             Image(systemName: icon).font(.system(size: layout(size * 0.42), weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: max(44, layout(size)), height: max(44, layout(size)))
-                .background(Circle().fill(overVideo ? .black.opacity(0.46) : .white.opacity(0.11)))
+                .modifier(PhoneRoundSurface(overVideo: overVideo))
         }
         .buttonStyle(PhonePressStyle())
         .accessibilityLabel(title)
+    }
+}
+
+private struct PhoneRoundSurface: ViewModifier {
+    let overVideo: Bool
+    func body(content: Content) -> some View {
+        if overVideo { content.phoneGlass(Circle(), tint: .black, strength: 0.3) }
+        else { content.background { PhoneGloss(Circle()) } }
     }
 }
 
@@ -170,8 +231,8 @@ struct PhonePill: View {
             .background {
                 switch kind {
                 case .primary: Capsule().fill(palette.cream)
-                case .selected: Capsule().fill(.white.opacity(0.24)).overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
-                case .plain: Capsule().fill(.white.opacity(0.10))
+                case .selected: PhoneGloss(Capsule(), strength: 2)
+                case .plain: PhoneGloss(Capsule())
                 }
             }
             .fixedSize()

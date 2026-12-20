@@ -76,7 +76,8 @@ struct UITestXtreamService: XtreamServicing {
     func fetchVODMovies(categoryID: String?) async throws -> [VODMovie] {
         var fixtures: [[String: String]] = [
             ["stream_id": "movie-1", "name": "Fixture Film", "category_id": "test-films",
-             "stream_url": "http://127.0.0.1:18769/fixture.mp4", "stream_icon": artwork(1).absoluteString,
+             "stream_url": "http://127.0.0.1:18769/" + (ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_LONG_FILM"] == "1" ? "fixture-long.mkv" : "fixture.mp4"),
+             "stream_icon": artwork(1).absoluteString,
              "added": "1700000000", "plot": "An original test fixture.", "genre": "Fixture"]
         ]
         if Self.isShowcase {

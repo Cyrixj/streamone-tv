@@ -351,7 +351,7 @@ private struct PhoneRail: View {
             .foregroundStyle(.white.opacity(selected ? 1 : 0.74))
             .frame(width: layout(64), height: layout(56))
             .background {
-                if selected { RoundedRectangle(cornerRadius: layout(28), style: .continuous).fill(.white.opacity(0.17)) }
+                if selected { PhoneGloss(RoundedRectangle(cornerRadius: layout(28), style: .continuous), strength: 1.7) }
             }
             .contentShape(Rectangle())
         }
