@@ -185,6 +185,9 @@ private final class PhoneMetalRelay: MediaPlayerDelegate {
     func playBack(player: some MediaPlayerProtocol, loopCount: Int) {}
 
     func finish(player: some MediaPlayerProtocol, error: Error?) {
+        #if STREAMONE_UI_TESTING
+        KSOptions.logger.log(level: .error, message: "Finished: \(String(describing: error))", file: "", function: "", line: 0)
+        #endif
         guard let error = error as NSError? else { onEvent?(.finished); return }
         // The description can contain the address. Report only the code.
         onEvent?(.failed("Metal player error \(error.code)"))
