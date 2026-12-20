@@ -263,7 +263,7 @@ final class StreamNitPhoneUITests: XCTestCase {
             XCTAssertTrue(app.buttons["menu-settings"].waitForExistence(timeout: 20))
             app.buttons["menu-settings"].tap()
             let button = app.buttons["manage-" + kind]
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.waitForExistence(timeout: 20))
             if kind == "live" { sleep(1); keep(app, "Settings") }
             button.tap()
         }

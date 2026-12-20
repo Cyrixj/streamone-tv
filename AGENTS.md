@@ -40,7 +40,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 
 - The themes are Midnight (default), Warm Dusk and Deep Ocean. They share one layout and differ only in `StreamPalette`. Take colors from the palette, not from fixed values.
 - The approved designs are wide channel rows without a preview column, one player bar, and a cream color for the focused row and button. Show no remaining time.
-- Keep drawing cheap, because tvOS redraws the app for every frame of its zoom to the Home Screen. Do not use live glass, blur or masks on large areas, or wide shadows on translucent views. Only the logo tile uses `glassEffect`.
+- Keep drawing cheap, because tvOS redraws the app for every frame of its zoom to the Home Screen. Do not use live glass, blur or masks on large areas, or wide shadows on translucent views. Only the logo tile uses `glassEffect`. This rule is for the Apple TV.
 - Do not read `scenePhase` in large views. It rebuilds them when the app starts to leave the screen. Use the `UIApplication` notifications.
 - tvOS moves focus back to the last used button when a fullscreen view closes, and a row in a lazy list cannot take focus before it exists. Use `FocusRestore` in both cases.
 
@@ -51,6 +51,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - The menu is at the left edge, with Settings at the bottom. It moves in when the camera is on the left.
 - Channel management is in Settings on the phone (`PhoneManagementView.swift`), with separate parts for Live TV, movies and series. The iPhone app does not connect to the Windows companion. It uses the same `PlaylistRules`, changed through `PlaylistManager.change` and `applyLocalChanges`.
 - In the fullscreen player, a vertical swipe changes the brightness in the left third and the volume in the right third (`PhoneLevels.swift`). Swiping down in the middle leaves the player.
+- What floats uses Liquid Glass through `phoneGlass`. What scrolls uses `PhoneGloss`, which only looks like glass and is cheap to draw.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
 - Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.
@@ -61,6 +62,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - Only one engine and one provider connection at a time. Stop the current engine before the next one starts.
 - An advancing clock does not prove that a picture is visible. Use the layer state for AVPlayer and displayed pictures for VLC.
 - Pauses by tvOS, background time and interruptions are not stream failures.
+- KSPlayer stays in its seeking state until `play()` or `pause()` is called. Both Metal adapters do this when a seek ends.
 - Live TV tries Metal, AVPlayer, then VLC unless the viewer changes the order. Films and series start with AVPlayer, because Metal shows no subtitles yet.
 - KSPlayer has no tvOS simulator build. Metal is compiled only into device builds, so its playback is tested on the Apple TV. Tests use a fake `MetalPlayerBackend`.
 - Release VLC players only through `VLCRelease`. The library waits for its workers on release, which can freeze the app if it happens on the main thread.
