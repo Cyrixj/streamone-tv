@@ -17,6 +17,10 @@ on:
         description: Run only this test, for example testLoginShowsItsFields
         type: string
         default: ""
+      repeat:
+        description: Run the tests this many times, until one fails
+        type: string
+        default: "1"
 
 concurrency:
   group: iphone-${{ github.ref }}
@@ -127,6 +131,7 @@ jobs:
         shell: bash
         env:
           ONLY: ${{ inputs.only }}
+          REPEAT: ${{ inputs.repeat || '1' }}
         run: |
           set -euo pipefail
           python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/fixtures" &
@@ -142,6 +147,7 @@ jobs:
           xcrun simctl spawn "${{ steps.device.outputs.udid }}" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
           xcodebuild -project StreamNitPhone/StreamNitPhone.xcodeproj -scheme StreamNitPhone -sdk iphonesimulator \
             ${ONLY:+-only-testing:StreamNitPhoneUITests/StreamNitPhoneUITests/$ONLY} \
+            -test-iterations "$REPEAT" -run-tests-until-failure \
             -destination "platform=iOS Simulator,id=${{ steps.device.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/derived" \
             -resultBundlePath "$RUNNER_TEMP/phone.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test \
             > "$RUNNER_TEMP/test.log" 2>&1 && status=0 || status=$?
@@ -155,6 +161,7 @@ jobs:
           set -euo pipefail
           [[ -d "$RUNNER_TEMP/phone.xcresult" ]] || exit 0
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/phone.xcresult" --output-path "$RUNNER_TEMP/attachments"
+          python3 scripts/print-crashes.py "$RUNNER_TEMP/attachments" ~/Library/Logs/DiagnosticReports
           bash scripts/print-phone-screenshots.sh "$RUNNER_TEMP/attachments" "$RUNNER_TEMP/screens"
       - uses: actions/upload-artifact@v7
         if: ${{ always() && steps.tests.outcome != 'skipped' }}

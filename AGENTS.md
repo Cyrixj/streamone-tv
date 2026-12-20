@@ -55,6 +55,12 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - What floats uses Liquid Glass through `phoneGlass`. What scrolls uses `PhoneGloss`, which only looks like glass and is cheap to draw.
 - Picture sizes are in `VideoPicture`. `PlaybackCoordinator.show(_:on:)` passes them to both players. Original and Zoom to fill are remembered, and the others end with the channel or film. VLC ignores a shape as wide as the screen, so Stretch scales its 16:9 picture.
 - The app icon is `StreamNitPhone/AppIcon.icon`, with one SVG per layer and text as paths. XcodeGen 2.43 does not know this type, so `generate-phone-project.sh` sets it. Each layer needs its colors for dark mode too, because iOS otherwise darkens them. `phone-icon.yml` draws all modes after a change.
+- "Play on" (`PhoneCast.swift`) lists Chromecasts and Apple TVs. VLC finds Chromecasts (its Bonjour search) and sends the picture from the device, so the app stays awake with silent sound while casting. VLC adds the model to the name, so show `title`.
+- An Apple TV takes over playback itself (`TVHandoff.swift`, `_streamnit-tv._tcp`). StreamNit must be open there with the same login, because the login is the key of the connection. A request holds only IDs, a title and a position, never an address or the login.
+- `scripts/fake_chromecast.py` is the Chromecast of the UI tests.
+- Each stream has its own Picture in Picture window, so `PhonePictureInPicture` closes it and opens a new one for the next stream. While it is open, the video stays full size behind the menu, because the window takes its picture from it. The simulator shows this window black, also when it works on a device.
+- A picture that is small stays small when another channel or film is opened. Only the viewer makes it fullscreen.
+- Films skip 10 seconds. Holding and then sliding jumps to a time.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
 - Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.
