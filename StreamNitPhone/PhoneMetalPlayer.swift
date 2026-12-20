@@ -21,13 +21,7 @@ final class PhoneMetalBackend: MetalPlayerBackend {
         // Stream addresses contain credentials, so keep the library's log quiet.
         KSOptions.logLevel = .panic
         #if STREAMONE_UI_TESTING
-        // Tests play generated files from this computer only.
-        if let path = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYER_LOG"],
-           let file = FileHandle(forWritingAtPath: path) {
-            file.seekToEndOfFile()
-            KSOptions.logLevel = .verbose
-            KSOptions.logger = FileLog(fileHandle: file)
-        }
+        if Self.logsToFile { KSOptions.logLevel = .verbose }
         #endif
         let options = KSOptions()
         options.isSecondOpen = true
@@ -47,6 +41,18 @@ final class PhoneMetalBackend: MetalPlayerBackend {
             (view as? PhoneMetalView)?.host(video)
         }
     }
+
+    #if STREAMONE_UI_TESTING
+    /// Tests play generated files from this computer only. The log is set up once, because the last stream can still
+    /// write to it while the next one opens.
+    private static let logsToFile: Bool = {
+        guard let path = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_PLAYER_LOG"],
+              let file = FileHandle(forWritingAtPath: path) else { return false }
+        file.seekToEndOfFile()
+        KSOptions.logger = FileLog(fileHandle: file)
+        return true
+    }()
+    #endif
 
     var pictureInPicture: AVPictureInPictureController? { player.pipController }
 

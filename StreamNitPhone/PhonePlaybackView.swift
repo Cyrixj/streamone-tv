@@ -383,7 +383,7 @@ struct PhonePlayerControls: View {
         hideTask = Task { @MainActor in
             var seconds: UInt64 = 4
             #if STREAMONE_UI_TESTING
-            seconds = 30
+            seconds = 120
             #endif
             do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
             // Paused or stopped video keeps its controls.
