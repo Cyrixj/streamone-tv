@@ -345,6 +345,27 @@ final class StreamNitPhoneUITests: XCTestCase {
         keep(app, "WindowClosed")
     }
 
+    func testWindowVariants() {
+        for variant in ["", "stay", "outside"] {
+            let app = launch(section: "live", extra: ["STREAMONE_UI_TESTING_WINDOW": variant])
+            let first = app.buttons["channel-test-1"]
+            XCTAssertTrue(first.waitForExistence(timeout: 20))
+            first.tap()
+            waitForPlaying(app)
+            let window = app.buttons["Picture in Picture"]
+            guard window.waitForExistence(timeout: 3) else { return }
+            window.tap()
+            sleep(1)
+            keep(app, "Variant" + (variant.isEmpty ? "now" : variant) + "Early")
+            sleep(6)
+            keep(app, "Variant" + (variant.isEmpty ? "now" : variant))
+            XCUIDevice.shared.press(.home)
+            sleep(4)
+            keep(app, "Variant" + (variant.isEmpty ? "now" : variant) + "Home")
+            app.terminate()
+        }
+    }
+
     func testChromecast() throws {
         let log = "/tmp/streamnit-cast.log"
         func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }

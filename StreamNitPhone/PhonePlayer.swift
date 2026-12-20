@@ -38,7 +38,7 @@ final class PhonePlayer: ObservableObject {
         live.reloadsDuringPlayback = true
         pictureInPicture.started = { [weak self] in
             // Opened with the button: go on in the app. Opened by iOS on the way to another app: come back to the player.
-            if UIApplication.shared.applicationState == .active { self?.fullscreen = false }
+            if UIApplication.shared.applicationState == .active, PhonePlaybackLayer.windowTest != "stay" { self?.fullscreen = false }
         }
         pictureInPicture.restore = { [weak self] in self?.fullscreen = true }
         pictureInPicture.closed = { [weak self] in
