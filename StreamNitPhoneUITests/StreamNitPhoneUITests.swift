@@ -127,6 +127,11 @@ final class StreamNitPhoneUITests: XCTestCase {
         waitForPlaying(app)
         sleep(2)
         keep(app, "FilmPlayer")
+        // The fixture lasts 30 seconds.
+        XCTAssertTrue(app.buttons["playAgain"].waitForExistence(timeout: 45))
+        keep(app, "FilmFinished")
+        app.buttons["playAgain"].tap()
+        waitForPlaying(app)
         app.buttons["leavePlayer"].tap()
         app.buttons["stopPlayback"].tap()
         app.buttons["closePage"].tap()

@@ -229,6 +229,10 @@ struct PhonePlayerControls: View {
     }
 
     @ViewBuilder private var center: some View {
+        if engine.state == .finished {
+            PhonePill(title: "Play again", icon: "arrow.counterclockwise", kind: .primary, height: 52) { engine.retry() }
+                .accessibilityIdentifier("playAgain")
+        }
         if !connecting, !engine.state.isTerminal {
             HStack(spacing: layout(34)) {
                 if engine.canSeek, !player.isLive {

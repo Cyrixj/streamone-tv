@@ -27,7 +27,6 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 | Playlist rules and sync on Apple TV | `PlaylistManager.swift`, `PlaylistSyncClient.swift`, `PlaylistAwareService.swift` in `StreamOneTV/Services/` |
 | Windows companion | `PlaylistManager/`, tests in `PlaylistManagerTests/` |
 | Theme and styling | `StreamOneTV/Views/StreamDesign.swift` |
-
 | Video surfaces used by both apps | `StreamOneTV/Views/VideoSurfaces.swift` |
 | iPhone app and its project description | `StreamNitPhone/`, `StreamNitPhone/project.yml` |
 
@@ -52,7 +51,8 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - The menu is at the left edge. It moves in when the camera is on the left.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.
-- Players are AVPlayer and VLC. KSPlayer publishes no iPhone build, so Metal must first be built from its GPL source.
+- Players are Metal, then VLC, also for films. The owner asked to remove AVPlayer from the iPhone app. `PhoneMetalPlayer.swift` is the KSPlayer adapter with subtitles and Picture in Picture.
+- KSPlayer publishes no iPhone build. `scripts/setup-phone-metal-player.sh` compiles its GPL source at a pinned commit, also for the simulator. Keep it a dynamic library: MobileVLCKit exports the functions of another FFmpeg version, and KSPlayer must not call those. `check-phone-ipa.py` checks this.
 
 ## Playback rules
 
