@@ -2,15 +2,16 @@
 
 ## iPhone checkpoint
 
-Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with AVPlayer and VLC.
+Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `339415d`. The unsigned IPA has SHA-256 `607bd0b11da086b915bff3d52f0253747c6d7ff18973a5ae275340eeabb20644`. All 8 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. The screens were compared with the designs. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50555343712)
+Production source `fa47c66`. The unsigned IPA has SHA-256 `e36c8cfe1f6c74f5991288489759c6f0c7fad52ea4830719636afc87d34a210a`. All 8 UI tests passed on a simulated iPhone 17 Pro Max with iOS 26.5, including playback with both players. [iPhone build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50565702021)
 
-On the first build (`b398df7`) the keyboard covered the password field on the owner's iPhone. The login fields now stay above it. The owner's check is pending.
+- The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
+- The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
 
-Not tested yet: provider streams, Picture in Picture, AirPlay, and pairing with the Windows companion. Next step: the Metal player, built from source.
+Not tested yet on the iPhone: provider streams with Metal, 4K and HDR, subtitles in Metal, Picture in Picture, and pairing with the Windows companion. Video over AirPlay is gone together with AVPlayer.
 
-The Apple TV app changed only in how files are divided. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50548354838) and its [full simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50553232498) passed.
+The Apple TV app changed only in how files are divided, and Metal now starts a film again if its saved position is past the end. Its [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50565701187) passed. Its [simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50565703468) were running at this checkpoint.
 
 ## Wide rows and player bar checkpoint
 
