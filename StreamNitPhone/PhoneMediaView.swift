@@ -268,7 +268,7 @@ struct PhoneMediaPage: View {
         let id = "movies:\(item.id)"
         if fromStart { PlaybackProgressStore(accountScope: viewModel.accountScope).remove(mediaID: id) }
         if player.item?.id == id, !fromStart {
-            player.fullscreen = true
+            player.showFullscreen()
             return
         }
         player.play(PlaybackQueueItem(id: id, title: item.title, source: source, progressID: id, parentID: nil,
@@ -278,7 +278,7 @@ struct PhoneMediaPage: View {
     private func play(_ episode: SeriesEpisode) {
         let index = viewModel.playbackQueueIndex(for: episode)
         if player.item?.id == episode.id {
-            player.fullscreen = true
+            player.showFullscreen()
         } else if let queued = viewModel.playbackQueueItem(at: index, seriesID: item.id) {
             player.play(queued, next: viewModel.nextEpisode(seriesID: item.id))
         } else {

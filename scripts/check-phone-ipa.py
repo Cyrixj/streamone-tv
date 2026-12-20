@@ -25,6 +25,7 @@ def main(ipa):
         assert set(info["UISupportedInterfaceOrientations"]) == {
             "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"}
         assert info["NSAppTransportSecurity"]["NSAllowsArbitraryLoads"] is True
+        assert set(info["NSBonjourServices"]) == {"_googlecast._tcp", "_streamnit-tv._tcp"} and info["NSLocalNetworkUsageDescription"]
         assert info.get("CFBundleIcons"), "the icon is missing"
         assert (app / "Assets.car").stat().st_size > 0
         for name in ("Quicksand.ttf", "MobileVLCKit-COPYING.txt", "KSPlayer-LICENSE.txt", "FFmpegKit-LICENSE.txt",

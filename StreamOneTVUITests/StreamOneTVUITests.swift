@@ -90,6 +90,23 @@ final class StreamOneTVUITests: XCTestCase {
         showPlaybackOptions(app)
     }
 
+    func testPlaysWhatAnIPhoneSends() {
+        for (kind, title) in [("live", "Test Channel Two"), ("movies", "Fixture Film")] {
+            let app = XCUIApplication()
+            app.launchEnvironment["STREAMONE_UI_TESTING_AUTHENTICATED"] = "1"
+            app.launchEnvironment["STREAMONE_UI_TESTING_TAB"] = "guide"
+            app.launchEnvironment["STREAMONE_UI_TESTING_SCOPE"] = UUID().uuidString
+            app.launchEnvironment["STREAMONE_UI_TESTING_HANDOFF"] = kind
+            app.launch()
+            let surface = app.buttons["playbackSurface"]
+            XCTAssertTrue(surface.waitForExistence(timeout: 30), app.debugDescription)
+            let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "playing"), object: surface)
+            XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 30), .completed, app.debugDescription)
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10), app.debugDescription)
+            app.terminate()
+        }
+    }
+
     func testGuideShowsDecodedProgramme() {
         let app = launch(section: "guide")
         XCTAssertTrue(app.staticTexts["Now Show"].waitForExistence(timeout: 15))

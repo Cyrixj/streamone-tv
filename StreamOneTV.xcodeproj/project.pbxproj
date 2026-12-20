@@ -62,6 +62,7 @@
 		A1000000000000000000002F /* PlaylistRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002F /* PlaylistRules.swift */; };
 		A10000000000000000000030 /* PlaylistAwareService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* PlaylistAwareService.swift */; };
 		A10000000000000000000031 /* PlaylistSyncClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* PlaylistSyncClient.swift */; };
+		A10000000000000000000075 /* TVHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000075 /* TVHandoff.swift */; };
 		A10000000000000000000032 /* PlaylistManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* PlaylistManager.swift */; };
 		A10000000000000000000033 /* PlaylistSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000033 /* PlaylistSettingsView.swift */; };
 		A10000000000000000000035 /* StreamDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000035 /* StreamDesign.swift */; };
@@ -130,6 +131,7 @@
 		B1000000000000000000002F /* PlaylistRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Models/PlaylistRules.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000030 /* PlaylistAwareService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/PlaylistAwareService.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000031 /* PlaylistSyncClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/PlaylistSyncClient.swift; sourceTree = SOURCE_ROOT; };
+		B10000000000000000000075 /* TVHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/TVHandoff.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000032 /* PlaylistManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Services/PlaylistManager.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000033 /* PlaylistSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/PlaylistSettingsView.swift; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000035 /* StreamDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamOneTV/Views/StreamDesign.swift; sourceTree = SOURCE_ROOT; };
@@ -169,6 +171,7 @@
 				B1000000000000000000002F /* PlaylistRules.swift */,
 				B10000000000000000000030 /* PlaylistAwareService.swift */,
 				B10000000000000000000031 /* PlaylistSyncClient.swift */,
+				B10000000000000000000075 /* TVHandoff.swift */,
 				B10000000000000000000032 /* PlaylistManager.swift */,
 				B10000000000000000000033 /* PlaylistSettingsView.swift */,
 				B10000000000000000000035 /* StreamDesign.swift */,
@@ -346,6 +349,7 @@
 				A1000000000000000000002F /* PlaylistRules.swift in Sources */,
 				A10000000000000000000030 /* PlaylistAwareService.swift in Sources */,
 				A10000000000000000000031 /* PlaylistSyncClient.swift in Sources */,
+				A10000000000000000000075 /* TVHandoff.swift in Sources */,
 				A10000000000000000000032 /* PlaylistManager.swift in Sources */,
 				A10000000000000000000033 /* PlaylistSettingsView.swift in Sources */,
 				A10000000000000000000035 /* StreamDesign.swift in Sources */,

@@ -251,20 +251,134 @@ final class StreamNitPhoneUITests: XCTestCase {
             .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         expect(580...625)
         keep(app, "FilmSkipped")
-        app.buttons["Forward 15 seconds"].tap()
-        app.buttons["Forward 15 seconds"].tap()
-        app.buttons["Forward 15 seconds"].tap()
-        expect(630...690)
+        app.buttons["Forward 10 seconds"].tap()
+        app.buttons["Forward 10 seconds"].tap()
+        app.buttons["Forward 10 seconds"].tap()
+        expect(618...690)
         position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
         expect(100...145)
         // A skip while paused stays paused.
         app.buttons["pauseButton"].tap()
-        app.buttons["Forward 15 seconds"].tap()
+        app.buttons["Forward 10 seconds"].tap()
         sleep(2)
         XCTAssertEqual(surface.value as? String, "Metal paused")
         app.buttons["pauseButton"].tap()
         expect(110...175)
+    }
+
+    func testHoldingAndSlidingJumpsToAnotherTime() {
+        let app = launch(section: "movies", extra: ["STREAMONE_UI_TESTING_LONG_FILM": "1"])
+        let film = app.buttons["movies-item-movie-1"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 20))
+        film.tap()
+        app.buttons["playMovie"].tap()
+        waitForPlaying(app)
+        let surface = app.descendants(matching: .any)["playbackSurface"]
+        let position = app.descendants(matching: .any)["position"]
+        if !position.waitForExistence(timeout: 3) { surface.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).tap() }
+        func seconds() -> Int {
+            (position.value as? String ?? "").split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+        }
+        func point(_ x: CGFloat) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.25)) }
+        let start = seconds()
+        // The finger rests at the end, and a picture is taken meanwhile.
+        let picture = expectation(description: "picture")
+        var shot: XCUIScreenshot?
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4) { shot = XCUIScreen.main.screenshot(); picture.fulfill() }
+        point(0.3).press(forDuration: 0.8, thenDragTo: point(0.6), withVelocity: .slow, thenHoldForDuration: 3)
+        wait(for: [picture], timeout: 10)
+        if let shot {
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = "Phone-Slide"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        sleep(4)
+        // 30 percent of the width is a bit more than 3 of the 20 minutes.
+        XCTAssertTrue((start + 180...start + 290).contains(seconds()), "\(start) \(seconds())")
+        XCTAssertEqual(surface.value as? String, "Metal playing")
+        // It also works from a button in the middle, and does not press it.
+        let before = seconds()
+        app.buttons["Forward 10 seconds"].press(forDuration: 0.8, thenDragTo: point(0.35), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(4)
+        XCTAssertLessThan(seconds(), before - 60)
+        XCTAssertEqual(surface.value as? String, "Metal playing")
+    }
+
+    func testASmallPictureStaysSmall() {
+        let app = launch(section: "live")
+        let first = app.buttons["channel-test-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        first.tap()
+        waitForPlaying(app)
+        app.buttons["leavePlayer"].tap()
+        let small = app.buttons["smallPlayer"], surface = app.descendants(matching: .any)["playbackSurface"]
+        XCTAssertTrue(small.waitForExistence(timeout: 5))
+        app.buttons["channel-showcase-4"].tap()
+        sleep(5)
+        XCTAssertFalse(surface.exists)
+        XCTAssertEqual(small.label, "Return to Harbor Weather")
+        keep(app, "SmallSwitched")
+        // The channel that plays already opens large.
+        app.buttons["channel-showcase-4"].tap()
+        waitForPlaying(app)
+
+        // The window of iOS. Simulated iPhones do not have it.
+        let window = app.buttons["Picture in Picture"]
+        guard window.waitForExistence(timeout: 3) else { return }
+        window.tap()
+        XCTAssertTrue(surface.waitForNonExistence(timeout: 8), "The app must show its menu again")
+        XCTAssertTrue(app.buttons["menu-live"].isHittable)
+        XCTAssertFalse(small.exists)
+        sleep(3)
+        keep(app, "WindowOpen")
+        app.buttons["channel-showcase-5"].tap()
+        sleep(10)
+        XCTAssertFalse(surface.exists)
+        XCTAssertFalse(small.exists, "The window must open again for the new channel")
+        keep(app, "WindowSwitched")
+        app.buttons["channel-showcase-5"].tap()
+        waitForPlaying(app)
+        sleep(2)
+        keep(app, "WindowClosed")
+    }
+
+    func testChromecast() throws {
+        let log = "/tmp/streamnit-cast.log"
+        func text() -> String { (try? String(contentsOfFile: log, encoding: .utf8)) ?? "" }
+        guard text().contains("READY") else { throw XCTSkip("The test Chromecast is not running.") }
+        let app = launch(section: "live")
+        let channel = app.buttons["channel-test-1"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 20))
+        channel.tap()
+        waitForPlaying(app)
+        app.buttons["openCast"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'This i'")).firstMatch.waitForExistence(timeout: 5))
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
+        let device = app.buttons["device-StreamNit Test TV"]
+        XCTAssertTrue(device.waitForExistence(timeout: 20), text())
+        sleep(1)
+        keep(app, "PlayOn")
+        device.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["castSign"].waitForExistence(timeout: 10))
+        let surface = app.descendants(matching: .any)["playbackSurface"]
+        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Chromecast playing'"), object: surface)
+        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 60), .completed, "\(surface.value ?? "")\n" + text())
+        XCTAssertTrue(text().contains("LOAD"), text())
+        XCTAssertTrue(text().contains("PLAYING"), text())
+        keep(app, "Chromecast")
+        // The next channel goes to the TV as well.
+        app.buttons["nextChannel"].tap()
+        sleep(12)
+        XCTAssertGreaterThanOrEqual(text().components(separatedBy: "LOAD ").count, 3, text())
+        // And back to this device.
+        if !app.buttons["openCast"].exists { surface.tap() }
+        app.buttons["openCast"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'This i'")).firstMatch.tap()
+        waitForPlaying(app)
+        XCTAssertFalse(app.descendants(matching: .any)["castSign"].exists)
     }
 
     func testFilmsSeriesAndSearch() {

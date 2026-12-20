@@ -53,6 +53,21 @@ struct LiveTVView: View {
             viewModel.refreshFavorites()
         }
         .task { await viewModel.load() }
+        .task(id: viewModel.handoffChannelID) {
+            guard let id = viewModel.handoffChannelID else { return }
+            await viewModel.load()
+            while viewModel.isLoading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard !Task.isCancelled else { return }
+            viewModel.revealChannel(id: id)
+            if let channel = viewModel.channel(id: id) {
+                viewModel.selectChannel(channel)
+                beginPlayback(channel)
+            } else {
+                playbackErrorMessage = "This channel is hidden or not available on this Apple TV."
+                showingPlaybackError = true
+            }
+            viewModel.handoffChannelID = nil
+        }
         .alert("Playback unavailable", isPresented: $showingPlaybackError) {
             Button("OK", role: .cancel) {}
         } message: { Text(playbackErrorMessage) }

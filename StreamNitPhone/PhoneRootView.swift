@@ -158,7 +158,7 @@ struct PhoneMainView: View {
         self.live = live
         self.playlist = playlist
         self.signOut = signOut
-        _player = StateObject(wrappedValue: PhonePlayer(live: live))
+        _player = StateObject(wrappedValue: PhonePlayer(live: live, handoffKey: { await service.handoffKey() }))
         _shelves = StateObject(wrappedValue: HomeShelfModel(service: service))
         _movies = StateObject(wrappedValue: MediaLibraryViewModel(kind: .movies, service: service))
         _series = StateObject(wrappedValue: MediaLibraryViewModel(kind: .series, service: service))
@@ -178,9 +178,19 @@ struct PhoneMainView: View {
             .frame(maxHeight: .infinity)
             .accessibilityHidden(player.fullscreen)
             if let engine = player.engine {
-                PhonePlaybackLayer(player: player, engine: engine, live: live, besideCategories: section == .live && page == nil)
+                PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, besideCategories: section == .live && page == nil)
             }
         }
+        .overlay(alignment: .top) {
+            if let notice = player.notice {
+                Text(notice).phoneFont(16).padding(.horizontal, layout(22)).frame(height: layout(46))
+                    .phoneGlass(Capsule(), tint: .black, strength: 0.34)
+                    .padding(.top, layout(18))
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .accessibilityIdentifier("notice")
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: player.notice)
         .animation(.easeInOut(duration: 0.25), value: layout)
         .task { await live.load() }
         .onChange(of: section) { UserDefaults.standard.set($0.rawValue, forKey: ConnectionPreferences.lastSectionKey) }

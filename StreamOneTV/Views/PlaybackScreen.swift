@@ -120,6 +120,7 @@ struct PlaybackScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
+                .onReceive(NotificationCenter.default.publisher(for: .streamOneHandoff)) { _ in close() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
                     engine.enterBackground()
                 }

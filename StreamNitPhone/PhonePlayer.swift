@@ -1,5 +1,6 @@
 import AVKit
 import MediaPlayer
+import MobileVLCKit
 import SwiftUI
 import UIKit
 
@@ -17,22 +18,32 @@ final class PhonePlayer: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var picture = PhonePlayer.savedPicture
     let pictureInPicture = PhonePictureInPicture()
+    let cast = PhoneCast()
+    /// A short message over the app, such as after a film went to the Apple TV.
+    @Published private(set) var notice: String?
 
     private let live: LiveTVViewModel
     private var programmeTask: Task<Void, Never>?
     private var switchTask: Task<Void, Never>?
+    private var noticeTask: Task<Void, Never>?
+    private let handoffKey: () async -> Data?
     private var queue: LiveTVViewModel.ChannelQueue?
     private var nextItem: ((PlaybackQueueItem) -> PlaybackQueueItem?)?
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var observers: [NSObjectProtocol] = []
 
-    init(live: LiveTVViewModel) {
+    init(live: LiveTVViewModel, handoffKey: @escaping () async -> Data? = { nil }) {
         self.live = live
+        self.handoffKey = handoffKey
         live.reloadsDuringPlayback = true
+        pictureInPicture.started = { [weak self] in
+            // Opened with the button: go on in the app. Opened by iOS on the way to another app: come back to the player.
+            if UIApplication.shared.applicationState == .active { self?.fullscreen = false }
+        }
         pictureInPicture.restore = { [weak self] in self?.fullscreen = true }
         pictureInPicture.closed = { [weak self] in
-            // The small window was closed while the app is not on screen.
-            if UIApplication.shared.applicationState == .background { self?.engine?.enterBackground() }
+            // The cross on the small window ends playback. In the background the stream only rests.
+            if UIApplication.shared.applicationState == .background { self?.engine?.enterBackground() } else { self?.stop() }
         }
         let center = NotificationCenter.default
         observers = [
@@ -43,7 +54,11 @@ final class PhonePlayer: ObservableObject {
                 }
             },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.engine?.returnToForeground() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.fullscreen { self.pictureInPicture.stop() }
+                    self.engine?.returnToForeground()
+                }
             }
         ]
     }
@@ -66,7 +81,7 @@ final class PhonePlayer: ObservableObject {
     func play(_ channel: LiveChannel) {
         if self.channel?.id == channel.id, let engine {
             if engine.state.isTerminal { engine.retry() }
-            fullscreen = true
+            showFullscreen()
             return
         }
         guard let source = try? live.playbackSource(for: channel) else {
@@ -78,13 +93,48 @@ final class PhonePlayer: ObservableObject {
         self.channel = channel
         queue = live.channelQueue(with: channel)
         findNeighbours()
-        start(Self.item(for: channel, source: source))
+        // A picture that the viewer made small stays small.
+        start(Self.item(for: channel, source: source), fullscreen: engine == nil || fullscreen)
         followProgrammes(of: channel)
+    }
+
+    func showFullscreen() {
+        pictureInPicture.stop()
+        fullscreen = true
     }
 
     private static func item(for channel: LiveChannel, source: PlaybackSource) -> PlaybackQueueItem {
         PlaybackQueueItem(id: channel.id, title: channel.name, source: source, progressID: "live:\(channel.id)",
                           parentID: nil, kind: "live", resumeEnabled: false, artwork: channel.logoURL)
+    }
+
+    // MARK: Other devices
+
+    func play(on chromecast: VLCRendererItem?) {
+        pictureInPicture.detach()
+        cast.play(on: chromecast, engine: engine)
+    }
+
+    /// Continues in StreamNit on the Apple TV, at the same place. This device stops, because a provider may allow only one connection.
+    func play(on television: PhoneCast.Television) {
+        guard let item, let engine else { return }
+        let position = isLive ? nil : engine.position
+        let request = HandoffRequest(kind: item.kind, mediaID: item.progressID ?? item.id, parentID: item.parentID, title: item.title,
+                                     position: position?.seconds ?? 0, duration: position?.duration ?? 0)
+        Task {
+            guard await cast.send(request, to: television, key: await handoffKey()), self.item?.id == item.id else { return }
+            stop()
+            show("Playing on " + television.name)
+        }
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task {
+            do { try await Task.sleep(nanoseconds: 3_500_000_000) } catch { return }
+            notice = nil
+        }
     }
 
     /// Goes to the channel on one of the cards. The bar changes at once. The stream follows when the viewer stops
@@ -106,6 +156,7 @@ final class PhonePlayer: ObservableObject {
         switchTask?.cancel()
         switchTask = Task {
             do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+            pictureInPicture.prepareForNextStream()
             engine.load(item)
         }
     }
@@ -128,7 +179,7 @@ final class PhonePlayer: ObservableObject {
 
     func playbackFinished() {
         guard let item, let next = nextItem?(item) else { return }
-        start(next)
+        start(next, fullscreen: fullscreen)
     }
 
     func stop() {
@@ -137,6 +188,7 @@ final class PhonePlayer: ObservableObject {
         switchTask?.cancel()
         pictureInPicture.detach()
         engine.stop()
+        cast.play(on: nil, engine: nil)
         self.engine = nil
         item = nil
         channel = nil
@@ -153,8 +205,9 @@ final class PhonePlayer: ObservableObject {
         NotificationCenter.default.post(name: .streamOnePlaylistPlaybackEnded, object: nil)
     }
 
-    private func start(_ item: PlaybackQueueItem) {
+    private func start(_ item: PlaybackQueueItem, fullscreen: Bool = true) {
         switchTask?.cancel()
+        if fullscreen { pictureInPicture.detach() } else { pictureInPicture.prepareForNextStream() }
         self.item = item
         if let engine {
             engine.load(item)
@@ -167,7 +220,7 @@ final class PhonePlayer: ObservableObject {
                                          resumeEnabled: item.resumeEnabled)
             installRemoteCommands()
         }
-        fullscreen = true
+        self.fullscreen = fullscreen
         updateNowPlaying()
     }
 
@@ -228,29 +281,77 @@ final class PhonePlayer: ObservableObject {
 final class PhonePictureInPicture: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     @Published private(set) var isActive = false
     @Published private(set) var isAvailable = false
+    var started: (() -> Void)?
     var restore: (() -> Void)?
     var closed: (() -> Void)?
     private var controller: AVPictureInPictureController?
+    private var restored = false
+    private var reopening = false
+    private var reopenTask: Task<Void, Never>?
 
+    /// Each stream has a window of its own. A window that was open for the last stream opens again for this one.
     func attach(_ new: AVPictureInPictureController?) {
-        guard AVPictureInPictureController.isPictureInPictureSupported(), controller !== new else { return }
+        guard AVPictureInPictureController.isPictureInPictureSupported(), let new, controller !== new else { return }
+        if isActive { leaveWindow(reopen: true) }
         controller = new
-        controller?.delegate = self
-        controller?.canStartPictureInPictureAutomaticallyFromInline = true
-        isAvailable = controller != nil
+        new.delegate = self
+        new.canStartPictureInPictureAutomaticallyFromInline = true
+        isAvailable = true
+        guard reopening else { return }
+        reopenTask?.cancel()
+        reopenTask = Task {
+            // The last window needs a moment to close, and the new stream needs a picture.
+            for _ in 0..<40 {
+                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                if new.isPictureInPicturePossible { break }
+            }
+            reopening = false
+            new.startPictureInPicture()
+        }
+    }
+
+    /// The stream is about to change. Its window would stay black.
+    func prepareForNextStream() {
+        if isActive { leaveWindow(reopen: true) }
+        controller?.delegate = nil
+        controller = nil
+        isAvailable = false
     }
 
     func detach() {
-        if isActive { controller?.stopPictureInPicture() }
+        reopenTask?.cancel()
+        reopening = false
+        if isActive { leaveWindow(reopen: false) }
+        controller?.delegate = nil
         controller = nil
-        isActive = false
         isAvailable = false
     }
 
     func start() { controller?.startPictureInPicture() }
 
+    /// Back to the picture in the app.
+    func stop() {
+        reopenTask?.cancel()
+        reopening = false
+        guard isActive else { return }
+        restored = true
+        controller?.stopPictureInPicture()
+    }
+
+    private func leaveWindow(reopen: Bool) {
+        // Without a delegate it closes silently.
+        controller?.delegate = nil
+        controller?.stopPictureInPicture()
+        isActive = false
+        reopening = reopen
+    }
+
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        MainActor.assumeIsolated { isActive = true }
+        MainActor.assumeIsolated {
+            isActive = true
+            restored = false
+            started?()
+        }
     }
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
@@ -261,13 +362,16 @@ final class PhonePictureInPicture: NSObject, ObservableObject, AVPictureInPictur
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         MainActor.assumeIsolated {
             isActive = false
-            closed?()
+            if !restored { closed?() }
         }
     }
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
-        MainActor.assumeIsolated { restore?() }
+        MainActor.assumeIsolated {
+            restored = true
+            restore?()
+        }
         completionHandler(true)
     }
 }

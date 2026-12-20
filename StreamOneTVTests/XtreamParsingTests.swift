@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import StreamOneTV
 
@@ -101,6 +102,39 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertEqual(programme.startDate, ISO8601DateFormatter().date(from: "2026-01-02T10:00:00Z"))
         XCTAssertEqual(EPGProgram.parseDate("1760000000000", timeZone: nil), Date(timeIntervalSince1970: 1_760_000_000))
         XCTAssertEqual(EPGProgram.decodeText("Plain programme"), "Plain programme")
+    }
+
+    @MainActor func testTheAppleTVAcceptsOnlyDevicesWithTheSameLogin() async throws {
+        let key = await TVHandoff.key(username: "viewer", password: "secret")
+        let same = await TVHandoff.key(username: "viewer", password: "secret")
+        let other = await TVHandoff.key(username: "viewer", password: "Secret")
+        XCTAssertEqual(key.count, 32)
+        XCTAssertEqual(key, same)
+        XCTAssertNotEqual(key, other)
+
+        let receiver = TVHandoffReceiver()
+        receiver.start(key: key, name: "StreamNit unit test")
+        defer { receiver.stop() }
+        for _ in 0..<50 where receiver.port == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+        let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: try XCTUnwrap(receiver.port))
+        let film = HandoffRequest(kind: "movies", mediaID: "movies:42", parentID: nil, title: "Film", position: 1_200, duration: 6_000)
+        XCTAssertEqual(film.itemID, "42")
+        let episode = HandoffRequest(kind: "series", mediaID: "series:9", parentID: "7", title: "Pilot", position: 0, duration: 0)
+        XCTAssertEqual(episode.itemID, "7")
+
+        try await TVHandoff.send(film, to: endpoint, key: key)
+        for _ in 0..<30 where receiver.request == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(receiver.request, film)
+        XCTAssertEqual(receiver.count, 1)
+        do {
+            try await TVHandoff.send(episode, to: endpoint, key: other)
+            XCTFail("Another login must not be accepted")
+        } catch {}
+        do {
+            try await TVHandoff.send(HandoffRequest(kind: "other", mediaID: "x", parentID: nil, title: "", position: 0, duration: 0), to: endpoint, key: key)
+            XCTFail("An unknown kind must not be accepted")
+        } catch {}
+        XCTAssertEqual(receiver.count, 1)
     }
 
     func testAnM3ULinkGivesTheLogin() throws {

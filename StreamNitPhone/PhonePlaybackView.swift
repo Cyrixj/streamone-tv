@@ -1,3 +1,4 @@
+import MobileVLCKit
 import SwiftUI
 
 /// Shows the video fullscreen, or in a small box while the viewer browses. It is the same video view in both
@@ -8,6 +9,7 @@ struct PhonePlaybackLayer: View {
     @ObservedObject var player: PhonePlayer
     @ObservedObject var engine: PlaybackCoordinator
     @ObservedObject var live: LiveTVViewModel
+    @ObservedObject var pictureInPicture: PhonePictureInPicture
     /// In Live TV the small box is at the end of the categories, elsewhere in the right corner.
     let besideCategories: Bool
     @State private var pull: CGFloat = 0
@@ -27,7 +29,7 @@ struct PhonePlaybackLayer: View {
         ZStack(alignment: .topLeading) {
             if player.fullscreen {
                 Color.black.opacity(1 - min(0.6, pull / 500))
-            } else {
+            } else if !pictureInPicture.isActive {
                 smallBox.frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
             }
             video
@@ -35,6 +37,8 @@ struct PhonePlaybackLayer: View {
                 .frame(width: frame.width, height: frame.height)
                 .clipShape(RoundedRectangle(cornerRadius: player.fullscreen ? 0 : layout(15), style: .continuous))
                 .offset(x: frame.minX, y: frame.minY)
+                // The window of iOS shows the picture now. What stays here is only a sign that says so.
+                .opacity(pictureInPicture.isActive && !player.fullscreen ? 0 : 1)
                 .allowsHitTesting(false)
             if player.fullscreen {
                 PhonePlayerControls(player: player, engine: engine, live: live, pull: $pull, leave: leave)
@@ -48,6 +52,13 @@ struct PhonePlaybackLayer: View {
         .onChange(of: player.picture) { _ in showPicture() }
         .onChange(of: player.fullscreen) { _ in showPicture() }
         .onChange(of: layout.size) { _ in showPicture() }
+        .task(id: pictureInPicture.isActive) {
+            // A stream that changes its format gets a new video layer, and with it a new window.
+            while pictureInPicture.isActive, !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                if engine.state == .playing { pictureInPicture.attach(engine.metal?.pictureInPicture) }
+            }
+        }
         .onChange(of: engine.state) { state in
             player.updateNowPlaying()
             if state == .playing { player.pictureInPicture.attach(engine.metal?.pictureInPicture) }
@@ -78,7 +89,7 @@ struct PhonePlaybackLayer: View {
     private var smallBox: some View {
         let parts = StreamNitStyle.nameAndTag(player.item?.title ?? "")
         return HStack(spacing: 0) {
-            Button { player.fullscreen = true } label: {
+            Button { player.showFullscreen() } label: {
                 HStack(spacing: layout(10)) {
                     Color.clear.frame(width: layout(74))
                     Text(player.isLive ? parts.name : player.item?.title ?? "").phoneFont(14).lineLimit(2)
@@ -111,10 +122,16 @@ struct PhonePlayerControls: View {
         let action: Action
     }
 
+    private struct Slide: Equatable {
+        let from: Double
+        let duration: Double
+        var to: Double
+    }
+
     /// Not published, because it changes with every movement of the fingers.
     private final class Moment { var date = Date.distantPast }
 
-    enum Panel: Equatable { case channels, audio, subtitles, picture, more }
+    enum Panel: Equatable { case channels, audio, subtitles, picture, cast, more }
 
     @Environment(\.phoneLayout) private var layout
     @Environment(\.streamPalette) private var palette
@@ -133,7 +150,11 @@ struct PhonePlayerControls: View {
     @StateObject private var levels = PhoneLevels()
     @State private var swiping: Swipe?
     @GestureState private var pinching = false
+    /// The end of a pinch or of holding. The button below the finger must not react to it.
     @State private var lastPinch = Moment()
+    /// Holding the film and sliding to another time.
+    @State private var slide: Slide?
+    @GestureState private var holding = false
     @State private var pictureNotice: VideoPicture?
     @State private var noticeTask: Task<Void, Never>?
 
@@ -143,9 +164,11 @@ struct PhonePlayerControls: View {
         ZStack {
             Color.clear.contentShape(Rectangle())
                 .onTapGesture {
+                    guard Date().timeIntervalSince(lastPinch.date) > 0.4 else { return }
                     if panel != nil { close() } else { setVisible(!visible) }
                 }
                 .gesture(DragGesture(minimumDistance: 14).onChanged(swipe).onEnded(endSwipe))
+                .simultaneousGesture(holdAndSlide)
                 .accessibilityLabel("Player")
                 .accessibilityIdentifier("playbackSurface")
                 .accessibilityValue(engine.engineName + " " + stateName)
@@ -156,6 +179,7 @@ struct PhonePlayerControls: View {
                 ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
             }
 
+            if let target = engine.castTarget { castSign(target.name) }
             if visible, panel == nil {
                 controls.transition(.opacity)
             }
@@ -168,6 +192,7 @@ struct PhonePlayerControls: View {
                     .transition(.opacity)
                     .accessibilityIdentifier("pictureNotice")
             }
+            if let slide { slideTime(slide) }
             PhoneVolumeAccess(view: levels.volumeView).frame(width: 1, height: 1).accessibilityHidden(true)
             if let level = levels.shown {
                 PhoneLevelIndicator(level: level)
@@ -196,6 +221,11 @@ struct PhonePlayerControls: View {
         })
         .animation(.easeInOut(duration: 0.2), value: levels.shown == nil)
         .animation(.easeInOut(duration: 0.2), value: pictureNotice)
+        .animation(.easeInOut(duration: 0.18), value: slide == nil)
+        .onChange(of: holding) { holding in
+            // iOS can take the touch away without an end.
+            if !holding { DispatchQueue.main.async { endSlide(jump: false) } }
+        }
         // A swipe near the edge belongs to the player first, not to Control Center or the Home Screen.
         .defersSystemGestures(on: .vertical)
         .onAppear { scheduleHide(); levels.start() }
@@ -219,11 +249,84 @@ struct PhonePlayerControls: View {
         }
     }
 
+    // MARK: Holding and sliding
+
+    private var holdAndSlide: some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($holding) { value, state, _ in
+                if case .second(true, _) = value { state = true }
+            }
+            .onChanged { value in
+                guard case .second(true, let drag) = value else { return }
+                if slide == nil { beginSlide() }
+                if let drag { moveSlide(by: drag.translation.width) }
+            }
+            .onEnded { _ in endSlide(jump: true) }
+    }
+
+    private func beginSlide() {
+        guard panel == nil, !player.isLive, engine.canSeek, !engine.state.isTerminal, let position = engine.position else { return }
+        levels.cancel()
+        pull = 0
+        setVisible(true)
+        hideTask?.cancel()
+        slide = Slide(from: position.seconds, duration: position.duration, to: position.seconds)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    private func moveSlide(by distance: CGFloat) {
+        guard var slide else { return }
+        lastPinch.date = Date()
+        // Slow at first, for seconds and minutes. Most of the screen's width reaches the end of any film.
+        let part = Double(distance / max(1, layout.size.width))
+        let change = (0.2 * abs(part) + 1.4 * part * part) * slide.duration
+        slide.to = min(max(0, slide.from + (part < 0 ? -change : change)), max(0, slide.duration - 1))
+        self.slide = slide
+        scrub = slide.to / slide.duration
+    }
+
+    private func endSlide(jump: Bool) {
+        guard let slide else { return }
+        lastPinch.date = Date()
+        self.slide = nil
+        if jump, abs(slide.to - slide.from) >= 1 { go(to: slide.to) } else { scrub = nil; scheduleHide() }
+    }
+
+    /// Keeps the knob in place until the player has arrived.
+    private func go(to seconds: Double) {
+        guard let position = engine.position else { scrub = nil; return }
+        engine.seek(seconds: Int32((seconds - position.seconds).rounded()))
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard slide == nil else { return }
+            scrub = nil
+            scheduleHide()
+        }
+    }
+
+    private func slideTime(_ slide: Slide) -> some View {
+        let change = Int((slide.to - slide.from).rounded())
+        let size = abs(change)
+        let amount = size >= 3_600 ? String(format: "%d:%02d:%02d", size / 3_600, size / 60 % 60, size % 60) : String(format: "%d:%02d", size / 60, size % 60)
+        return VStack(spacing: layout(1)) {
+            Text(PlayerTimeline.position(slide.to, of: slide.duration)?.start ?? "").phoneFont(37)
+            Text((change < 0 ? "−" : "+") + amount).phoneFont(17).opacity(0.82)
+        }
+        .monospacedDigit()
+        .padding(.horizontal, layout(36)).frame(minWidth: layout(220)).frame(height: layout(92))
+        .phoneGlass(RoundedRectangle(cornerRadius: layout(30), style: .continuous), tint: .black, strength: 0.32)
+        .offset(y: -layout(48))
+        .allowsHitTesting(false)
+        .transition(.opacity)
+        .accessibilityIdentifier("slideTime")
+    }
+
     // MARK: Swiping
 
     private func swipe(_ value: DragGesture.Value) {
         guard panel == nil else { return }
-        if pinching {
+        if pinching || slide != nil {
             // The first finger of a pinch starts as a swipe. It does nothing until it leaves the screen.
             swiping = Swipe(start: value.startLocation, offset: 0, action: .none)
             levels.cancel()
@@ -321,6 +424,8 @@ struct PhonePlayerControls: View {
                     PhoneRoundButton(title: "Picture size", icon: "aspectratio", overVideo: true) { open(.picture) }
                         .accessibilityIdentifier("openPicture")
                     if engine.metal != nil { PhonePictureInPictureButton(model: player.pictureInPicture) }
+                    PhoneRoundButton(title: "Play on another device", icon: "tv.badge.wifi", overVideo: true) { open(.cast) }
+                        .accessibilityIdentifier("openCast")
                 }
                 .padding(.top, layout(20))
                 Spacer(minLength: 0)
@@ -369,6 +474,18 @@ struct PhonePlayerControls: View {
         .accessibilityIdentifier(forward ? "nextChannel" : "previousChannel")
     }
 
+    private func castSign(_ name: String) -> some View {
+        VStack(spacing: layout(10)) {
+            Image(systemName: "tv").font(.system(size: layout(44), weight: .medium))
+            Text("Playing on " + name).phoneFont(18).lineLimit(1)
+        }
+        .foregroundStyle(.white.opacity(0.82))
+        .offset(y: -layout(visible ? 118 : 10))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("castSign")
+    }
+
     /// For the buttons in the middle. A pinch often starts on one of them and must not press it.
     private func press(_ action: () -> Void) {
         guard Date().timeIntervalSince(lastPinch.date) > 0.4 else { return }
@@ -384,15 +501,17 @@ struct PhonePlayerControls: View {
         if !connecting, !engine.state.isTerminal {
             HStack(spacing: layout(34)) {
                 if engine.canSeek, !player.isLive {
-                    PhoneRoundButton(title: "Back 15 seconds", icon: "gobackward.15", size: 56, overVideo: true) { press { engine.seek(seconds: -15) } }
+                    PhoneRoundButton(title: "Back 10 seconds", icon: "gobackward.10", size: 56, overVideo: true) { press { engine.seek(seconds: -10) } }
                 }
                 PhoneRoundButton(title: engine.state == .paused ? "Play" : "Pause", icon: engine.state == .paused ? "play.fill" : "pause.fill",
                                  size: 76, overVideo: true) { press { engine.togglePlayback() } }
                     .accessibilityIdentifier("pauseButton")
                 if engine.canSeek, !player.isLive {
-                    PhoneRoundButton(title: "Forward 15 seconds", icon: "goforward.15", size: 56, overVideo: true) { press { engine.seek(seconds: 15) } }
+                    PhoneRoundButton(title: "Forward 10 seconds", icon: "goforward.10", size: 56, overVideo: true) { press { engine.seek(seconds: 10) } }
                 }
             }
+            .opacity(slide == nil ? 1 : 0)
+            .simultaneousGesture(holdAndSlide)
         }
     }
 
@@ -486,7 +605,11 @@ struct PhonePlayerControls: View {
                 let width = geometry.size.width
                 ZStack(alignment: .leading) {
                     PhoneProgressLine(value: shown, color: palette.accent, height: layout(5))
-                    Circle().fill(.white).frame(width: layout(16), height: layout(16)).offset(x: width * shown - layout(8))
+                    if let slide {
+                        Capsule().fill(.white.opacity(0.75)).frame(width: 3, height: layout(11)).offset(x: width * slide.from / slide.duration - 1.5)
+                    }
+                    Circle().fill(.white).frame(width: layout(slide == nil ? 16 : 20), height: layout(slide == nil ? 16 : 20))
+                        .offset(x: width * shown - layout(slide == nil ? 8 : 10))
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -496,23 +619,14 @@ struct PhonePlayerControls: View {
                         hideTask?.cancel()
                         scrub = min(1, max(0, value.location.x / max(1, width)))
                     }
-                    .onEnded { _ in
-                        guard let scrub else { return }
-                        engine.seek(seconds: Int32(scrub * position.duration - position.seconds))
-                        // Keeps the knob in place until the player has arrived.
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 900_000_000)
-                            self.scrub = nil
-                            scheduleHide()
-                        }
-                    })
+                    .onEnded { _ in if let scrub { go(to: scrub * position.duration) } })
             }
             .frame(height: layout(26))
             .accessibilityElement()
             .accessibilityLabel("Position")
             .accessibilityIdentifier("position")
             .accessibilityValue(line?.start ?? "")
-            .accessibilityAdjustableAction { engine.seek(seconds: $0 == .increment ? 15 : -15) }
+            .accessibilityAdjustableAction { engine.seek(seconds: $0 == .increment ? 10 : -10) }
             Text(line?.end ?? "")
         }
         .phoneFont(13, bold: false).monospacedDigit().foregroundStyle(.white.opacity(0.8))
@@ -545,6 +659,7 @@ struct PhonePlayerControls: View {
         case .audio: title = ("Audio", nil)
         case .subtitles: title = ("Subtitles", nil)
         case .picture: title = ("Picture size", nil)
+        case .cast: title = ("Play on", nil)
         case .more: title = ("More", nil)
         }
         return VStack(spacing: layout(6)) {
@@ -578,6 +693,10 @@ struct PhonePlayerControls: View {
                         selected: VideoPicture.allCases.firstIndex(of: player.picture)) { index in
                     if let index { choose(VideoPicture.allCases[index]) }
                 }
+            case .cast:
+                PhoneCastList(cast: player.cast, playHere: { close(); player.play(on: nil) },
+                              playOnChromecast: { close(); player.play(on: $0) },
+                              playOnTelevision: { player.play(on: $0) })
             case .more:
                 PhoneStreamDetails(engine: engine, player: player, live: live)
             }

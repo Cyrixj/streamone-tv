@@ -131,7 +131,9 @@ jobs:
           set -euo pipefail
           python3 scripts/playback_fixtures.py serve "$RUNNER_TEMP/fixtures" &
           server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
+          python3 scripts/fake_chromecast.py > "$RUNNER_TEMP/chromecast.txt" 2>&1 &
+          chromecast=$!
+          trap 'kill "$server" "$chromecast" 2>/dev/null || true' EXIT
           : > /tmp/streamnit-player.log
           xcrun simctl boot "${{ steps.device.outputs.udid }}" || true
           xcrun simctl bootstatus "${{ steps.device.outputs.udid }}" -b > /dev/null
@@ -143,7 +145,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/phone.xcresult" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test \
             > "$RUNNER_TEMP/test.log" 2>&1 && status=0 || status=$?
           grep -E "error:|Test Case .*(passed|failed)|Executed|\*\* " "$RUNNER_TEMP/test.log" | sort -u | head -80 || true
-          if [[ "$status" != 0 ]]; then grep -A90 -m1 "StreamNitPhoneUITests.swift:.*error:" "$RUNNER_TEMP/test.log" || true; echo 'Player log'; head -c 60000 /tmp/streamnit-player.log; fi
+          if [[ "$status" != 0 ]]; then grep -A90 -m1 "StreamNitPhoneUITests.swift:.*error:" "$RUNNER_TEMP/test.log" || true; echo 'Chromecast log'; head -c 6000 /tmp/streamnit-cast.log; tail -20 "$RUNNER_TEMP/chromecast.txt"; echo 'Player log'; head -c 60000 /tmp/streamnit-player.log; fi
           exit "$status"
       - name: Print small screenshots
         if: ${{ always() && steps.tests.outcome != 'skipped' }}

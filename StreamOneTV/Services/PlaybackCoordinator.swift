@@ -85,6 +85,8 @@ final class PlaybackCoordinator: ObservableObject {
     private var delayedEngine: PlaybackEngineMode?
     private var startID = 0
     private var inBackground = false
+    /// A Chromecast that shows the picture instead of this device. Only VLC can send to it.
+    @Published private(set) var castTarget: VLCRendererItem?
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
          parentID: String?, title: String, kind: String, resumeEnabled: Bool,
@@ -130,7 +132,7 @@ final class PlaybackCoordinator: ObservableObject {
     }
     var audioTracks: [String] { metal?.audioTracks ?? vlc?.audioTracks ?? av?.audioTracks ?? [] }
     var subtitleTracks: [String] { metal?.subtitleTracks ?? vlc?.subtitleTracks ?? av?.subtitleTracks ?? [] }
-    var engineName: String { metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
+    var engineName: String { castTarget != nil ? "Chromecast" : metal != nil ? "Metal" : (vlc == nil ? "AVPlayer" : "VLC") }
 
     // Player, resolution and sound, once a picture is playing.
     var streamSummary: String? {
@@ -170,6 +172,8 @@ final class PlaybackCoordinator: ObservableObject {
     }
 
     func enterBackground() {
+        // The TV keeps playing what this device sends.
+        guard castTarget == nil else { return }
         inBackground = true
         av?.suspend()
         vlc?.suspend()
@@ -273,9 +277,22 @@ final class PlaybackCoordinator: ObservableObject {
         noPictureCandidate = nil
     }
 
+    /// Continues on a Chromecast, or here again with nil.
+    func cast(to target: VLCRendererItem?) {
+        guard castTarget !== target else { return }
+        castTarget = target
+        resetAttemptHistory()
+        startPreferredEngine()
+    }
+
     private func startPreferredEngine() {
         PlaybackAudioSession.activate()
         usingRememberedEngine = false
+        if castTarget != nil {
+            remainingEngines = []
+            start(.vlc)
+            return
+        }
         guard mode == .automatic, !source.urls.isEmpty else {
             remainingEngines = []
             start(mode == .automatic ? .avPlayer : mode)
@@ -404,7 +421,8 @@ final class PlaybackCoordinator: ObservableObject {
     private func startVLC() {
         clearEngines()
         let engine = VLCPlaybackEngine(source: source, progressStore: progressStore,
-            progressID: progressID, parentID: parentID, title: title, kind: kind, resumeEnabled: resumeEnabled)
+            progressID: progressID, parentID: parentID, title: title, kind: kind, resumeEnabled: resumeEnabled,
+            renderer: castTarget)
         vlc = engine
         engine.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &subscriptions)
@@ -488,6 +506,7 @@ final class VLCPlaybackEngine: ObservableObject {
     private let title: String
     private let kind: String
     private let resumeEnabled: Bool
+    private let renderer: VLCRendererItem?
     private var pollTask: Task<Void, Never>?
     private var order: [Int] = []
     private var orderPosition = 0
@@ -509,7 +528,7 @@ final class VLCPlaybackEngine: ObservableObject {
     private var subtitleIDs: [Int32] = []
 
     init(source: PlaybackSource, progressStore: PlaybackProgressStore?, progressID: String?,
-         parentID: String?, title: String, kind: String, resumeEnabled: Bool) {
+         parentID: String?, title: String, kind: String, resumeEnabled: Bool, renderer: VLCRendererItem? = nil) {
         self.source = source
         self.progressStore = progressStore
         self.progressID = progressID
@@ -517,6 +536,7 @@ final class VLCPlaybackEngine: ObservableObject {
         self.title = title
         self.kind = kind
         self.resumeEnabled = resumeEnabled
+        self.renderer = renderer
         videoView.backgroundColor = .black
         selectCandidate(0)
     }
@@ -539,6 +559,7 @@ final class VLCPlaybackEngine: ObservableObject {
         if player == nil {
             player = VLCMediaPlayer(options: ["--quiet", "--no-video-title-show", "--avcodec-hw=any", "--stats"])
             player.libraryInstance.loggers = nil
+            if let renderer { _ = player.setRendererItem(renderer) }
         }
         stopped = false
         suspended = false
@@ -681,7 +702,14 @@ final class VLCPlaybackEngine: ObservableObject {
         setState(.preparing, reason: "Connecting to stream")
         player.drawable = videoView
         applyPicture()
-        player.media = VLCMedia(url: source.urls[index])
+        let media = VLCMedia(url: source.urls[index])
+        if renderer != nil, resumeEnabled, let progressID, let record = progressStore?.record(for: progressID),
+           record.position > 5, record.duration > record.position + 20 {
+            // A jump after the start would make the TV load everything twice.
+            media.addOption(":start-time=\(Int(record.position))")
+            resumed = true
+        }
+        player.media = media
         player.play()
     }
 
@@ -726,7 +754,7 @@ final class VLCPlaybackEngine: ObservableObject {
                 saveProgress()
                 lastSavedAt = Date()
             }
-        } else if Date().timeIntervalSince(lastAdvance) > (advanced ? 15 : 25) {
+        } else if Date().timeIntervalSince(lastAdvance) > (renderer != nil ? 45 : advanced ? 15 : 25) {
             fail(reason: advanced ? "Playback stopped advancing" : "Stream startup timed out")
             return
         } else if rawState == 2 && PlaybackBufferingPolicy.shouldReport(
@@ -775,6 +803,8 @@ final class VLCPlaybackEngine: ObservableObject {
                 }
             }
         }
+        // The picture is on the TV, and the advancing clock says that it plays.
+        if renderer != nil { presenting = true }
         let readiness = videoMonitor.observe(advance: advance, layout: layout, presenting: presenting)
         info.layout = videoMonitor.layout
         if readiness != .waiting || info.readiness != .ready || videoMonitor.shouldProbeDecoder {

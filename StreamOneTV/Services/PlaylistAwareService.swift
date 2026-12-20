@@ -28,6 +28,7 @@ struct PlaylistAwareService: XtreamServicing, @unchecked Sendable {
     private let movieCache = PlaylistResultCache<[VODMovie]>()
     private let seriesCache = PlaylistResultCache<[TVSeries]>()
     var accountScope: String { base.accountScope }
+    func handoffKey() async -> Data? { await base.handoffKey() }
     func isSensitivePlaylistLabel(_ value: String) -> Bool { base.isSensitivePlaylistLabel(value) }
 
     init(base: any XtreamServicing, manager: PlaylistManager) {
