@@ -148,6 +148,7 @@ struct PhoneMainView: View {
     @State private var page: Page?
     @State private var opening: Task<Void, Never>?
     @State private var draggingMenu = false
+    @Environment(\.streamPalette) private var palette
     /// Pages come in from the side of the menu they are on.
     @State private var movesDown = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -179,6 +180,9 @@ struct PhoneMainView: View {
             .accessibilityHidden(player.fullscreen)
             if let engine = player.engine {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, besideCategories: section == .live && page == nil)
+                    // The window takes its picture from this view, so it stays as it is, behind the menu.
+                    .zIndex(player.inWindow && !player.fullscreen ? -2 : 0)
+                if player.inWindow, !player.fullscreen { palette.background.ignoresSafeArea().zIndex(-1) }
             }
         }
         .overlay(alignment: .top) {

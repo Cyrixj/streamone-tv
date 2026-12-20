@@ -15,6 +15,8 @@ final class PhonePlayer: ObservableObject {
     @Published private(set) var previousChannel: LiveChannel?
     @Published private(set) var nextChannel: LiveChannel?
     @Published var fullscreen = false
+    /// The window of iOS shows the picture while the viewer browses.
+    @Published private(set) var inWindow = false
     @Published var errorMessage: String?
     @Published private(set) var picture = PhonePlayer.savedPicture
     let pictureInPicture = PhonePictureInPicture()
@@ -38,8 +40,9 @@ final class PhonePlayer: ObservableObject {
         live.reloadsDuringPlayback = true
         pictureInPicture.started = { [weak self] in
             // Opened with the button: go on in the app. Opened by iOS on the way to another app: come back to the player.
-            if UIApplication.shared.applicationState == .active, PhonePlaybackLayer.windowTest != "stay" { self?.fullscreen = false }
+            if UIApplication.shared.applicationState == .active { self?.fullscreen = false }
         }
+        pictureInPicture.$isActive.assign(to: &$inWindow)
         pictureInPicture.restore = { [weak self] in self?.fullscreen = true }
         pictureInPicture.closed = { [weak self] in
             // The cross on the small window ends playback. In the background the stream only rests.

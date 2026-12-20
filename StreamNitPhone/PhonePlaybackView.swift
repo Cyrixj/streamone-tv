@@ -14,8 +14,6 @@ struct PhonePlaybackLayer: View {
     let besideCategories: Bool
     @State private var pull: CGFloat = 0
 
-    static let windowTest = ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_WINDOW"] ?? ""
-
     private var box: CGRect {
         let size = CGSize(width: layout(210), height: layout(56))
         let x = besideCategories ? layout.contentLeading : layout.size.width - layout.contentTrailing - size.width
@@ -24,9 +22,7 @@ struct PhonePlaybackLayer: View {
 
     private var frame: CGRect {
         if player.fullscreen { return CGRect(origin: CGPoint(x: 0, y: pull), size: layout.size) }
-        if pictureInPicture.isActive, Self.windowTest == "outside" {
-            return CGRect(origin: CGPoint(x: 0, y: layout.size.height * 2), size: layout.size)
-        }
+        if pictureInPicture.isActive { return CGRect(origin: .zero, size: layout.size) }
         return CGRect(x: box.minX + layout(6), y: box.minY + layout(6), width: layout(74), height: layout(44))
     }
 
@@ -42,8 +38,6 @@ struct PhonePlaybackLayer: View {
                 .frame(width: frame.width, height: frame.height)
                 .clipShape(RoundedRectangle(cornerRadius: player.fullscreen ? 0 : layout(15), style: .continuous))
                 .offset(x: frame.minX, y: frame.minY)
-                // The window of iOS shows the picture now. What stays here is only a sign that says so.
-                .opacity(pictureInPicture.isActive && !player.fullscreen && Self.windowTest != "outside" ? 0 : 1)
                 .allowsHitTesting(false)
             if player.fullscreen {
                 PhonePlayerControls(player: player, engine: engine, live: live, pull: $pull, leave: leave)
