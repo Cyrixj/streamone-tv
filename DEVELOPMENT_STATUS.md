@@ -4,9 +4,9 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-Production source `7868f37`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `d10e08f10aef5c868798cca14e1e73af1081cd2faf6cd2200426681c82892d82`. All 19 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50668060154)
+Production source `be94ac6`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `487729d82516a910971d8e778a6481a2d41087c10e7baa2ad1ecbedf708f43da`. All 19 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50695796433)
 
-The Apple TV needs its own new build for "Play on". Unsigned IPA from `1ba3e4b` with SHA-256 `77f5e11f6aac44d4451cb076e8a043c419b25847771f8ec4a0bfaf4a9e919d5c`. [Device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50659342076) · [unit and UI tests of the same Apple TV source](https://github.com/Cyrixj/streamone-tv/actions/runs/50646048255)
+The Apple TV app has no casting, as the owner asked. Its handover receiver was removed again, so no new Apple TV build is needed.
 
 - The first build (`b398df7`) hid the password field behind the keyboard on the owner's iPhone. The login fields now stay above it.
 - The owner's channels failed with AVPlayer on the iPhone as well, so he asked for Metal instead of AVPlayer. KSPlayer is compiled from source. At first it called the FFmpeg functions of MobileVLCKit and found no tracks. It is now a separate library, and the package check confirms the separation.
@@ -24,7 +24,7 @@ The Apple TV needs its own new build for "Play on". Unsigned IPA from `1ba3e4b` 
 - The app supports iPad, sideways. The owner has an iPad Air 5. Not tested on a real iPad yet.
 - Two cards in the live player show the logo of the previous and the next channel and switch to them (the owner chose design C). They follow the list that playback started from. Shared file `LiveTVViewModel.swift` changed, so the Apple TV [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/50641146524) and [88 unit tests](https://github.com/Cyrixj/streamone-tv/actions/runs/50641149060) ran and passed.
 - Films skip 10 seconds, and holding and then sliding jumps to a time (designs approved by the owner). His check is pending.
-- "Play on" sends playback to a Chromecast or to StreamNit on the Apple TV. The UI test uses a pretend Chromecast on the test computer. Nothing was tested with a real Chromecast, a real Apple TV or provider streams. His check is pending.
+- Casting failed with the owner's Chromecast: the TV showed the stream's name and went back to its cast screen. The phone then sent the picture itself through VLC. Now the Chromecast gets the stream address and plays it with its own player. VLC's way is only the fallback. Tested with two pretend Chromecasts, one of which refuses the address. His check on the real Chromecast is pending.
 - The owner saw on his iPad that the app stayed blank while the iOS window was open, and that the window stayed black after a channel change. The app now returns to its menu and opens a new window for each stream. A small picture stays small when another channel is opened. The simulator shows the window black in every case, also with the old code, so the picture in it can only be checked on the iPad. His check is pending.
 - An iPad test run crashed while switching channels. The crash report showed the log writer of the test build, which was replaced while the last stream still wrote to it. Release builds do not contain it. It is now set up once. [Crash report](https://github.com/Cyrixj/streamone-tv/actions/runs/50665214948)
 
