@@ -23,6 +23,8 @@ npm run test      # drives the app with remote control keys in Chrome
 npm run package   # build/com.streamnit.tv_<version>_all.ipk
 ```
 
+`ELECTRON=<path to electron> node test/run.js 8099 <folder>` runs the same tests in the browser version of an LG TV: Electron 1.4 has Chrome 53 (2018 and 2019), 3.1 has 66, 7.3 has 78, 11 has 87 (2022), 15 has 94 (2023), 22 has 108 (2024).
+
 The version is in `app/appinfo.json` and in `App.version`. `test/provider.js` is a pretend provider. No account is needed.
 
 ## Install on the TV

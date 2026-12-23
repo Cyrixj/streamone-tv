@@ -1,7 +1,7 @@
 'use strict';
 // A pretend Xtream provider with generated pictures. Usage: node provider.js <port> <folder with media>
 const http = require('http'), fs = require('fs'), path = require('path');
-const media = process.argv[3], state = { open: 0, most: 0, streams: [], refuse: false };
+const media = process.argv[3], state = { open: 0, most: 0, streams: [], refuse: false, cut: false, down: false };
 const b64 = s => Buffer.from(s).toString('base64');
 const cats = { live: ['CH| GOLD RAW', 'UK| ENTERTAINMENT HD', 'DE: Sport', 'Kids', 'News'], vod: ['Action', 'Drama', 'Comedy'], series: ['New Series', 'Classics'] };
 const names = ['Nord One', 'Lake TV', 'Studio 4', 'Orbit Sport', 'Pulse Music', 'Atlas Doku', 'Metro News', 'Comet Kids', 'Velvet Film', 'Harbor'];
@@ -15,7 +15,9 @@ const svg = (w, hh, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w
 http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), p = u.pathname, a = u.searchParams.get('action');
   const json = d => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(d)); };
-  if (p === '/state') { if (u.searchParams.has('refuse')) state.refuse = u.searchParams.get('refuse') === '1'; return json(state); }
+  if (p === '/state') { ['refuse', 'cut', 'down'].forEach(k => { if (u.searchParams.has(k)) state[k] = u.searchParams.get(k) === '1'; }); return json(state); }
+  // The provider is gone, or only its streams are.
+  if (state.down || state.cut && /^\/(seg|live)\//.test(p)) return q.socket.destroy();
   if (p === '/player_api.php') {
     if (u.searchParams.get('username') !== 'demo' || u.searchParams.get('password') !== 'p@ss word') return json({ user_info: { auth: 0 } });
     const c = u.searchParams.get('category_id'), only = l => json(c ? l.filter(x => x.category_id === c) : l);
@@ -52,7 +54,7 @@ http.createServer((q, r) => {
     const [, kind, user, pass, name] = p.split('/').map(decodeURIComponent);
     if (user !== 'demo' || pass !== 'p@ss word' || state.refuse) { r.statusCode = 403; return r.end(); }
     state.streams.push(kind + ' ' + name);
-    if (kind !== 'live') { state.open++; state.most = Math.max(state.most, state.open); q.socket.once('close', () => state.open--); return file('film.mp4', 'video/mp4'); }
+    if (kind !== 'live') { state.open++; state.most = Math.max(state.most, state.open); r.once('close', () => state.open--); return file('film.mp4', 'video/mp4'); }
     if (name.endsWith('.ts')) { r.statusCode = 404; return r.end(); }
     r.setHeader('content-type', 'application/vnd.apple.mpegurl');
     const n = Math.floor(Date.now() / 2000), list = [0, 1, 2, 3].map(i => `${(n + i) % 30 === 0 ? '#EXT-X-DISCONTINUITY\n' : ''}#EXTINF:2.0,\n/seg/${(n + i) % 30}.ts`);

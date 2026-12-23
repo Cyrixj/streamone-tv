@@ -107,7 +107,7 @@ const Engine = {
       if (token !== Engine.token) return;
       const now = v.currentTime, moved = last >= 0 && now > last + 0.05;
       last = now;
-      if (Engine.state === 'paused' || document.hidden) { still = 0; return; }
+      if (Engine.state === 'paused' || App.hidden()) { still = 0; return; }
       if (moved) { moving++; still = 0; } else still++;
       if (Engine.state === 'connecting' || Engine.state === 'reconnecting') {
         waited++;

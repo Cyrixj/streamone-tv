@@ -1,18 +1,27 @@
 'use strict';
 // Drives the app with remote control keys against provider.js. Usage: node run.js <port> <folder for screenshots>
-const puppeteer = require('puppeteer-core'), path = require('path'), assert = require('assert');
+// ELECTRON=<path> uses an old Electron, whose browser is as old as the one of an LG TV.
+const path = require('path'), assert = require('assert');
 const port = process.argv[2], out = process.argv[3], base = 'http://127.0.0.1:' + port;
 const K = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 461, chup: 33, chdown: 34, yellow: 405, pause: 19, play: 415, ff: 417 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-web-security', '--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
-  const page = await browser.newPage();
-  const errors = [];
+  const errors = [], electron = process.env.ELECTRON;
+  let page, close;
+  if (electron) {
+    page = await require('./engine').open(electron);
+    close = page.close;
+    console.log('Chrome ' + await page.version());
+  } else {
+    const browser = await require('puppeteer-core').launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-web-security', '--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--mute-audio'] });
+    page = await browser.newPage();
+    close = () => browser.close();
+    page.setDefaultTimeout(20000);
+    await page.setViewport({ width: 1920, height: 1080 });
+    await page.goto('file://' + path.resolve(__dirname, '../app/index.html'));
+  }
   page.on('pageerror', e => errors.push(e.stack || String(e)));
-  page.setDefaultTimeout(20000);
-  await page.setViewport({ width: 1920, height: 1080 });
-  await page.goto('file://' + path.resolve(__dirname, '../app/index.html'));
-  const send = (type, code) => page.evaluate((t, c) => { const e = new Event(t, { bubbles: true, cancelable: true }); e.keyCode = c; (document.activeElement || document.body).dispatchEvent(e); }, type, code);
+  const send = (type, code) => page.evaluate((t, c) => { const e = new Event(t, { bubbles: true, cancelable: true }); e.keyCode = c; e.repeat = false; (document.activeElement || document.body).dispatchEvent(e); }, type, code);
   const key = async (name, times) => { for (let i = 0; i < (times || 1); i++) { const c = K[name] || name; await send('keydown', c); await send('keyup', c); await wait(40); } };
   const focus = () => page.evaluate(() => Focus.el && Focus.el.textContent.trim());
   const until = (f, ...a) => page.waitForFunction(f, {}, ...a);
@@ -23,6 +32,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const nav = async name => { await page.evaluate(() => { while (Player.active) Player.close(); while (Focus.layers.length) Focus.layers[Focus.layers.length - 1].onBack(); Focus.enter(App.nav); }); await page.evaluate(n => Focus.set([].find.call(App.nav.children, b => b._section === n)), name); await key('ok'); };
 
   await test('a wrong login is refused', async () => {
+    // Where the desktop's own pointer rests must not matter.
+    await wait(500); await page.mouse.move(5, 5); await page.evaluate(() => Focus.set(document.querySelector('.field')));
     await key('ok'); await page.keyboard.type(base); await key('ok');
     assert.match(await focus(), /Username/);
     await key('ok'); await page.keyboard.type('demo'); await key('ok');
@@ -149,7 +160,40 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await key('back'); assert.ok(await page.evaluate(() => App.nav.contains(Focus.el))); await key('back'); await until(() => App.section === 'home');
     await key('back'); if (!await page.evaluate(() => Focus.layers.length)) await key('back'); assert.match(await focus(), /Cancel/); await key('back');
   });
+  await test('a stream that breaks off comes back by itself', async () => {
+    await nav('live'); await until(() => document.querySelectorAll('.channel').length > 4); await key('down'); await key('right'); await key('ok');
+    await until(() => Engine.state === 'playing');
+    await state('?cut=1'); await until(() => Engine.state === 'buffering' || Engine.state === 'reconnecting'); await shot('player-reconnecting'); await wait(3000);
+    await state('?cut=0'); await until(() => Engine.state === 'playing');
+    assert.strictEqual(await page.evaluate(() => document.querySelectorAll('video').length), 1);
+  });
+  await test('the stream closes in the background and opens again', async () => {
+    const hide = v => page.evaluate(h => { App.hidden = () => h; document.dispatchEvent(new Event('visibilitychange')); }, v);
+    await hide(true); assert.strictEqual(await page.evaluate(() => document.querySelectorAll('video').length), 0);
+    const before = (await state()).streams.length; await wait(3000); assert.strictEqual((await state()).streams.length, before);
+    await hide(false); await until(() => Engine.state === 'playing');
+  });
+  await test('25 channel changes leave one stream', async () => {
+    for (let i = 0; i < 25; i++) { await key(i % 5 ? 'chup' : 'down'); await wait(i % 4 ? 60 : 700); }
+    await until(() => Engine.state === 'playing');
+    assert.strictEqual(await page.evaluate(() => document.querySelectorAll('video').length), 1);
+    await page.evaluate(() => Player.close()); await wait(2500);
+    const before = (await state()).streams.length; await wait(2500); assert.strictEqual((await state()).streams.length, before);
+  });
+  await test('film connections are closed', async () => { await wait(500); assert.strictEqual((await state()).open, 0); });
+  await test('a long list stays small and quick', async () => {
+    await page.evaluate(() => { App.memory = {}; }); await nav('live'); await until(() => document.querySelectorAll('.channel').length > 4); await key('down'); await key('right');
+    const ms = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 2000; i++) Focus.move('down'); return Math.round(performance.now() - t); });
+    const nodes = await page.evaluate(() => document.querySelectorAll('.channel').length);
+    assert.ok(nodes < 20, nodes + ' rows'); assert.ok(await page.evaluate(() => Focus.el._index) >= 2000);
+    console.log('     2000 rows in ' + ms + ' ms');
+  });
+  await test('without the provider the app waits, explains and recovers', async () => {
+    await state('?down=1').catch(() => {}); await page.reload();
+    await until(() => /Try again/.test(document.body.textContent)); await wait(200); assert.match(await focus(), /Try again/); await shot('offline');
+    await state('?down=0'); await key('ok'); await until(() => App.section === 'home');
+  });
   await test('no script errors', async () => assert.ok(!errors.length, errors.join(' | ')));
   console.log(passed + ' passed');
-  await browser.close();
+  await close();
 })();

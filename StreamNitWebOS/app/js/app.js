@@ -1,6 +1,6 @@
 'use strict';
 const App = {
-  version: '1.0.0', api: null, data: null, library: null, memory: {}, section: null, pendingFocus: false,
+  version: '1.0.1', api: null, data: null, library: null, memory: {}, section: null, pendingFocus: false,
   sections: [['search', 'Search'], ['home', 'Home'], ['live', 'Live TV'], ['movies', 'Movies'], ['series', 'Series'], ['guide', 'Guide'], ['settings', 'Settings']],
 
   theme() { document.body.className = Prefs.get('theme') + (document.body.classList.contains('playing') ? ' playing' : ''); },
@@ -70,6 +70,7 @@ const App = {
     App.api = App.data = App.library = null;
     App.login();
   },
+  hidden() { return document.hidden; },
   tick() { if (App.clockEl) App.clockEl.textContent = clockText(Date.now()); },
 
   back() {
@@ -157,7 +158,7 @@ document.addEventListener('click', e => {
 // In the background the stream is closed, because another app may need the decoder and the provider's connection.
 document.addEventListener('visibilitychange', () => {
   if (!Player.active) return;
-  if (document.hidden) {
+  if (App.hidden()) {
     Player.save();
     Player.resumeAt = Player.live ? 0 : Engine.position();
     Engine.stop();
