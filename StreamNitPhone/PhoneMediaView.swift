@@ -102,7 +102,7 @@ struct PhoneLibraryView: View {
                     Spacer(minLength: layout(8)).frame(maxHeight: layout(24))
                     row(entries, chosen: chosen)
                 }
-                .frame(height: layout.size.height - layout(14 + 8 + 22) - max(44, layout(44)), alignment: .bottomLeading)
+                .frame(height: layout.size.height - layout(14 + 8 + 33) - max(44, layout(44)), alignment: .bottomLeading)
                 Text("All \(viewModel.kind.title.lowercased())").phoneFont(18)
                 grid
             }
@@ -128,7 +128,7 @@ struct PhoneLibraryView: View {
             LazyHStack(alignment: .bottom, spacing: layout(12)) {
                 ForEach(entries) { entry in
                     let on = entry.id == chosen.id
-                    let width = layout(on ? 98 : 85), radius = layout(17)
+                    let width = layout(on ? 94 : 81), radius = layout(17)
                     Button {
                         if on { open(entry.item) } else { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { chosenID = entry.id } }
                     } label: {
@@ -150,10 +150,10 @@ struct PhoneLibraryView: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .padding(.leading, layout(6)).padding(.trailing, layout.contentTrailing)
-            .frame(height: layout(98 * 1.45 + 12))
+            .padding(.leading, layout(10)).padding(.trailing, layout.contentTrailing).padding(.bottom, 6)
+            .frame(height: layout(94 * 1.45) + 13, alignment: .bottom)
         }
-        .padding(.leading, -layout(6))
+        .padding(.leading, -layout(10))
     }
 
     private var grid: some View {

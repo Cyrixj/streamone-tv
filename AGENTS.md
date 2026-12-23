@@ -48,7 +48,10 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 
 - Bundle ID `com.streamone.phone`, iOS 16 or later, for iPhone and iPad, sideways only. The owner has an iPhone 18 Pro Max and an iPad Air 5.
 - Take every size from `PhoneLayout`, which scales with the screen and keeps content clear of the camera. iOS reports equal margins on both sides, so the camera's side comes from the orientation.
-- The menu is at the left edge, with Settings at the bottom. It moves in when the camera is on the left. Its highlight follows a dragged finger, and Search opens the keyboard only when the finger stays there.
+- The menu is at the left edge, with Settings at the bottom. It moves in when the camera is on the left. Its highlight follows a dragged finger, and Search opens the keyboard only when the finger stays there. Only the open page shows its name.
+- The "Cinema" design (`PhoneCinema.swift`): Home, Movies, Series and a film's page have one picture that fills the screen, below the menu too (`phoneFullBleed`). A first tap on a card changes the picture and a second one opens it. A channel card starts the channel. `PhoneDetails` loads the wide picture, because lists contain only posters. A film without one gets its poster, blurred once (`PhoneBlur`) and not live.
+- In Live TV the channel plays behind the list (`PhonePlaybackLayer.Place`). A second tap, or the Full screen button, opens the player. On other pages the video is in the small box.
+- The TV guide (`PhoneGuideView.swift`) is the second view of Live TV. `PhoneGuidePan` moves it sideways, because a SwiftUI gesture either blocks the vertical list or presses a channel. Turn it off below the player and pages.
 - Channel management is in Settings on the phone (`PhoneManagementView.swift`), with separate parts for Live TV, movies and series. The iPhone app does not connect to the Windows companion. It uses the same `PlaylistRules`, changed through `PlaylistManager.change` and `applyLocalChanges`.
 - In the fullscreen player, a vertical swipe changes the brightness in the left third and the volume in the right third (`PhoneLevels.swift`). Swiping down in the middle leaves the player.
 - The cards at both sides of a live channel lead to its neighbours (`PhonePlayer.switchChannel`). They keep the list playback started from, skip headings, and open a stream only after the last of several quick taps.
@@ -60,7 +63,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 - If the Chromecast refuses the stream, VLC on the phone takes it and sends the picture (`VLCRendererItem`, found by VLC's Bonjour search, which keeps running while casting). VLC adds the model to the name, so match `title`. The app stays awake with silent sound while casting.
 - `scripts/fake_chromecast.py` is the Chromecast of the UI tests. A second one with `--refuse-direct` tests the fallback.
 - Each stream has its own Picture in Picture window, so `PhonePictureInPicture` closes it and opens a new one for the next stream. While it is open, the video stays full size behind the menu, because the window takes its picture from it. The simulator shows this window black, also when it works on a device.
-- A picture that is small stays small when another channel or film is opened. Only the viewer makes it fullscreen.
+- A picture that is small or behind the list stays so when another channel is opened. Only the viewer makes it fullscreen.
 - Films skip 10 seconds. Holding and then sliding jumps to a time.
 - One `PhonePlayer` plays everything. Fullscreen and the small box show the same video view, so playback does not restart.
 - Guard Apple TV code in shared files with `#if os(tvOS)`. After a change to a shared file, build and test both apps.

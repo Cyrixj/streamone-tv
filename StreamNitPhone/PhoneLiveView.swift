@@ -37,6 +37,7 @@ struct PhoneLiveView: View {
         .phoneFullBleed { background }
         .animation(.easeInOut(duration: 0.22), value: choosesGroup)
         .animation(.easeInOut(duration: 0.3), value: player.channel == nil)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("phoneLive")
     }
 
@@ -145,7 +146,7 @@ private struct PhoneLiveStage: View {
     @ObservedObject var player: PhonePlayer
     @ObservedObject var engine: PlaybackCoordinator
 
-    private var failure: String? { if case .failed(let message) = engine.state { return message } else { return nil } }
+    private var failed: Bool { if case .failed = engine.state { return true } else { return false } }
 
     var body: some View {
         let name = StreamNitStyle.nameAndTag(player.channel?.name ?? "").name
@@ -158,8 +159,8 @@ private struct PhoneLiveStage: View {
             VStack(alignment: .leading, spacing: layout(5)) {
                 Text(programme?.title ?? name).phoneFont(28).lineLimit(2).minimumScaleFactor(0.7)
                     .accessibilityIdentifier("liveTitle")
-                if let failure {
-                    Text(failure).phoneFont(14, bold: false).lineLimit(3).foregroundStyle(.white.opacity(0.86)).accessibilityIdentifier("liveFailure")
+                if failed {
+                    Text("\(name) could not be played.").phoneFont(14.5, bold: false).lineLimit(3).foregroundStyle(.white.opacity(0.86)).accessibilityIdentifier("liveFailure")
                 } else {
                     HStack(spacing: layout(8)) {
                         if programme != nil { Text(name).lineLimit(1).layoutPriority(1) }
@@ -173,7 +174,7 @@ private struct PhoneLiveStage: View {
                     }
                 }
                 HStack(spacing: layout(9)) {
-                    if failure == nil {
+                    if !failed {
                         PhonePill(title: "Full screen", icon: "arrow.up.left.and.arrow.down.right", kind: .primary, height: 46) { player.showFullscreen() }
                             .accessibilityIdentifier("openFullscreen")
                     } else {
@@ -261,8 +262,16 @@ private struct PhoneGroupChips: View {
                         chip(StreamNitStyle.displayName(category.name), id: category.id) { viewModel.selectCategory(category) }
                     }
                 }
+                .padding(.horizontal, layout(8))
             }
-            .mask { LinearGradient(stops: [.init(color: .black, location: 0.94), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: layout(8))
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: layout(28))
+                }
+            }
+            .padding(.leading, -layout(8))
             .onAppear { proxy.scrollTo(viewModel.selectionID, anchor: .center) }
             .onChange(of: viewModel.categories.count) { _ in proxy.scrollTo(viewModel.selectionID, anchor: .center) }
             .onChange(of: viewModel.selectionID) { id in withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) } }

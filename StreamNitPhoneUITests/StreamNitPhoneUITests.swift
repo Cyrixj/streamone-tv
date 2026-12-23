@@ -344,6 +344,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         let small = app.buttons["smallPlayer"]
         XCTAssertTrue(small.waitForExistence(timeout: 5))
         XCTAssertEqual(small.label, "Return to Harbor Weather")
+        app.buttons["home-live:test-1"].firstMatch.swipeLeft()
         app.buttons["home-live:showcase-5"].firstMatch.tap()
         sleep(5)
         XCTAssertFalse(surface.exists)

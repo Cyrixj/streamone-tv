@@ -8,6 +8,7 @@ struct PhoneHomeView: View {
     let open: (PlaylistKind, String, String?, PhoneHomeList?) -> Void
     /// Opens the page of a film or series.
     let show: (PlaylistKind, String) -> Void
+    let playFilm: (String) -> Void
     let openLive: () -> Void
     @State private var chosenID: String?
     @State private var dim = 0.0
@@ -34,7 +35,7 @@ struct PhoneHomeView: View {
                 }
                 .padding(.top, layout(14))
                 // The next heading shows at the bottom edge, so it is clear that there is more.
-                .frame(height: layout.size.height - layout(28), alignment: .bottomLeading)
+                .frame(height: layout.size.height - layout(38), alignment: .bottomLeading)
                 posters("New movies", model.addedMovies)
                 channels("Favourite channels", model.favoriteChannels.filter { !StreamNitStyle.isSeparator($0.title) }, list: .favorites)
                 posters("New series", model.addedSeries)
@@ -59,14 +60,17 @@ struct PhoneHomeView: View {
             let continues = item.progress != nil
             PhoneHero(label: continues ? "Continue watching" : item.kind == .movies ? "New film" : "New series",
                       title: item.title, facts: facts ?? PhoneFacts(), titleSize: 42) {
-                PhonePill(title: continues ? "Continue" : "Open", icon: continues ? "play.fill" : "info.circle", kind: .primary, height: 46) {
-                    if continues { open(item.kind, item.targetID, item.id, nil) } else { show(item.kind, item.targetID) }
+                if !continues, item.kind == .series {
+                    PhonePill(title: "Episodes", icon: "list.bullet", kind: .primary, height: 46) { show(item.kind, item.targetID) }
+                        .accessibilityIdentifier("heroPlay")
+                } else {
+                    PhonePill(title: continues ? "Continue" : "Play", icon: "play.fill", kind: .primary, height: 46) {
+                        if continues { open(item.kind, item.targetID, item.id, nil) } else { playFilm(item.targetID) }
+                    }
+                    .accessibilityIdentifier("heroPlay")
                 }
-                .accessibilityIdentifier("heroPlay")
-                if continues {
-                    PhoneRoundButton(title: "About this title", icon: "info", size: 46) { show(item.kind, item.targetID) }
-                        .accessibilityIdentifier("heroInfo")
-                }
+                PhoneRoundButton(title: "About this title", icon: "info", size: 46) { show(item.kind, item.targetID) }
+                    .accessibilityIdentifier("heroInfo")
             }
         } else {
             VStack(alignment: .leading, spacing: layout(16)) {
@@ -84,10 +88,10 @@ struct PhoneHomeView: View {
                 ForEach(recent.prefix(12)) { channelCard($0) }
                 ForEach(Array(rest)) { card($0, on: $0.id == chosen?.id) }
             }
-            .padding(.leading, layout(6)).padding(.trailing, layout.contentTrailing)
+            .padding(.leading, layout(10)).padding(.trailing, layout.contentTrailing)
             .frame(height: layout(138), alignment: .bottom)
         }
-        .padding(.leading, -layout(6))
+        .padding(.leading, -layout(10))
     }
 
     private func card(_ item: HomeShelfItem, on: Bool) -> some View {
@@ -198,7 +202,7 @@ struct PhonePoster: View {
                             .padding(layout(9)).shadow(color: .black.opacity(0.6), radius: 3)
                     }
                 }
-            Text(title).phoneFont(14).lineLimit(1)
+            Text(PhoneTitle.split(title).name).phoneFont(14).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

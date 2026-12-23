@@ -222,8 +222,11 @@ struct PhoneStage<Content: View>: View {
         ScrollView(showsIndicators: false) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, layout(10))
                 .background { GeometryReader { geometry in Color.clear.preference(key: PhoneScrollKey.self, value: -geometry.frame(in: .named("stage")).minY) } }
         }
+        // Room for the line around the first card.
+        .padding(.leading, -layout(10))
         .coordinateSpace(name: "stage")
         .onPreferenceChange(PhoneScrollKey.self) { distance in
             // In steps, so that a page is not drawn again for every point.

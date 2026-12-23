@@ -289,7 +289,7 @@ struct PhoneMainView: View {
             Group {
                 switch section {
                 case .home:
-                    PhoneHomeView(model: shelves, details: details, open: open, show: { open($0, id: $1, resumeID: nil, list: nil) },
+                    PhoneHomeView(model: shelves, details: details, open: open, show: { open($0, id: $1, resumeID: nil, list: nil) }, playFilm: playFilm,
                                   openLive: { go(to: .live, page: nil) })
                 case .live:
                     PhoneLiveView(viewModel: live, player: player, videoBehind: place == .behind, active: page == nil && !player.fullscreen)
@@ -352,6 +352,17 @@ struct PhoneMainView: View {
             } else if let item = library.item(forID: id) {
                 page = .media(kind == .movies ? .movies : .series, item)
             }
+        }
+    }
+
+    /// From Home, where the films may not have been loaded yet.
+    private func playFilm(_ id: String) {
+        opening?.cancel()
+        opening = Task {
+            await movies.load()
+            while movies.isLoading, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard !Task.isCancelled, let film = movies.item(forID: id) else { return }
+            play(film)
         }
     }
 
