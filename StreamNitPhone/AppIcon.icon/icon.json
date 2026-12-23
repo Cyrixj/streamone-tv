@@ -82,91 +82,26 @@
       }
     },
     {
-      "name": "Knob",
+      "name": "Screen",
       "layers": [
         {
           "glass": true,
           "hidden": false,
-          "image-name": "knob.svg",
-          "name": "knob",
+          "image-name": "screen.svg",
+          "name": "screen",
           "position": {
             "scale": 1,
             "translation-in-points": [
               0,
               0
             ]
-          },
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
-              }
-            }
-          ]
-        }
-      ],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0.35
-      }
-    },
-    {
-      "name": "Track",
-      "layers": [
-        {
-          "glass": true,
-          "hidden": false,
-          "image-name": "played.svg",
-          "name": "played",
-          "position": {
-            "scale": 1,
-            "translation-in-points": [
-              0,
-              0
-            ]
-          },
-          "fill-specializations": [
-            {
-              "value": {
-                "solid": "extended-srgb:0.71765,0.69804,0.93333,1.00000"
-              }
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "extended-srgb:0.71765,0.69804,0.93333,1.00000"
-              }
-            },
-            {
-              "appearance": "tinted",
-              "value": {
-                "solid": "extended-srgb:0.71765,0.69804,0.93333,1.00000"
-              }
-            }
-          ]
+          }
         },
         {
           "glass": true,
           "hidden": false,
-          "image-name": "track.svg",
-          "name": "track",
+          "image-name": "stand.svg",
+          "name": "stand",
           "position": {
             "scale": 1,
             "translation-in-points": [
