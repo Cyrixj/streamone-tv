@@ -601,7 +601,13 @@ final class StreamNitPhoneUITests: XCTestCase {
         let each = app.buttons["scene-each"], forest = app.buttons["scene-fog"]
         XCTAssertTrue(each.waitForExistence(timeout: 5))
         XCTAssertTrue(each.isSelected)
-        for _ in 0..<4 where !(forest.exists && forest.isHittable) { app.buttons["scene-ring"].swipeLeft() }
+        // XCTest cannot say whether a card outside the screen can be tapped, so this goes by its place.
+        let height = each.frame.midY / app.frame.height
+        for _ in 0..<6 where !(forest.exists && forest.frame.maxX < app.frame.maxX - 60) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: height))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: height)))
+            sleep(1)
+        }
         forest.tap()
         XCTAssertTrue(forest.isSelected)
         sleep(2)

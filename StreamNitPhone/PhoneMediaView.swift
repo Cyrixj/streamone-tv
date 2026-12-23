@@ -366,7 +366,6 @@ struct PhoneSearchView: View {
             .padding(.trailing, layout.contentTrailing)
             results
         }
-        .overlay(alignment: .bottom) { PhoneBottomFade() }
         .task { await viewModel.load() }
         .onAppear { if takesFocus, query.isEmpty { typing = true } }
         .onChange(of: takesFocus) { if $0, query.isEmpty { typing = true } }

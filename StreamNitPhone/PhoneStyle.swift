@@ -284,18 +284,6 @@ struct PhoneProgressLine: View {
     }
 }
 
-/// Rows fade into the background at the bottom of a list.
-struct PhoneBottomFade: View {
-    @Environment(\.streamPalette) private var palette
-    @Environment(\.phoneLayout) private var layout
-    var body: some View {
-        LinearGradient(colors: [palette.background.opacity(0), palette.background.opacity(0.94)], startPoint: .top, endPoint: .bottom)
-            .frame(height: layout(54))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
 /// Loading, an error with a way to try again, or an empty list.
 struct PhoneNotice: View {
     let text: String

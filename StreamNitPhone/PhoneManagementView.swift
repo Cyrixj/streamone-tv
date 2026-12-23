@@ -172,7 +172,6 @@ struct PhoneManagementView: View {
         }
         .phoneManagementList()
         .id(kind)
-        .overlay(alignment: .bottom) { PhoneBottomFade() }
     }
 
     private func row(_ group: LiveCategory, all: [LiveCategory]) -> some View {
@@ -297,7 +296,6 @@ private struct PhoneGroupPage: View {
                     Color.clear.frame(height: layout(60)).phoneManagementRow().accessibilityHidden(true)
                 }
                 .phoneManagementList()
-                .overlay(alignment: .bottom) { PhoneBottomFade() }
             }
         }
         .padding(.top, layout(16))
