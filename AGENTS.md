@@ -29,6 +29,7 @@ StreamNit (formerly StreamOne TV) is a native SwiftUI IPTV app for Apple TV, wit
 | Theme and styling | `StreamOneTV/Views/StreamDesign.swift` |
 | Video surfaces used by both apps | `StreamOneTV/Views/VideoSurfaces.swift` |
 | iPhone app and its project description | `StreamNitPhone/`, `StreamNitPhone/project.yml` |
+| LG webOS app, its rules and tests | `StreamNitWebOS/`, see its `README.md` |
 
 New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/project.pbxproj` by hand. XcodeGen creates the iPhone project during the build, so new files in `StreamNitPhone/` need no entry. A new shared view must be listed in `project.yml`.
 
@@ -87,6 +88,7 @@ New Swift files of the Apple TV app must be added to `StreamOneTV.xcodeproj/proj
 | `tvos-device-ipa.yml` | Unsigned ARM64 IPA with package checks | about 4 min |
 | `tvos-build.yml` | Simulator build, unit and UI tests | about 30 min |
 | `iphone-build.yml` | Unsigned IPA for iPhone and iPad, UI tests on a simulated Pro Max and iPad Air, screenshots in the log | about 20 min |
+| `webos-build.yml` | LG `.ipk` and its browser tests, on push to `feature/webos` | about 4 min |
 | `playlist-manager-windows.yml` | Windows companion. Run only when its source changes. | about 2 min |
 
 - Start one with `gh workflow run <file> --ref <branch>`. Some branches also start the tvOS workflows on push.

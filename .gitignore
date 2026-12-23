@@ -67,3 +67,8 @@ credentials/
 
 # Generated from StreamNitPhone/project.yml
 StreamNitPhone/StreamNitPhone.xcodeproj/
+
+# LG webOS app
+StreamNitWebOS/node_modules
+StreamNitWebOS/package-lock.json
+*.ipk

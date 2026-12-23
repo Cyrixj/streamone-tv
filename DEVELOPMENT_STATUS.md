@@ -1,5 +1,13 @@
 # StreamNit Development Status
 
+## LG webOS checkpoint
+
+Branch `feature/webos`, based on `feature/iphone` at `26bb3b4`. Not merged. `StreamNitWebOS/` is version 1.0.0 of a separate app for LG TVs with login (also by M3U link), Home, Live TV, Movies, Series, Guide, Search, Settings, hidden groups and the fullscreen player, in all three themes. No Apple code changed.
+
+20 browser tests pass with remote control keys, a pretend provider with 12,000 channels and 30,000 films, and generated 1080p streams. Desktop Chrome is not an LG TV: playback, speed, the TV's keyboard and the remote have not been checked on a real TV. The owner's test is pending.
+
+Not included: the Windows companion, renaming and ordering groups, casting, picture sizes and complete M3U lists.
+
 ## iPhone checkpoint
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.

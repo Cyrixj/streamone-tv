@@ -11,3 +11,7 @@ The app's own code does not modify the framework. Users may replace the dynamic 
 Device builds include [KSPlayer](https://github.com/kingslay/KSPlayer) at commit `bc29aaf` and libraries from [FFmpegKit](https://github.com/kingslay/FFmpegKit) 9.0.2, which package FFmpeg, libplacebo, FriBidi and ZVBI. `scripts/setup-metal-player.sh` downloads them at pinned commits. Both are used under the GNU General Public License version 3. The licenses are included in the app as `KSPlayer-LICENSE.txt` and `FFmpegKit-LICENSE.txt`.
 
 Distributing a build that contains KSPlayer brings GPL obligations for the whole app, including its source code. KSPlayer's author also sells other licenses. Settle this before any public release.
+
+## LG webOS app
+
+`StreamNitWebOS` includes [hls.js](https://github.com/video-dev/hls.js) 1.7.5 under the Apache License 2.0 (`app/lib/hls-LICENSE.txt`) and the Quicksand font under the SIL Open Font License (`app/fonts/Quicksand-OFL.txt`).

@@ -1,0 +1,18 @@
+{
+  "id": "com.streamnit.tv",
+  "version": "1.0.0",
+  "vendor": "StreamNit",
+  "type": "web",
+  "main": "index.html",
+  "title": "StreamNit",
+  "icon": "img/icon.png",
+  "largeIcon": "img/icon-large.png",
+  "bgImage": "img/splash.png",
+  "splashBackground": "img/splash.png",
+  "bgColor": "#0c0c14",
+  "iconColor": "#5a5390",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "requiredACG": []
+}
