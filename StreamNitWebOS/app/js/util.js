@@ -49,6 +49,11 @@ const ICONS = {
   subtitles: '<rect x="3.500" y="5" width="17" height="12.500" rx="3"/><path d="M7 13h4M13.500 13H17M9 17.500l-1.500 3 5-3"/>',
   audio: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.900"/><circle cx="12" cy="12" r="1.900"/><circle cx="18.500" cy="12" r="1.900"/></g>',
+  home: '<path d="M4 11.500L12 4.500l8 7V19a1.500 1.500 0 0 1-1.500 1.500H5.500A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500V14.500h5v6"/>',
+  movies: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M8 5v14M16 5v14M3.500 12h17"/>',
+  series: '<rect x="4" y="9" width="16" height="11" rx="2.500"/><path d="M6.500 5.800h11M8.500 3h7"/>',
+  guide: '<rect x="3.500" y="5" width="17" height="15" rx="2.500"/><path d="M3.500 9.500h17M8 3v3.500M16 3v3.500M7 13.500h6M10 16.700h7"/>',
+  back2: '<path d="M14.500 6L8.500 12l6 6"/>',
   tv: '<rect x="3" y="5" width="18" height="12" rx="2.500"/><path d="M8.500 20h7"/>',
   bars: '<path d="M6 19v-6M12 19V5M18 19v-9" stroke-width="3.200"/>',
   check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>'

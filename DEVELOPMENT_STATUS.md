@@ -2,9 +2,11 @@
 
 ## LG webOS checkpoint
 
-Branch `feature/webos`, based on `feature/iphone` at `26bb3b4`. Not merged. `StreamNitWebOS/` is version 1.0.1 of a separate app for LG TVs with login (also by M3U link), Home, Live TV, Movies, Series, Guide, Search, Settings, hidden groups and the fullscreen player, in all three themes. No Apple code changed.
+Branch `feature/webos`, based on `feature/iphone` at `26bb3b4`. Not merged. `StreamNitWebOS/` is version 1.1.0 of a separate app for LG TVs with login (also by M3U link), Home, Live TV, Movies, Series, Guide, Search, Settings, hidden groups and the fullscreen player, in all three themes. No Apple code changed.
 
-10 unit tests pass, and 26 tests with remote control keys, a pretend provider with 12,000 channels and 30,000 films, and generated 1080p streams. The 26 pass in current Chrome and in Chrome 53, 66, 78, 87, 94, 108 and 120, close to the browsers of LG TVs from 2018 on. They cover lost connections, the background and an unreachable provider. A desktop browser is still not an LG TV: playback, speed, the TV's keyboard and the remote have not been checked on a real TV. The owner's test is pending.
+10 unit tests pass, and 27 tests with remote control keys, a pretend provider with 12,000 channels and 30,000 films, and generated 1080p streams. The 27 pass in current Chrome and in Chrome 53, 66, 78, 87, 94, 108 and 120, close to the browsers of LG TVs from 2018 on. They cover lost connections, the background and an unreachable provider. A desktop browser is still not an LG TV: playback, speed, the TV's keyboard and the remote have not been checked on a real TV. The owner's test is pending.
+
+Version 1.1.0 takes over the full-screen design of `feature/iphone-cinema`: menu at the left, pictures behind the pages, live video behind the channels and a guide along the time. A held key now scrolls at an even speed. On a processor slowed down six times, the longest stop while loading fell from about 330 to about 100 ms. The owner's opinion on this design and its speed on a real TV are pending.
 
 Not included: the Windows companion, renaming and ordering groups, casting, picture sizes and complete M3U lists.
 

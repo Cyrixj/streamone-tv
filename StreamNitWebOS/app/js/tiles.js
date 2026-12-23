@@ -29,6 +29,16 @@ const Logos = {
   /// As a file of the app's own, a logo's pixels may be read. If that fails, the picture is shown without its color.
   fetch(url) {
     return new Promise(resolve => {
+      // Decoding a large logo beside the app keeps the lists moving.
+      const measured = blob => {
+        const src = URL.createObjectURL(blob);
+        if (!window.createImageBitmap || /svg/.test(blob.type)) { show(src, true); return; }
+        createImageBitmap(blob).then(bitmap => {
+          const style = Logos.style(bitmap);
+          if (bitmap.close) bitmap.close();
+          resolve({ src: src, blob: true, style: style });
+        }, () => show(src, true));
+      };
       const show = (src, blob) => {
         const img = new Image();
         img.onload = () => resolve({ src: src, blob: blob, style: blob ? Logos.style(img) : null });
@@ -39,7 +49,7 @@ const Logos = {
       x.open('GET', url);
       x.responseType = 'blob';
       x.timeout = 12000;
-      x.onload = () => { if (x.status && x.status >= 400 || !x.response || !x.response.size) resolve(null); else show(URL.createObjectURL(x.response), true); };
+      x.onload = () => { if (x.status && x.status >= 400 || !x.response || !x.response.size) resolve(null); else measured(x.response); };
       x.onerror = () => show(url, false);
       x.ontimeout = () => resolve(null);
       x.send();
@@ -129,17 +139,78 @@ function channelTile(name, url, size, onAccent) {
   return el;
 }
 
+/// The Movie Database has every picture in several sizes. Providers mostly link the largest, which is slow on a TV.
+function sized(url, size) { return url && url.replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)(original|w\d+(?:_and_h\d+[^\/]*)?|h\d+)\//, '$1' + size + '/'); }
+
 function poster(item, extra) {
   const el = h('div.poster', null, h('span.ptitle', null, item.name));
   if (item.art) setTimeout(() => {
     if (!document.body.contains(el)) return;
     const img = new Image();
-    img.onload = () => { if (img.width > 2) { el.insertBefore(img, el.firstChild); el.classList.add('art'); } };
-    img.src = item.art;
-  }, 90);
+    img.onload = () => {
+      if (img.width < 3) return;
+      el.insertBefore(img, el.firstChild);
+      el.classList.add('art');
+      if (Focus.held) img.className = 'in now'; else requestAnimationFrame(() => { img.className = 'in'; });
+    };
+    img.src = sized(item.art, 'w342');
+  }, Focus.held ? 220 : 60);
   add(el, extra);
   return el;
 }
+
+/// The picture that fills the screen behind everything. It changes only after the viewer has stopped for a moment.
+const Scene = {
+  now: '', turn: 0, history: [],
+  /// {image, poster, color, mode}. Without an image, the poster becomes a soft picture, and a color a glow.
+  show(o) {
+    const key = JSON.stringify(o || null);
+    if (key === Scene.now) return;
+    Scene.now = key;
+    Scene.last = o;
+    const mine = ++Scene.turn, box = document.getElementById('picture');
+    const put = layer => {
+      if (mine !== Scene.turn) { return; }
+      const old = Array.prototype.slice.call(box.children);
+      if (layer) {
+        box.appendChild(layer);
+        layer.offsetWidth; // So that the next line is a change that glides.
+        layer.classList.add('in');
+      }
+      document.body.classList.remove('covered');
+      clearTimeout(Scene.cover);
+      if (layer) Scene.cover = setTimeout(() => document.body.classList.add('covered'), 480);
+      old.forEach(l => { if (!layer) l.classList.remove('in'); setTimeout(() => remove(l), 480); });
+    };
+    if (!o || !o.image && !o.poster && !o.color) { put(null); return; }
+    if (o.color && !o.image && !o.poster) {
+      put(h('div.pic.glow', null, h('div', { style: 'background-image:radial-gradient(1200px 900px at 76% 40%,' + o.color + ',transparent),radial-gradient(1000px 640px at 6% 104%,' + o.color + ',transparent)' })));
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      if (mine !== Scene.turn) return;
+      if (o.image) { put(h('div.pic', null, img)); return; }
+      // Made small and large again in steps, a poster looks like a blurred picture, without a costly blur.
+      let source = img;
+      [[12, 7], [48, 27], [192, 108]].forEach(size => {
+        const c = document.createElement('canvas');
+        c.width = size[0];
+        c.height = size[1];
+        const g = c.getContext('2d');
+        if (source === img) g.drawImage(img, 0, img.height * 0.12, img.width, img.width * 9 / 16, 0, 0, size[0], size[1]);
+        else g.drawImage(source, 0, 0, size[0], size[1]);
+        source = c;
+      });
+      put(h('div.pic.soft', null, source));
+    };
+    img.onerror = () => { if (mine === Scene.turn && o.image) { Scene.now = ''; Scene.show({ poster: o.poster, color: o.color }); } };
+    img.src = o.image ? sized(o.image, 'w1280') : sized(o.poster, 'w342');
+  },
+  /// For something on top, such as the page of a film.
+  push() { Scene.history.push(Scene.last); },
+  pop() { Scene.show(Scene.history.pop()); }
+};
 
 /// The logo of the app.
 function logo(size) {

@@ -47,12 +47,12 @@ const test = async (name, f) => { try { await f(); count++; console.log('ok   ' 
   await test('lists as an array, an object or with gaps', async () => {
     const good = { stream_id: 5, name: ' One ', category_id: 3, stream_icon: 'not an address', num: 12 };
     for (const a of [[good, null, 'x', {}, good], { data: [good] }, { 1: good, 2: null }]) {
-      const r = plain(await api(a).items('live'));
+      box.a = a; const r = plain(run('readItems(a, "live", null)'));
       assert.strictEqual(r.length, 1);
       assert.deepStrictEqual([r[0].id, r[0].name, r[0].category, r[0].art, r[0].number], ['5', 'One', '3', null, '12']);
     }
-    for (const a of [null, [], {}, false, 'text']) assert.strictEqual((await api(a).items('movies')).length, 0);
-    assert.strictEqual((await api([{ stream_id: 1, container_extension: '../x' }]).items('movies'))[0].ext, 'mp4');
+    for (const a of [null, [], {}, false, 'text']) { box.a = a; assert.strictEqual(run('readItems(a, "movies", null)').length, 0); }
+    assert.strictEqual(run('readItems([{ stream_id: 1, container_extension: "../x" }], "movies", null)')[0].ext, 'mp4');
   });
   await test('series with episodes in every known form', async () => {
     const e = n => ({ id: n, episode_num: n, title: 'E' + n, info: [] });

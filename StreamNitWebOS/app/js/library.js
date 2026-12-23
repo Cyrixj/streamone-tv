@@ -8,6 +8,7 @@ class Library {
     this.allLoads = {};
     this.all = {};
     this.partial = {};
+    this.facts = {};
     this.epg = {};
     this.epgQueue = [];
     this.epgActive = 0;
@@ -50,6 +51,17 @@ class Library {
   added(kind, count) {
     return this.items(kind).then(items => items.filter(i => i.added > 0 && (kind !== 'live' || !Names.isSeparator(i.name)))
       .sort((a, b) => b.added - a.added).slice(0, count || 24));
+  }
+  /// Description, pictures and episodes of a film or a series.
+  details(kind, item) {
+    const key = kind + ':' + item.id;
+    if (!this.facts[key]) {
+      const keys = Object.keys(this.facts);
+      if (keys.length > 120) delete this.facts[keys[0]];
+      this.facts[key] = (kind === 'movies' ? this.api.movieDetails(item) : this.api.seriesDetails(item)).catch(e => { delete this.facts[key]; throw e; });
+      this.facts[key].then(d => { this.facts[key].ready = d; }, () => {});
+    }
+    return this.facts[key];
   }
   search(kind, query) {
     const words = query.toLowerCase().split(/\s+/).filter(w => w);

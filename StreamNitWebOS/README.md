@@ -33,6 +33,14 @@ The version is in `app/appinfo.json` and in `App.version`. `test/provider.js` is
 2. On Windows, add the TV in webOS Dev Manager with its IP address and passphrase.
 3. Apps, Install, choose the `.ipk`.
 
+## Design and movement
+
+- The pages follow the iPhone app's full-screen design: a menu at the left that opens to names, a picture behind everything (`Scene`), large text about the focused title (`Hero`), and groups in a drawer that Left opens (`browser`). A channel goes on behind the lists after Back (`Player.behind`) until another part of the app opens.
+- Move only with `transform` and `opacity`. The highlight is one element that glides (`VList.glide`), so rows do not change their size.
+- A held key runs one long, even movement (`Focus.hold`, `VList.cruise`) instead of one for each row.
+- `ListReader` reads large lists in a worker. Pictures of The Movie Database are loaded in a size that fits.
+- `node test/speed.js 8099` measures all this on a processor slowed down six times.
+
 ## Rules
 
 - Do not use syntax or CSS newer than Chrome 53: no `async`, object spread, `?.`, flex `gap`, CSS grid or blur.

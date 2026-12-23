@@ -208,6 +208,9 @@ const Player = {
     Player.index = index;
     Player.options = options;
     Player.live = !!options.live;
+    const same = Player.behind && options.live && Player.kept === queue[index].id && Engine.state !== 'failed' && Engine.state !== 'idle';
+    Player.behind = false;
+    document.body.classList.remove('behind');
     Player.active = true;
     Player.el = document.getElementById('player');
     empty(Player.el);
@@ -219,11 +222,12 @@ const Player = {
     add(Player.el, [Player.shade, Player.bar, Player.side, Player.status, Player.digits]);
     document.body.classList.add('playing');
     Player.layer = Focus.push(Player.el, () => Player.back());
-    if (Focus.el) { Focus.el.classList.remove('focus'); Focus.el = null; }
+    Focus.drop();
     Player.el.onclick = e => { if (!e.target.closest('.f') && !e.target.closest('.pside,.pbar,.pstatus')) Player.show(Player.mode === 'none' ? 'controls' : 'none'); };
     Engine.onchange = state => Player.changed(state);
     Player.clock = setInterval(() => Player.tick(), 1000);
-    Player.load(options.startAt);
+    // The channel behind the lists only comes to the front again.
+    if (same) { Player.saved = 0; Player.save(); Player.show('banner'); Player.changed(Engine.state); } else Player.load(options.startAt);
   },
   item() { return Player.queue[Player.index]; },
   mediaID() { return (Player.live ? 'live:' : Player.item().kind + ':') + Player.item().id; },
@@ -299,7 +303,7 @@ const Player = {
   show(mode) {
     clearTimeout(Player.hiding);
     Player.mode = mode;
-    if (mode === 'none') { if (Focus.el) Focus.el.classList.remove('focus'); Focus.el = null; }
+    if (mode === 'none') Focus.drop();
     if (mode !== 'channels' && mode !== 'programme' && mode !== 'details') { empty(Player.side); Player.side.className = 'pside'; }
     const bar = mode === 'banner' || mode === 'controls' || mode === 'seek';
     Player.bar.className = 'pbar' + (bar ? ' show' : '') + (Player.live ? '' : ' film');
@@ -484,15 +488,33 @@ const Player = {
     else if (Player.mode === 'details' && Engine.state === 'failed') Player.changed('failed');
     else Player.show('none');
   },
-  close() {
+  /// Ends the channel behind the lists.
+  leave() {
+    if (!Player.behind) return;
+    Player.behind = false;
+    Player.kept = null;
+    Player.switched = false;
+    document.body.classList.remove('behind');
+    Engine.onchange = null;
+    Engine.stop();
+    if (Player.onleave) Player.onleave();
+  },
+  close(stop) {
     if (!Player.active) return;
     Player.save();
     Player.active = false;
     Player.switched = false;
     clearInterval(Player.clock);
     [Player.hiding, Player.loading, Player.seeking, Player.dialing].forEach(clearTimeout);
-    Engine.onchange = null;
-    Engine.stop();
+    Player.behind = Player.options.behind === true && !stop && ['playing', 'buffering', 'reconnecting', 'connecting'].indexOf(Engine.state) >= 0;
+    if (Player.behind) {
+      Player.kept = Player.item().id;
+      document.body.classList.add('behind');
+      Engine.onchange = state => { if (state === 'failed') Player.leave(); };
+    } else {
+      Engine.onchange = null;
+      Engine.stop();
+    }
     empty(Player.el);
     document.body.classList.remove('playing');
     Focus.pop(Player.layer);
@@ -533,7 +555,7 @@ const Player = {
       case 'play': if (Engine.state === 'failed') Engine.retry(); else Engine.toggle(true); return true;
       case 'pause': Engine.toggle(false); if (Engine.state === 'paused' && open) Player.show('controls'); return true;
       case 'playpause': Engine.toggle(); if (Engine.state === 'paused' && open) Player.show('controls'); return true;
-      case 'stop': Player.close(); return true;
+      case 'stop': Player.close(true); return true;
       case 'rewind': if (!Player.live) Player.skip(-30); return true;
       case 'fastforward': if (!Player.live) Player.skip(30); return true;
       case 'channelup': if (Player.live) Player.step(1); else if (Player.index + 1 < Player.queue.length) Player.go(Player.index + 1); return true;

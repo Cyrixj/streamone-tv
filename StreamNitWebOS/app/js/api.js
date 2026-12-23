@@ -87,6 +87,86 @@ function mapList(data, wrappers, make) {
   });
   return result;
 }
+/// Only what the lists need is kept, because a TV has little memory and providers send very large lists.
+function libraryItem(o, kind, category) {
+  const id = firstText(o, kind === 'series' ? ['series_id', 'id'] : ['stream_id', 'movie_id', 'id']);
+  if (!id) return null;
+  const item = {
+    id: id, kind: kind,
+    name: firstText(o, ['name', 'title']) || { live: 'Channel ', movies: 'Movie ', series: 'Series ' }[kind] + id,
+    art: firstAddress(o, kind === 'live' ? ['stream_icon', 'logo', 'icon'] : ['stream_icon', 'cover', 'movie_image', 'cover_url']),
+    category: category || firstText(o, ['category_id']),
+    added: Number(o.added || o.last_modified) || 0
+  };
+  if (kind === 'live') item.number = firstText(o, ['num']);
+  if (kind === 'movies') item.ext = cleanExtension(firstText(o, ['container_extension', 'extension']));
+  if (kind !== 'live') item.rating = firstText(o, ['rating']);
+  if (kind !== 'series') { const direct = firstAddress(o, ['stream_url', 'direct_source', 'url']); if (direct) item.direct = direct; }
+  return item;
+}
+function readItems(data, kind, category) {
+  return mapList(data, ['streams', 'channels', 'movies', 'series', 'data'], o => libraryItem(o, kind, category));
+}
+
+/// Large lists are read beside the app, so that it keeps moving meanwhile. They come back in small parts.
+const ListReader = {
+  jobs: {}, count: 0, worker: undefined,
+  start() {
+    if (ListReader.worker !== undefined) return ListReader.worker;
+    ListReader.worker = null;
+    try {
+      const parts = [text, firstText, webAddress, firstAddress, listOf, mapList, cleanExtension, libraryItem, readItems].map(String);
+      parts.push('onmessage = ' + String(function (e) {
+        const job = e.data;
+        try {
+          const items = readItems(JSON.parse(new TextDecoder().decode(job.bytes)), job.kind, job.category);
+          for (let i = 0; i < items.length; i += 1500) postMessage({ id: job.id, items: items.slice(i, i + 1500) });
+          postMessage({ id: job.id, done: true });
+        } catch (x) { postMessage({ id: job.id, failed: true }); }
+      }));
+      const w = new Worker(URL.createObjectURL(new Blob([parts.join('\n')], { type: 'text/javascript' })));
+      w.onmessage = e => {
+        const job = ListReader.jobs[e.data.id];
+        if (!job) return;
+        if (e.data.items) { for (let i = 0; i < e.data.items.length; i++) job.items.push(e.data.items[i]); return; }
+        delete ListReader.jobs[e.data.id];
+        if (e.data.failed) job.reject(fail('response')); else job.resolve(job.items);
+      };
+      // Without it the lists are read in the app, which only is less smooth.
+      w.onerror = () => {
+        ListReader.worker = null;
+        Object.keys(ListReader.jobs).forEach(k => { const j = ListReader.jobs[k]; delete ListReader.jobs[k]; j.reject(fail('connection')); });
+      };
+      ListReader.worker = w;
+    } catch (e) { /* Not allowed on this TV. */ }
+    return ListReader.worker;
+  },
+  read(bytes, kind, category) {
+    const w = ListReader.start();
+    if (!w) {
+      return new Promise((resolve, reject) => { try { resolve(readItems(JSON.parse(new TextDecoder().decode(bytes)), kind, category)); } catch (e) { reject(fail('response')); } });
+    }
+    return new Promise((resolve, reject) => {
+      const id = ++ListReader.count;
+      ListReader.jobs[id] = { resolve: resolve, reject: reject, items: [] };
+      w.postMessage({ id: id, bytes: bytes, kind: kind, category: category }, [bytes]);
+    });
+  }
+};
+function requestItems(url, kind, category) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('GET', url);
+    x.responseType = 'arraybuffer';
+    x.timeout = 120000;
+    x.onload = () => {
+      if (x.status && (x.status < 200 || x.status >= 300)) { reject(fail(x.status === 401 || x.status === 403 ? 'rejected' : 'provider')); return; }
+      ListReader.read(x.response, kind, category).then(resolve, reject);
+    };
+    x.onerror = x.ontimeout = () => reject(fail('connection'));
+    x.send();
+  });
+}
 function cleanExtension(value) { return value && /^[a-z0-9]+$/i.test(value) ? value.toLowerCase() : 'mp4'; }
 function firstOf(value) { return Array.isArray(value) ? text(value[0]) : text(value); }
 
@@ -116,12 +196,13 @@ class Xtream {
     this.scope = a.toString(36) + b.toString(36);
   }
 
-  request(action, extra, seconds) {
+  url(action, extra) {
     const q = ['username=' + encodeURIComponent(this.login.username), 'password=' + encodeURIComponent(this.login.password)];
     if (action) q.push('action=' + action);
     Object.keys(extra || {}).forEach(k => { if (extra[k] !== null && extra[k] !== undefined) q.push(k + '=' + encodeURIComponent(extra[k])); });
-    return requestJSON(this.login.server + '/player_api.php?' + q.join('&'), seconds);
+    return this.login.server + '/player_api.php?' + q.join('&');
   }
+  request(action, extra) { return requestJSON(this.url(action, extra)); }
 
   authenticate() {
     return this.request(null).then(data => {
@@ -158,23 +239,7 @@ class Xtream {
 
   items(kind, category) {
     const action = { live: 'get_live_streams', movies: 'get_vod_streams', series: 'get_series' }[kind];
-    // Only what the lists need is kept, because a TV has little memory and providers send very large lists.
-    return this.request(action, { category_id: category }, 120).then(data => mapList(data, ['streams', 'channels', 'movies', 'series', 'data'], o => {
-      const id = firstText(o, kind === 'series' ? ['series_id', 'id'] : ['stream_id', 'movie_id', 'id']);
-      if (!id) return null;
-      const item = {
-        id: id, kind: kind,
-        name: firstText(o, ['name', 'title']) || { live: 'Channel ', movies: 'Movie ', series: 'Series ' }[kind] + id,
-        art: firstAddress(o, kind === 'live' ? ['stream_icon', 'logo', 'icon'] : ['stream_icon', 'cover', 'movie_image', 'cover_url']),
-        category: category || firstText(o, ['category_id']),
-        added: Number(o.added || o.last_modified) || 0
-      };
-      if (kind === 'live') item.number = firstText(o, ['num']);
-      if (kind === 'movies') item.ext = cleanExtension(firstText(o, ['container_extension', 'extension']));
-      if (kind !== 'live') item.rating = firstText(o, ['rating']);
-      if (kind !== 'series') { const direct = firstAddress(o, ['stream_url', 'direct_source', 'url']); if (direct) item.direct = direct; }
-      return item;
-    }));
+    return requestItems(this.url(action, { category_id: category }), kind, category || null);
   }
 
   movieDetails(movie) {
@@ -240,7 +305,7 @@ class Xtream {
     return this.zoneOffset === null ? local + new Date(local).getTimezoneOffset() * 60000 : local - this.zoneOffset * 1000;
   }
   programmes(channel) {
-    return this.request('get_short_epg', { stream_id: channel.id, limit: 8 }).then(data =>
+    return this.request('get_short_epg', { stream_id: channel.id, limit: 12 }).then(data =>
       listOf(data, ['epg_listings', 'programmes', 'data']).map(o => ({
         title: (decodeBase64Text(firstText(o, ['title', 'name'])) || '').trim(),
         summary: decodeBase64Text(firstText(o, ['description', 'plot', 'text'])),
