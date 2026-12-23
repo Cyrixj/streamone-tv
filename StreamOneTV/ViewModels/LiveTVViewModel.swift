@@ -37,6 +37,8 @@ final class LiveTVViewModel: ObservableObject {
     private(set) var playbackActive = false
     /// The Apple TV player steps through this list by position. The iPhone player does not depend on it.
     var reloadsDuringPlayback = false
+    /// The guide of the iPhone app shows more of the evening than a channel row.
+    var programmesPerChannel = 4
     private var keepsList: Bool { playbackActive && !reloadsDuringPlayback }
     private var playlistReloadPending = false
     private var preferredChannelID: String?
@@ -251,7 +253,7 @@ final class LiveTVViewModel: ObservableObject {
         if let cached = programmeCache[channel.id], cached.0 > Date() { return cached.1 }
         var programmes: [EPGProgram] = []
         if await service.allowsPlaylistEPG(for: channel) {
-            guard let loaded = try? await service.fetchShortEPG(streamID: channel.id, limit: 4), !Task.isCancelled else { return nil }
+            guard let loaded = try? await service.fetchShortEPG(streamID: channel.id, limit: programmesPerChannel), !Task.isCancelled else { return nil }
             programmes = loaded.filter { $0.streamID == nil || $0.streamID == channel.id }
         }
         let now = Date()

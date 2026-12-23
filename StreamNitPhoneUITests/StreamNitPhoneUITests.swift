@@ -32,6 +32,14 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertEqual(surface.value as? String, engine + " playing", file: file, line: line)
     }
 
+    /// In Live TV a channel starts behind the list. This opens the player as well.
+    private func watch(_ channel: XCUIElement, in app: XCUIApplication, line: UInt = #line) {
+        channel.tap()
+        let full = app.buttons["openFullscreen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 10), line: line)
+        full.tap()
+    }
+
     func testHomeOpensAChannelAndReturnsToTheSmallPlayer() {
         let app = launch()
         XCTAssertTrue(app.buttons["menu-home"].waitForExistence(timeout: 20))
@@ -63,7 +71,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         app.buttons["category-test-news"].tap()
         let first = app.buttons["channel-test-1"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
-        first.tap()
+        watch(first, in: app)
         waitForPlaying(app)
         app.buttons["openChannels"].tap()
         let other = app.buttons["channel-showcase-4"].firstMatch
@@ -79,7 +87,8 @@ final class StreamNitPhoneUITests: XCTestCase {
         keep(app, "More")
         app.buttons["closePanel"].tap()
         app.buttons["leavePlayer"].tap()
-        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["openFullscreen"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["smallPlayer"].exists)
         XCTAssertTrue(app.buttons["channel-showcase-4"].isSelected)
         sleep(1)
         keep(app, "LiveTV")
@@ -91,7 +100,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         app.buttons["category-test-news"].tap()
         let first = app.buttons["channel-test-1"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
-        first.tap()
+        watch(first, in: app)
         waitForPlaying(app)
         let next = app.buttons["nextChannel"], previous = app.buttons["previousChannel"]
         XCTAssertEqual(next.label, "Next channel, North Shore")
@@ -121,23 +130,28 @@ final class StreamNitPhoneUITests: XCTestCase {
         let app = launch(section: "live", arguments: ["-StreamOneTV.playbackMode", "VLC"])
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
-        channel.tap()
+        watch(channel, in: app)
         waitForPlaying(app, with: "VLC")
         sleep(1)
         keep(app, "PlayerVLC")
         app.buttons["leavePlayer"].tap()
-        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["openFullscreen"].waitForExistence(timeout: 5))
         sleep(2)
-        keep(app, "LiveTVSmallVLC")
+        keep(app, "LiveTVBehindVLC")
+        app.buttons["menu-home"].tap()
+        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+        app.buttons["menu-live"].tap()
+        XCTAssertTrue(app.buttons["stopPlayback"].waitForExistence(timeout: 5))
         app.buttons["stopPlayback"].tap()
-        XCTAssertTrue(app.buttons["smallPlayer"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["openFullscreen"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["watchOffered"].waitForExistence(timeout: 5))
     }
 
     func testSwipesChangeBrightnessAndVolumeAndLeaveThePlayer() {
         let app = launch(section: "live")
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
-        channel.tap()
+        watch(channel, in: app)
         waitForPlaying(app)
         func swipe(_ x: CGFloat, from: CGFloat, to: CGFloat) {
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from))
@@ -163,13 +177,17 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertFalse(app.buttons["smallPlayer"].exists)
 
         swipe(0.4, from: 0.25, to: 0.7)
-        XCTAssertTrue(app.buttons["smallPlayer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["openFullscreen"].waitForExistence(timeout: 5))
     }
 
     func testPlaybackFailureCanBeClosed() {
         let app = launch(section: "live", extra: ["STREAMONE_UI_TESTING_BAD_PLAYBACK": "1"])
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
+        channel.tap()
+        XCTAssertTrue(app.staticTexts["liveFailure"].waitForExistence(timeout: 60))
+        sleep(1)
+        keep(app, "LiveFailure")
         channel.tap()
         XCTAssertTrue(app.staticTexts["playbackFailure"].waitForExistence(timeout: 60))
         sleep(1)
@@ -183,7 +201,7 @@ final class StreamNitPhoneUITests: XCTestCase {
             let app = launch(section: "live", arguments: ["-StreamOneTV.playbackMode", engine, "-StreamOneTV.phonePicture", "original"])
             let channel = app.buttons["channel-test-1"]
             XCTAssertTrue(channel.waitForExistence(timeout: 20))
-            channel.tap()
+            watch(channel, in: app)
             waitForPlaying(app, with: engine)
             let zoom = app.buttons["zoomVideo"]
             XCTAssertEqual(zoom.value as? String, "Original")
@@ -312,17 +330,29 @@ final class StreamNitPhoneUITests: XCTestCase {
         let first = app.buttons["channel-test-1"]
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         first.tap()
-        waitForPlaying(app)
-        app.buttons["leavePlayer"].tap()
-        let small = app.buttons["smallPlayer"], surface = app.descendants(matching: .any)["playbackSurface"]
-        XCTAssertTrue(small.waitForExistence(timeout: 5))
+        let title = app.staticTexts["liveTitle"], surface = app.descendants(matching: .any)["playbackSurface"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertFalse(surface.exists, "The channel starts behind the list")
+        sleep(5)
+        keep(app, "LiveBehind")
         app.buttons["channel-showcase-4"].tap()
+        sleep(4)
+        XCTAssertFalse(surface.exists)
+        XCTAssertTrue(app.buttons["channel-showcase-4"].isSelected)
+        // On other pages it goes on in the small box, also after another channel was chosen there.
+        app.buttons["menu-home"].tap()
+        let small = app.buttons["smallPlayer"]
+        XCTAssertTrue(small.waitForExistence(timeout: 5))
+        XCTAssertEqual(small.label, "Return to Harbor Weather")
+        app.buttons["home-live:showcase-5"].firstMatch.tap()
         sleep(5)
         XCTAssertFalse(surface.exists)
-        XCTAssertEqual(small.label, "Return to Harbor Weather")
+        XCTAssertEqual(small.label, "Return to Public Arts")
         keep(app, "SmallSwitched")
+        app.buttons["menu-live"].tap()
         // The channel that plays already opens large.
-        app.buttons["channel-showcase-4"].tap()
+        XCTAssertTrue(app.buttons["channel-showcase-5"].waitForExistence(timeout: 5))
+        app.buttons["channel-showcase-5"].tap()
         waitForPlaying(app)
 
         // The window of iOS. Simulated iPhones do not have it.
@@ -334,15 +364,95 @@ final class StreamNitPhoneUITests: XCTestCase {
         XCTAssertFalse(small.exists)
         sleep(3)
         keep(app, "WindowOpen")
-        app.buttons["channel-showcase-5"].tap()
+        app.buttons["channel-showcase-4"].tap()
         sleep(10)
         XCTAssertFalse(surface.exists)
         XCTAssertFalse(small.exists, "The window must open again for the new channel")
         keep(app, "WindowSwitched")
-        app.buttons["channel-showcase-5"].tap()
+        app.buttons["channel-showcase-4"].tap()
         waitForPlaying(app)
         sleep(2)
         keep(app, "WindowClosed")
+    }
+
+    func testGuideShowsTheEveningAndPlaysAChannel() {
+        let app = launch(section: "live")
+        XCTAssertTrue(app.buttons["watchOffered"].waitForExistence(timeout: 20))
+        sleep(2)
+        keep(app, "LiveOffer")
+        app.buttons["openGroups"].tap()
+        let sports = app.buttons["group-test-sports"]
+        XCTAssertTrue(sports.waitForExistence(timeout: 5))
+        sleep(1)
+        keep(app, "Groups")
+        sports.tap()
+        XCTAssertTrue(sports.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["category-test-sports"].isSelected)
+        app.buttons["category-test-news"].tap()
+        app.buttons["showGuide"].tap()
+        let channel = app.buttons["guide-showcase-4"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["guideNow"].exists)
+        sleep(3)
+        keep(app, "Guide")
+        // Moving the evening must not start the channel below the finger.
+        let back = app.buttons["guideShowNow"]
+        XCTAssertFalse(back.exists)
+        channel.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: channel.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        sleep(2)
+        XCTAssertFalse(app.buttons["openFullscreen"].exists)
+        keep(app, "GuideLater")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        channel.tap()
+        let full = app.buttons["openFullscreen"]
+        XCTAssertTrue(full.waitForExistence(timeout: 10))
+        XCTAssertTrue(channel.isSelected)
+        sleep(4)
+        keep(app, "GuidePlaying")
+        channel.tap()
+        waitForPlaying(app)
+        app.buttons["leavePlayer"].tap()
+        XCTAssertTrue(app.buttons["stopPlayback"].waitForExistence(timeout: 5))
+        app.buttons["stopPlayback"].tap()
+        XCTAssertTrue(full.waitForNonExistence(timeout: 5))
+        app.buttons["showList"].tap()
+        XCTAssertTrue(app.buttons["channel-showcase-4"].waitForExistence(timeout: 5))
+    }
+
+    func testFilmsChangeTheBigPicture() {
+        let app = launch()
+        let title = app.staticTexts["heroTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        XCTAssertEqual(title.label, "Fixture Film")
+        app.buttons["home-movies:showcase-film-0"].tap()
+        // The year at the end of a title is not part of the name.
+        XCTAssertEqual(title.label, "Firefly Coast")
+        sleep(2)
+        keep(app, "HomeOther")
+        app.buttons["home-movies:showcase-film-1"].tap()
+        XCTAssertEqual(title.label, "Early Morning Ride")
+        sleep(2)
+        keep(app, "HomePoster")
+        app.swipeUp()
+        sleep(1)
+        keep(app, "HomeShelves")
+        app.buttons["menu-movies"].tap()
+        let film = app.buttons["movies-item-showcase-film-0"].firstMatch
+        XCTAssertTrue(film.waitForExistence(timeout: 10))
+        film.tap()
+        XCTAssertEqual(title.label, "Firefly Coast")
+        sleep(2)
+        keep(app, "MoviesOther")
+        // A second tap opens its page.
+        film.tap()
+        XCTAssertTrue(app.staticTexts["mediaTitle"].waitForExistence(timeout: 5))
+        app.buttons["closePage"].tap()
+        app.buttons["movies-category-test-films"].tap()
+        sleep(2)
+        keep(app, "MoviesGroup")
     }
 
     func testChromecast() throws {
@@ -352,7 +462,7 @@ final class StreamNitPhoneUITests: XCTestCase {
         let app = launch(section: "live")
         let channel = app.buttons["channel-test-1"]
         XCTAssertTrue(channel.waitForExistence(timeout: 20))
-        channel.tap()
+        watch(channel, in: app)
         waitForPlaying(app)
         app.buttons["openCast"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'This i'")).firstMatch.waitForExistence(timeout: 5))

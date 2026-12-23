@@ -1,120 +1,180 @@
 import SwiftUI
 
-/// The films or the series: categories at the top and posters below.
+/// The films or the series. The overview is one large picture with posters below it, and a group is a wall of posters.
 struct PhoneLibraryView: View {
+    /// A poster at the bottom of the overview. A half-watched one continues.
+    private struct Entry: Identifiable {
+        let item: MediaLibraryItem
+        var record: PlaybackProgressRecord? = nil
+        var id: String { item.id }
+    }
+
     @Environment(\.phoneLayout) private var layout
     @ObservedObject var viewModel: MediaLibraryViewModel
+    @ObservedObject var details: PhoneDetails
     let open: (MediaLibraryItem) -> Void
+    let play: (MediaLibraryItem) -> Void
     let resume: (PlaybackProgressRecord) -> Void
+    @State private var chosenID: String?
+    @State private var dim = 0.0
 
-    private var isOverview: Bool { viewModel.selectedCategoryID == nil && !viewModel.showingFavorites }
+    private var kind: PlaylistKind { viewModel.kind == .movies ? .movies : .series }
+    private var entries: [Entry] {
+        var known = Set<String>()
+        var entries: [Entry] = []
+        for record in viewModel.continueWatching.prefix(12) {
+            guard let item = viewModel.item(forID: record.parentID ?? String(record.mediaID.dropFirst("movies:".count))),
+                  known.insert(item.id).inserted else { continue }
+            entries.append(Entry(item: item, record: record))
+        }
+        // Some providers do not say when a film was added.
+        let added = viewModel.recentlyAddedIDs.isEmpty ? Array(viewModel.visibleItems.prefix(18)) : viewModel.recentlyAddedIDs.compactMap { viewModel.item(forID: $0) }
+        for item in added where known.insert(item.id).inserted { entries.append(Entry(item: item)) }
+        return entries
+    }
 
     var body: some View {
+        let entries = viewModel.isOverview ? self.entries : []
+        let chosen = entries.first { $0.id == chosenID } ?? entries.first
+        let facts = chosen.flatMap { details.facts[PhoneDetails.key(kind, $0.id)] }
         VStack(alignment: .leading, spacing: layout(8)) {
-            HStack(spacing: layout(16)) {
-                Text(viewModel.kind.title).phoneFont(26).fixedSize()
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: layout(8)) {
-                            PhonePill(title: "All", kind: isOverview ? .selected : .plain) { viewModel.selectAll() }.id("__all__")
-                            PhonePill(title: "Favourites", kind: viewModel.showingFavorites ? .selected : .plain) { viewModel.selectFavorites() }
-                            ForEach(viewModel.categories) { category in
-                                PhonePill(title: StreamNitStyle.displayName(category.name),
-                                          kind: viewModel.selectedCategoryID == category.id ? .selected : .plain) { viewModel.selectCategory(category) }
-                                    .id(category.id)
-                                    .accessibilityIdentifier("\(viewModel.kind.rawValue)-category-\(category.id)")
-                            }
-                        }
-                        .padding(.trailing, layout.contentTrailing)
-                    }
-                    .onAppear { proxy.scrollTo(viewModel.selectedCategoryID ?? "__all__", anchor: .center) }
-                }
+            groups
+            if viewModel.isLoading && viewModel.page.totalCount == 0 {
+                PhoneNotice(text: "Loading \(viewModel.kind.title.lowercased())…", loading: true)
+            } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
+                PhoneNotice(text: error) { Task { await viewModel.load() } }
+            } else if viewModel.visibleItems.isEmpty {
+                PhoneNotice(text: viewModel.showingFavorites ? "No favourites yet." : viewModel.categories.isEmpty
+                    ? "All groups are hidden. You can show them in Settings, under Channel management." : "Nothing in this category.")
+            } else if let chosen {
+                overview(entries, chosen: chosen, facts: facts)
+            } else {
+                PhoneStage(dim: $dim) { grid.padding(.top, layout(4)).padding(.bottom, layout(84)) }
+                    .id(viewModel.showingFavorites ? "__favorites__" : viewModel.selectedCategoryID ?? "__all__")
             }
-            .frame(height: max(44, layout(44)))
-            .padding(.top, layout(16))
-            posters
         }
-        .overlay(alignment: .bottom) { PhoneBottomFade() }
+        .phoneFullBleed {
+            if let chosen {
+                PhoneBackdrop(backdrop: facts?.backdrop, poster: chosen.item.posterURL, waiting: facts == nil, dim: dim)
+            } else if let first = viewModel.visibleItems.first {
+                // Each group has the colors of its first film.
+                PhoneBackdrop(backdrop: nil, poster: first.posterURL, waiting: true, dim: 0.42)
+            }
+        }
         .task { await viewModel.load() }
+        .task(id: chosen?.id) { if let chosen { await details.load(kind, id: chosen.id) } }
         .accessibilityIdentifier("phone-\(viewModel.kind.rawValue)")
     }
 
-    @ViewBuilder private var posters: some View {
-        if viewModel.isLoading && viewModel.page.totalCount == 0 {
-            PhoneNotice(text: "Loading \(viewModel.kind.title.lowercased())…", loading: true)
-        } else if let error = viewModel.errorMessage, viewModel.page.totalCount == 0 {
-            PhoneNotice(text: error) { Task { await viewModel.load() } }
-        } else if viewModel.visibleItems.isEmpty {
-            PhoneNotice(text: viewModel.showingFavorites ? "No favourites yet." : viewModel.categories.isEmpty
-                ? "All groups are hidden. You can show them in Settings, under Channel management." : "Nothing in this category.")
+    private var groups: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: layout(8)) {
+                    PhonePill(title: viewModel.kind == .movies ? "All films" : "All series", kind: viewModel.isOverview ? .chosen : .plain) {
+                        viewModel.selectAll()
+                    }
+                    .id("__all__")
+                    PhonePill(title: "Favourites", kind: viewModel.showingFavorites ? .chosen : .plain) { viewModel.selectFavorites() }
+                    ForEach(viewModel.categories) { category in
+                        PhonePill(title: StreamNitStyle.displayName(category.name),
+                                  kind: viewModel.selectedCategoryID == category.id ? .chosen : .plain) { viewModel.selectCategory(category) }
+                            .id(category.id)
+                            .accessibilityIdentifier("\(viewModel.kind.rawValue)-category-\(category.id)")
+                    }
+                }
+                .padding(.trailing, layout.contentTrailing)
+            }
+            .onAppear { proxy.scrollTo(viewModel.selectedCategoryID ?? "__all__", anchor: .center) }
+        }
+        .frame(height: max(44, layout(44)))
+        .padding(.top, layout(14))
+    }
+
+    // MARK: Overview
+
+    private func overview(_ entries: [Entry], chosen: Entry, facts: PhoneFacts?) -> some View {
+        let known = PhoneFacts(chosen.item)
+        return PhoneStage(dim: $dim) {
+            VStack(alignment: .leading, spacing: layout(12)) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    PhoneHero(title: chosen.item.title, facts: facts?.completed(by: known) ?? known, titleSize: 36) { buttons(chosen) }
+                    Spacer(minLength: layout(8)).frame(maxHeight: layout(24))
+                    row(entries, chosen: chosen)
+                }
+                .frame(height: layout.size.height - layout(14 + 8 + 22) - max(44, layout(44)), alignment: .bottomLeading)
+                Text("All \(viewModel.kind.title.lowercased())").phoneFont(18)
+                grid
+            }
+            .padding(.bottom, layout(84))
+        }
+    }
+
+    @ViewBuilder private func buttons(_ entry: Entry) -> some View {
+        if let record = entry.record {
+            PhonePill(title: "Continue", icon: "play.fill", kind: .primary, height: 46) { resume(record) }.accessibilityIdentifier("heroPlay")
+        } else if viewModel.kind == .movies {
+            PhonePill(title: "Play", icon: "play.fill", kind: .primary, height: 46) { play(entry.item) }.accessibilityIdentifier("heroPlay")
         } else {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: layout(12)) {
-                    if isOverview {
-                        history
-                        added
-                    }
-                    if isOverview, !viewModel.recentlyAddedIDs.isEmpty { Text("All \(viewModel.kind.title.lowercased())").phoneFont(18) }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: layout.posterColumns), spacing: layout(13)) {
-                        ForEach(viewModel.visibleItems) { item in poster(item) }
-                        if viewModel.page.number + 1 < viewModel.page.pageCount {
-                            ProgressView().tint(.white).onAppear { viewModel.loadMore() }
-                        }
-                    }
-                    .padding(.trailing, layout.contentTrailing)
-                }
-                .padding(.top, layout(4))
-                .padding(.bottom, layout(84))
-            }
-            .id(viewModel.showingFavorites ? "__favorites__" : viewModel.selectedCategoryID ?? "__all__")
+            PhonePill(title: "Episodes", icon: "list.bullet", kind: .primary, height: 46) { open(entry.item) }.accessibilityIdentifier("heroPlay")
         }
+        PhoneRoundButton(title: "About this title", icon: "info", size: 46) { open(entry.item) }.accessibilityIdentifier("heroInfo")
+        PhoneRoundButton(title: viewModel.isFavorite(entry.item) ? "Remove from favourites" : "Add to favourites",
+                         icon: viewModel.isFavorite(entry.item) ? "heart.fill" : "heart", size: 46) { viewModel.toggleFavorite(entry.item) }
     }
 
-    private func poster(_ item: MediaLibraryItem) -> some View {
-        Button { open(item) } label: {
-            PhonePoster(title: item.title, url: item.posterURL, favorite: viewModel.isFavorite(item))
-        }
-        .buttonStyle(PhonePressStyle())
-        .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
-    }
-
-    @ViewBuilder private var history: some View {
-        let records = Array(viewModel.continueWatching.prefix(12))
-        if !records.isEmpty {
-            Text("Continue watching").phoneFont(18)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: layout(11)) {
-                    ForEach(records) { record in
-                        let id = record.parentID ?? String(record.mediaID.dropFirst("movies:".count))
-                        Button { resume(record) } label: {
-                            PhonePoster(title: record.title, url: viewModel.item(forID: id)?.posterURL)
-                                .overlay(alignment: .bottom) {
-                                    PhoneProgressLine(value: record.position / record.duration)
-                                        .padding(.horizontal, layout(10)).padding(.bottom, layout(34))
+    private func row(_ entries: [Entry], chosen: Entry) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .bottom, spacing: layout(12)) {
+                ForEach(entries) { entry in
+                    let on = entry.id == chosen.id
+                    let width = layout(on ? 98 : 85), radius = layout(17)
+                    Button {
+                        if on { open(entry.item) } else { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { chosenID = entry.id } }
+                    } label: {
+                        StreamArtwork(title: entry.item.title, url: entry.item.posterURL)
+                            .frame(width: width, height: width * 1.45)
+                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                            .overlay(alignment: .bottom) {
+                                if let record = entry.record {
+                                    PhoneProgressLine(value: record.position / record.duration).padding(.horizontal, layout(10)).padding(.bottom, layout(9))
+                                        .shadow(color: .black.opacity(0.6), radius: 4)
                                 }
-                                .frame(width: layout(108))
-                        }
-                        .buttonStyle(PhonePressStyle())
-                        .accessibilityLabel("Continue \(record.title)")
+                            }
+                            .overlay { if on { PhoneChosenEdge(radius: radius) } }
+                            .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
                     }
+                    .buttonStyle(PhonePressStyle())
+                    .accessibilityLabel(entry.item.title)
+                    .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(entry.item.id)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .padding(.trailing, layout.contentTrailing)
             }
+            .padding(.leading, layout(6)).padding(.trailing, layout.contentTrailing)
+            .frame(height: layout(98 * 1.45 + 12))
         }
+        .padding(.leading, -layout(6))
     }
 
-    @ViewBuilder private var added: some View {
-        let items = viewModel.recentlyAddedIDs.compactMap { viewModel.item(forID: $0) }
-        if !items.isEmpty {
-            Text("New").phoneFont(18)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: layout(11)) {
-                    ForEach(items) { item in poster(item).frame(width: layout(108)) }
+    private var grid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: layout(11)), count: layout.posterColumns), spacing: layout(13)) {
+            ForEach(viewModel.visibleItems) { item in
+                Button { open(item) } label: {
+                    PhonePoster(title: item.title, url: item.posterURL, favorite: viewModel.isFavorite(item))
                 }
-                .padding(.trailing, layout.contentTrailing)
+                .buttonStyle(PhonePressStyle())
+                .accessibilityIdentifier("\(viewModel.kind.rawValue)-item-\(item.id)")
+            }
+            if viewModel.page.number + 1 < viewModel.page.pageCount {
+                ProgressView().tint(.white).onAppear { viewModel.loadMore() }
             }
         }
+        .padding(.trailing, layout.contentTrailing)
     }
+}
+
+extension MediaLibraryViewModel {
+    var isOverview: Bool { selectedCategoryID == nil && !showingFavorites }
 }
 
 /// One film or series. Episodes follow below the description.
@@ -125,8 +185,8 @@ struct PhoneMediaPage: View {
     let item: MediaLibraryItem
     @ObservedObject var player: PhonePlayer
     let back: () -> Void
+    @State private var dim = 0.0
 
-    private var backdrop: URL? { viewModel.selectedMovieDetails?.backdropURL ?? viewModel.seriesDetails?.backdropURL }
     private var progress: PlaybackProgressRecord? {
         viewModel.recentPlayback.first { $0.mediaID == "movies:" + item.id && $0.remainingTime > 20 && $0.duration > 0 }
     }
@@ -137,65 +197,46 @@ struct PhoneMediaPage: View {
            let episode = episodes.first(where: { "series:" + $0.id == record.mediaID }) { return episode }
         return episodes.first { !viewModel.watchedEpisodeIDs.contains($0.id) } ?? episodes.first
     }
-    private var facts: String {
-        let movie = viewModel.selectedMovieDetails
-        let series = viewModel.seriesDetails
-        let date: String? = movie?.releaseDate ?? series?.releaseDate ?? item.releaseDate
-        let genre: String? = movie?.genre ?? series?.genre ?? item.genre
-        let runtime: String? = movie?.runtimeDisplay ?? item.runtime
-        let rating: String? = movie?.rating ?? series?.rating ?? item.rating
-        var parts: [String] = []
-        if let date { parts.append(String(date.prefix(4))) }
-        if let genre { parts.append(genre) }
-        if let runtime { parts.append(runtime) }
-        if let rating, !rating.isEmpty { parts.append("Rated " + rating) }
-        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
+    private var facts: PhoneFacts {
+        let known = PhoneFacts(item)
+        let loaded = viewModel.selectedMovieDetails.map(PhoneFacts.init) ?? viewModel.seriesDetails.map(PhoneFacts.init)
+        return loaded?.completed(by: known) ?? known
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            artwork
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: layout(13)) {
-                    PhoneRoundButton(title: "Back", icon: "chevron.left", action: back).accessibilityIdentifier("closePage")
-                    VStack(alignment: .leading, spacing: layout(6)) {
-                        Text(item.title).phoneFont(32).lineLimit(2).minimumScaleFactor(0.7).accessibilityIdentifier("mediaTitle")
-                        if !facts.isEmpty { Text(facts).phoneFont(15).foregroundStyle(.white.opacity(0.84)) }
-                    }
-                    .frame(maxWidth: layout(420), alignment: .leading)
-                    Text(viewModel.selectedMovieDetails?.plot ?? viewModel.seriesDetails?.plot ?? item.synopsis ?? "No description available.")
-                        .phoneFont(15, bold: false).lineSpacing(layout(3)).lineLimit(4).foregroundStyle(.white.opacity(0.86))
-                        .frame(maxWidth: layout(360), alignment: .leading)
-                    if let progress {
-                        PhoneProgressLine(value: progress.position / progress.duration, color: palette.accent, height: 5)
-                            .frame(maxWidth: layout(360))
-                    }
-                    actions
-                    if viewModel.isLoadingDetails, viewModel.kind == .series { ProgressView().tint(.white) }
-                    if let error = viewModel.detailsError {
-                        HStack(spacing: layout(12)) {
-                            Text(error).phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
-                            PhonePill(title: "Try again") { viewModel.select(item) }
-                        }
-                    }
-                    if viewModel.kind == .series, let details = viewModel.seriesDetails { episodes(details) }
+        let facts = self.facts, title = PhoneTitle.split(item.title)
+        PhoneStage(dim: $dim) {
+            VStack(alignment: .leading, spacing: layout(13)) {
+                PhoneRoundButton(title: "Back", icon: "chevron.left", action: back).accessibilityIdentifier("closePage")
+                VStack(alignment: .leading, spacing: layout(6)) {
+                    Text(title.name).phoneFont(38).lineLimit(2).minimumScaleFactor(0.6).accessibilityIdentifier("mediaTitle")
+                    PhoneFactLine(facts: facts, year: facts.year ?? title.year)
                 }
-                .padding(.top, layout(20))
-                .padding(.bottom, layout(84))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: layout(470), alignment: .leading)
+                Text(facts.plot ?? "No description available.")
+                    .phoneFont(15, bold: false).lineSpacing(layout(3)).lineLimit(4).foregroundStyle(.white.opacity(0.88))
+                    .frame(maxWidth: layout(400), alignment: .leading)
+                if let progress {
+                    PhoneProgressLine(value: progress.position / progress.duration, color: palette.accent, height: 5)
+                        .frame(maxWidth: layout(400))
+                }
+                actions
+                if viewModel.isLoadingDetails, viewModel.kind == .series { ProgressView().tint(.white) }
+                if let error = viewModel.detailsError {
+                    HStack(spacing: layout(12)) {
+                        Text(error).phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
+                        PhonePill(title: "Try again") { viewModel.select(item) }
+                    }
+                }
+                if viewModel.kind == .series, let details = viewModel.seriesDetails { episodes(details) }
             }
+            .padding(.top, layout(20))
+            .padding(.bottom, layout(84))
+        }
+        .phoneFullBleed {
+            PhoneBackdrop(backdrop: facts.backdrop, poster: item.posterURL, waiting: viewModel.isLoadingDetails && facts.backdrop == nil, dim: dim)
         }
         .onAppear { if viewModel.selectedItem?.id != item.id || viewModel.detailsError != nil { viewModel.select(item) } }
-    }
-
-    private var artwork: some View {
-        ChannelLogoImage(url: backdrop ?? item.posterURL, fill: true, showsPlaceholder: false, maximumPixelSize: 1200)
-            .frame(width: min(layout(520), layout.size.width * 0.62), height: layout.size.height)
-            .clipped()
-            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.02), .init(color: .black.opacity(0.9), location: 0.75)],
-                                 startPoint: .leading, endPoint: .trailing))
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .allowsHitTesting(false)
     }
 
     private var actions: some View {
@@ -218,7 +259,7 @@ struct PhoneMediaPage: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: layout(8)) {
                     ForEach(details.seasons) { season in
-                        PhonePill(title: season.name, kind: viewModel.selectedSeasonNumber == season.number ? .selected : .plain) { viewModel.selectSeason(season) }
+                        PhonePill(title: season.name, kind: viewModel.selectedSeasonNumber == season.number ? .chosen : .plain) { viewModel.selectSeason(season) }
                             .accessibilityIdentifier("season-\(season.number)")
                     }
                 }
@@ -319,7 +360,7 @@ struct PhoneSearchView: View {
                 .frame(height: max(44, layout(46)))
                 .background { PhoneGloss(Capsule(), strength: 0.9) }
                 ForEach(GlobalSearchFilter.allCases, id: \.self) { filter in
-                    PhonePill(title: filter.rawValue, kind: viewModel.selectedFilter == filter ? .selected : .plain) { viewModel.selectedFilter = filter }
+                    PhonePill(title: filter.rawValue, kind: viewModel.selectedFilter == filter ? .chosen : .plain) { viewModel.selectedFilter = filter }
                 }
             }
             .padding(.top, layout(16))

@@ -224,7 +224,9 @@ struct ChannelTile: View {
 }
 
 enum ArtworkDiagnostics {
-    static func image(for url: URL) async -> UIImage? { await ArtworkPipeline.shared.image(for: url) }
+    static func image(for url: URL, maximumPixelSize: Int = 420) async -> UIImage? {
+        await ArtworkPipeline.shared.image(for: url, maximumPixelSize: maximumPixelSize)
+    }
     static func snapshot() async -> (hits: Int, misses: Int, pending: Int) {
         await ArtworkPipeline.shared.statistics()
     }

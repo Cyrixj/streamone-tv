@@ -1,28 +1,43 @@
 import MobileVLCKit
 import SwiftUI
 
-/// Shows the video fullscreen, or in a small box while the viewer browses. It is the same video view in both
-/// places, so playback does not restart when it changes size.
+/// Shows the video fullscreen, behind the lists of Live TV, or in a small box while the viewer browses. It is the
+/// same video view everywhere, so playback does not restart when it changes size.
 struct PhonePlaybackLayer: View {
+    enum Place {
+        /// Fills the screen behind Live TV.
+        case behind
+        /// Also there, but covered, because the picture is on another device or in the window of iOS.
+        case covered
+        /// The small box: in a corner where it hides least.
+        case top, belowGroups, bottom
+    }
+
     @Environment(\.phoneLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var player: PhonePlayer
     @ObservedObject var engine: PlaybackCoordinator
     @ObservedObject var live: LiveTVViewModel
     @ObservedObject var pictureInPicture: PhonePictureInPicture
-    /// In Live TV the small box is at the end of the categories, elsewhere in the right corner.
-    let besideCategories: Bool
+    let place: Place
     @State private var pull: CGFloat = 0
 
     private var box: CGRect {
         let size = CGSize(width: layout(210), height: layout(56))
-        let x = besideCategories ? layout.contentLeading : layout.size.width - layout.contentTrailing - size.width
-        return CGRect(origin: CGPoint(x: x, y: layout.size.height - layout(16) - size.height), size: size)
+        let y: CGFloat
+        switch place {
+        case .top: y = layout(14)
+        case .belowGroups: y = layout(14 + 10) + max(44, layout(44))
+        case .bottom, .behind, .covered: y = layout.size.height - layout(16) - size.height
+        }
+        return CGRect(origin: CGPoint(x: layout.size.width - layout.contentTrailing - size.width, y: y), size: size)
     }
+
+    private var showsBox: Bool { !player.fullscreen && !pictureInPicture.isActive && place != .behind && place != .covered }
 
     private var frame: CGRect {
         if player.fullscreen { return CGRect(origin: CGPoint(x: 0, y: pull), size: layout.size) }
-        if pictureInPicture.isActive { return CGRect(origin: .zero, size: layout.size) }
+        if !showsBox { return CGRect(origin: .zero, size: layout.size) }
         return CGRect(x: box.minX + layout(6), y: box.minY + layout(6), width: layout(74), height: layout(44))
     }
 
@@ -30,13 +45,13 @@ struct PhonePlaybackLayer: View {
         ZStack(alignment: .topLeading) {
             if player.fullscreen {
                 Color.black.opacity(1 - min(0.6, pull / 500))
-            } else if !pictureInPicture.isActive {
+            } else if showsBox {
                 smallBox.frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY)
             }
             video
                 .background(.black)
                 .frame(width: frame.width, height: frame.height)
-                .clipShape(RoundedRectangle(cornerRadius: player.fullscreen ? 0 : layout(15), style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: showsBox ? layout(15) : 0, style: .continuous))
                 .offset(x: frame.minX, y: frame.minY)
                 .allowsHitTesting(false)
             if player.fullscreen {
@@ -51,6 +66,7 @@ struct PhonePlaybackLayer: View {
         .onChange(of: player.picture) { _ in showPicture() }
         .onChange(of: player.fullscreen) { _ in showPicture() }
         .onChange(of: layout.size) { _ in showPicture() }
+        .onChange(of: place) { _ in showPicture() }
         .task(id: pictureInPicture.isActive) {
             // A stream that changes its format gets a new video layer, and with it a new window.
             while pictureInPicture.isActive, !Task.isCancelled {
@@ -77,8 +93,8 @@ struct PhonePlaybackLayer: View {
         }
     }
 
-    /// The small box always shows the whole picture.
-    private func showPicture() { engine.show(player.fullscreen ? player.picture : .original, on: layout.size) }
+    /// The small box shows the whole picture. Behind the lists it fills the screen.
+    private func showPicture() { engine.show(player.fullscreen ? player.picture : place == .behind ? .fill : .original, on: layout.size) }
 
     private func leave() {
         pull = 0

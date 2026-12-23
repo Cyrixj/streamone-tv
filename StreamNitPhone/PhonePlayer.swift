@@ -17,6 +17,8 @@ final class PhonePlayer: ObservableObject {
     @Published var fullscreen = false
     /// The window of iOS shows the picture while the viewer browses.
     @Published private(set) var inWindow = false
+    /// The picture is on another device.
+    @Published private(set) var casting = false
     @Published var errorMessage: String?
     @Published private(set) var picture = PhonePlayer.savedPicture
     let pictureInPicture = PhonePictureInPicture()
@@ -36,6 +38,8 @@ final class PhonePlayer: ObservableObject {
     init(live: LiveTVViewModel) {
         self.live = live
         live.reloadsDuringPlayback = true
+        live.programmesPerChannel = 10
+        cast.$active.map { $0 != nil }.removeDuplicates().assign(to: &$casting)
         pictureInPicture.started = { [weak self] in
             // Opened with the button: go on in the app. Opened by iOS on the way to another app: come back to the player.
             if UIApplication.shared.applicationState == .active { self?.fullscreen = false }
@@ -79,7 +83,8 @@ final class PhonePlayer: ObservableObject {
         if picture == .original || picture == .fill { UserDefaults.standard.set(picture.rawValue, forKey: Self.pictureKey) }
     }
 
-    func play(_ channel: LiveChannel) {
+    /// With `behind`, the first channel starts behind the lists of Live TV instead of fullscreen.
+    func play(_ channel: LiveChannel, behind: Bool = false) {
         if self.channel?.id == channel.id, let engine {
             if engine.state.isTerminal { engine.retry() }
             showFullscreen()
@@ -95,7 +100,7 @@ final class PhonePlayer: ObservableObject {
         queue = live.channelQueue(with: channel)
         findNeighbours()
         // A picture that the viewer made small stays small.
-        start(Self.item(for: channel, source: source), fullscreen: engine == nil || fullscreen)
+        start(Self.item(for: channel, source: source), fullscreen: fullscreen || (engine == nil && !behind))
         followProgrammes(of: channel)
     }
 

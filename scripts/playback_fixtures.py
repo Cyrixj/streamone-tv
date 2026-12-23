@@ -20,8 +20,10 @@ def artwork(directory):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
 
     palettes = [(24, 85, 110), (92, 57, 113), (130, 76, 45)]
-    for variant, color in enumerate(palettes, 1):
-        width, height = 300, 440
+    wide = [(20, 150, 150), (190, 70, 130), (225, 110, 50)]
+    pictures = [(f"artwork-{number}", number, color, 300, 440) for number, color in enumerate(palettes, 1)]
+    pictures += [(f"backdrop-{number}", number, color, 640, 360) for number, color in enumerate(wide, 1)]
+    for name, variant, color, width, height in pictures:
         rows = bytearray()
         for y in range(height):
             rows.append(0)
@@ -40,7 +42,7 @@ def artwork(directory):
                 rows.extend(rgb)
         png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
         png += chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b"")
-        (directory / f"artwork-{variant}.png").write_bytes(png)
+        (directory / f"{name}.png").write_bytes(png)
 
 
 def generate(directory):

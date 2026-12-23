@@ -111,6 +111,7 @@ struct PhoneRootView: View {
     private func startUITest() {
         #if STREAMONE_UI_TESTING
         guard ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1", session.service == nil else { return }
+        UserDefaults.standard.removeObject(forKey: PhoneLiveView.guideKey)
         let fixture = UITestXtreamService()
         let scope = fixture.accountScope
         FavoritesStore(accountScope: scope, namespace: "live").save(["test-1", "showcase-8"])
@@ -144,6 +145,7 @@ struct PhoneMainView: View {
     @StateObject private var movies: MediaLibraryViewModel
     @StateObject private var series: MediaLibraryViewModel
     @StateObject private var search: GlobalSearchViewModel
+    @StateObject private var details: PhoneDetails
     @State private var section: PhoneSection
     @State private var page: Page?
     @State private var opening: Task<Void, Never>?
@@ -164,25 +166,33 @@ struct PhoneMainView: View {
         _movies = StateObject(wrappedValue: MediaLibraryViewModel(kind: .movies, service: service))
         _series = StateObject(wrappedValue: MediaLibraryViewModel(kind: .series, service: service))
         _search = StateObject(wrappedValue: GlobalSearchViewModel(service: service))
+        _details = StateObject(wrappedValue: PhoneDetails(service: service))
         _section = State(initialValue: PhoneSection.startup())
     }
 
     var body: some View {
+        let place = self.place
+        // The lists come and go on top of a picture that stays where it is.
+        let clears = player.fullscreen && place == .behind
         ZStack(alignment: .topLeading) {
             content
                 .padding(.leading, layout.contentLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .accessibilityHidden(player.fullscreen)
+                .opacity(clears ? 0 : 1)
+                .animation(.easeInOut(duration: 0.25), value: clears)
             PhoneRail(section: showsSettings ? nil : section, dragging: $draggingMenu, select: { go(to: $0, page: nil) },
                       openSettings: { go(to: section, page: .settings) })
             .padding(.leading, layout.railLeading)
             .frame(maxHeight: .infinity)
             .accessibilityHidden(player.fullscreen)
+            .opacity(clears ? 0 : 1)
+            .animation(.easeInOut(duration: 0.25), value: clears)
             if let engine = player.engine {
-                PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, besideCategories: section == .live && page == nil)
+                PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, place: place)
                     // The window takes its picture from this view, so it stays as it is, behind the menu.
-                    .zIndex(player.inWindow && !player.fullscreen ? -2 : 0)
-                if player.inWindow, !player.fullscreen { StreamBackdrop().background(palette.background).ignoresSafeArea().zIndex(-1) }
+                    .zIndex(!player.fullscreen && (player.inWindow || place == .behind || place == .covered) ? -2 : 0)
+                if !player.fullscreen, player.inWindow || place == .covered { StreamBackdrop().background(palette.background).ignoresSafeArea().zIndex(-1) }
             }
         }
         .overlay(alignment: .top) {
@@ -236,6 +246,19 @@ struct PhoneMainView: View {
         } message: { Text(player.errorMessage ?? "") }
     }
 
+    private var place: PhonePlaybackLayer.Place {
+        if page == nil {
+            switch section {
+            case .live: if player.isLive { return player.inWindow || player.casting ? .covered : .behind }
+            case .home: return .top
+            case .movies: if movies.isOverview { return .belowGroups }
+            case .series: if series.isOverview { return .belowGroups }
+            case .search: break
+            }
+        }
+        return .bottom
+    }
+
     /// Opens a part of the menu. Its page glides in the way the highlight moves.
     private func go(to selected: PhoneSection, page next: Page?) {
         let order = PhoneSection.allCases
@@ -266,13 +289,14 @@ struct PhoneMainView: View {
             Group {
                 switch section {
                 case .home:
-                    PhoneHomeView(model: shelves, open: open, openLive: { go(to: .live, page: nil) })
+                    PhoneHomeView(model: shelves, details: details, open: open, show: { open($0, id: $1, resumeID: nil, list: nil) },
+                                  openLive: { go(to: .live, page: nil) })
                 case .live:
-                    PhoneLiveView(viewModel: live, player: player)
+                    PhoneLiveView(viewModel: live, player: player, videoBehind: place == .behind, active: page == nil && !player.fullscreen)
                 case .movies:
-                    PhoneLibraryView(viewModel: movies) { page = .media(.movies, $0) } resume: { resume($0, in: movies) }
+                    PhoneLibraryView(viewModel: movies, details: details) { page = .media(.movies, $0) } play: { play($0) } resume: { resume($0, in: movies) }
                 case .series:
-                    PhoneLibraryView(viewModel: series) { page = .media(.series, $0) } resume: { resume($0, in: series) }
+                    PhoneLibraryView(viewModel: series, details: details) { page = .media(.series, $0) } play: { page = .media(.series, $0) } resume: { resume($0, in: series) }
                 case .search:
                     PhoneSearchView(viewModel: search, takesFocus: !draggingMenu && page == nil, open: open)
                 }
@@ -331,6 +355,17 @@ struct PhoneMainView: View {
         }
     }
 
+    /// Starts a film from the overview, without its page.
+    private func play(_ film: MediaLibraryItem) {
+        guard let source = try? movies.playbackSource(for: film) else {
+            player.errorMessage = "This provider did not include a playable movie stream."
+            return
+        }
+        let id = "movies:\(film.id)"
+        if player.item?.id == id { player.showFullscreen(); return }
+        player.play(PlaybackQueueItem(id: id, title: film.title, source: source, progressID: id, parentID: nil, kind: "movies", resumeEnabled: true))
+    }
+
     private func resume(_ record: PlaybackProgressRecord, in library: MediaLibraryViewModel) {
         Task {
             guard let source = try? await library.playbackSource(for: record) else {
@@ -359,7 +394,7 @@ extension MediaLibraryViewModel {
 }
 
 /// The menu at the left edge. It moves in when the camera is on this side. One highlight glides to the open
-/// item, and follows a finger that is dragged over the menu.
+/// item, and follows a finger that is dragged over the menu. Only the open item shows its name.
 private struct PhoneRail: View {
     private struct Item: Identifiable {
         let id: String
@@ -370,6 +405,7 @@ private struct PhoneRail: View {
     }
 
     @Environment(\.phoneLayout) private var layout
+    @Environment(\.streamPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Nil while Settings is open.
     let section: PhoneSection?
@@ -386,7 +422,7 @@ private struct PhoneRail: View {
         + [Item(id: "settings", title: "Settings", icon: "gearshape.fill", section: nil)]
 
     private var selected: Int { Self.items.firstIndex { $0.section == section } ?? 0 }
-    private var itemSize: CGSize { CGSize(width: layout(64), height: layout(56)) }
+    private var itemSize: CGSize { CGSize(width: layout(54), height: layout(54)) }
     private var trackHeight: CGFloat { layout.railHeight - 2 * layout(6) }
     private var step: CGFloat { (trackHeight - itemSize.height) / CGFloat(Self.items.count - 1) }
     private var highlightOffset: CGFloat {
@@ -396,7 +432,7 @@ private struct PhoneRail: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            PhoneGloss(RoundedRectangle(cornerRadius: layout(28), style: .continuous), strength: 1.7)
+            RoundedRectangle(cornerRadius: layout(20), style: .continuous).fill(palette.cream)
                 .frame(width: itemSize.width, height: itemSize.height)
                 .scaleEffect(finger == nil || reduceMotion ? 1 : 1.07)
                 .offset(y: highlightOffset)
@@ -415,19 +451,18 @@ private struct PhoneRail: View {
         }
         .padding(layout(6))
         .frame(width: layout.railWidth)
-        .phoneBar(radius: layout(37))
+        .phoneBar(radius: layout(26))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu")
     }
 
     private func button(_ item: Item, on: Bool) -> some View {
         Button { open(item) } label: {
-            VStack(spacing: layout(2)) {
-                Image(systemName: item.icon).font(.system(size: layout(18), weight: .semibold)).frame(height: layout(22))
-                Text(item.title).phoneFont(12).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: layout(1)) {
+                Image(systemName: item.icon).font(.system(size: layout(19), weight: .semibold)).frame(height: layout(23))
+                if on { Text(item.title).phoneFont(11).lineLimit(1).minimumScaleFactor(0.8).transition(.opacity) }
             }
-            .foregroundStyle(.white)
-            .opacity(on ? 1 : 0.74)
+            .foregroundStyle(on ? StreamDesign.ink : .white.opacity(0.88))
             .animation(.easeOut(duration: 0.18), value: on)
             .frame(width: itemSize.width, height: itemSize.height)
             .contentShape(Rectangle())

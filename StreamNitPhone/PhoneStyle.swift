@@ -17,7 +17,10 @@ struct PhoneLayout: Equatable {
     }
     func callAsFunction(_ value: CGFloat) -> CGFloat { (value * scale).rounded() }
 
-    var railWidth: CGFloat { self(76) }
+    /// Pictures reach past the screen, because pages glide in and must not show an edge meanwhile.
+    static let bleed: CGFloat = 34
+
+    var railWidth: CGFloat { self(66) }
     /// At the edge, or next to the camera when it is on this side.
     var railLeading: CGFloat { cameraOnLeft ? max(self(14), sideMargin - 2) : self(14) }
     var contentLeading: CGFloat { railLeading + railWidth + self(20) }
@@ -224,7 +227,7 @@ private struct PhoneRoundSurface: ViewModifier {
     let overVideo: Bool
     func body(content: Content) -> some View {
         if overVideo { content.phoneGlass(Circle(), tint: .black, strength: 0.3) }
-        else { content.background { PhoneGloss(Circle()) } }
+        else { content.background { Circle().fill(.black.opacity(0.22)).overlay { PhoneGloss(Circle(), strength: 1.15) } } }
     }
 }
 
@@ -232,7 +235,8 @@ private struct PhoneRoundSurface: ViewModifier {
 struct PhonePill: View {
     @Environment(\.phoneLayout) private var layout
     @Environment(\.streamPalette) private var palette
-    enum Kind { case plain, selected, primary }
+    /// `chosen` is one of several, such as a group. `primary` is what the viewer most likely wants to do.
+    enum Kind { case plain, chosen, selected, primary }
     let title: String
     var icon: String? = nil
     var kind: Kind = .plain
@@ -245,20 +249,22 @@ struct PhonePill: View {
                 if let icon { Image(systemName: icon).font(.system(size: layout(height * 0.36), weight: .bold)) }
                 Text(title).phoneFont(height > 48 ? 17 : 15).lineLimit(1)
             }
-            .foregroundStyle(kind == .primary ? StreamDesign.ink : .white)
+            .foregroundStyle(kind == .primary || kind == .chosen ? StreamDesign.ink : .white)
             .padding(.horizontal, layout(height > 48 ? 24 : 17))
             .frame(height: max(44, layout(height)))
             .background {
                 switch kind {
-                case .primary: Capsule().fill(palette.cream)
+                case .primary, .chosen: Capsule().fill(palette.cream)
                 case .selected: PhoneGloss(Capsule(), strength: 2)
-                case .plain: PhoneGloss(Capsule())
+                case .plain:
+                    // Dark below the gloss, because a picture or the video can be behind it.
+                    Capsule().fill(palette.background.opacity(0.34)).overlay { PhoneGloss(Capsule(), strength: 1.15) }
                 }
             }
             .fixedSize()
         }
         .buttonStyle(PhonePressStyle())
-        .accessibilityAddTraits(kind == .selected ? .isSelected : [])
+        .accessibilityAddTraits(kind == .selected || kind == .chosen ? .isSelected : [])
     }
 }
 
