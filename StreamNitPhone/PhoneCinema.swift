@@ -113,12 +113,12 @@ struct PhoneBackdrop: View {
 
     private func posterCard(_ url: URL) -> some View {
         PhonePicture(url: url)
-            .frame(width: layout.size.height * 0.40, height: layout.size.height * 0.58)
+            .frame(width: layout.size.height * 0.33, height: layout.size.height * 0.48)
             .clipShape(RoundedRectangle(cornerRadius: layout(24), style: .continuous))
             .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(.trailing, layout.contentTrailing + layout(34))
-            .padding(.top, layout.size.height * 0.11 + PhoneLayout.bleed)
+            .padding(.top, layout.size.height * 0.08 + PhoneLayout.bleed)
     }
 }
 

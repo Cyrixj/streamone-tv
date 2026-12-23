@@ -595,6 +595,8 @@ final class StreamNitPhoneUITests: XCTestCase {
             sleep(2)
             keep(app, "Scene-" + page)
         }
+        // The keyboard of Search covers the lower half of the menu.
+        app.buttons["menu-home"].tap()
         app.buttons["menu-settings"].tap()
         let each = app.buttons["scene-each"], forest = app.buttons["scene-fog"]
         XCTAssertTrue(each.waitForExistence(timeout: 5))

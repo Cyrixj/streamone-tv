@@ -115,13 +115,13 @@ def ring(W, H):
     rg = lambda k: ''.join(f'<ellipse cx="{cx}" cy="{cy}" rx="{R * a}" ry="{R * a * .24}" fill="none" stroke="{c}" stroke-width="{H * w}" opacity="{q}"/>' for a, c, w, q in ((1.45, '#ffd9b0', .02, .8), (1.68, '#c79bff', .03, .75), (1.95, '#8f9bff', .012, .7)))
     bands = ''.join(f'<rect x="{cx - R}" y="{cy - R + R * 2 * y:.0f}" width="{2 * R}" height="{R * h:.0f}" fill="#fff" opacity="{a}"/>' for y, h, a in ((.18, .1, .16), (.36, .06, .2), (.52, .16, .1), (.76, .08, .1)))
     o += f'<g transform="rotate(-16 {cx} {cy})">{rg(0)}<circle cx="{cx}" cy="{cy}" r="{R}" fill="url(#p)"/><g clip-path="url(#c)">{bands}<circle cx="{cx - R * .5}" cy="{cy - R * .35}" r="{R * 1.35}" fill="none" stroke="#0a0a2a" stroke-width="{R * .7}" opacity=".35"/></g><clipPath id="h"><rect x="0" y="{cy}" width="{W * 1.4}" height="{H}"/></clipPath><g clip-path="url(#h)">{rg(1)}</g></g>'
-    o += f'<circle cx="{W * .3}" cy="{H * .24}" r="{H * .035}" fill="#cfd4ff"/><path d="{ridge(W, H, .88, .1, 77, .62)}" fill="#120a33"/>'
+    o += f'<circle cx="{W * .88}" cy="{H * .68}" r="{H * .035}" fill="#cfd4ff"/><path d="{ridge(W, H, .88, .1, 77, .62)}" fill="#120a33"/>'
     s = H / 900
     return o + f'<g transform="translate({W * .42} {H * .87}) scale({s * 1.1})"><path d="M-14 0V-50Q-14 -62 0 -62Q14 -62 14 -50V0Z" fill="#e8e6ff"/><circle cy="-74" r="17" fill="#e8e6ff"/><rect x="-11" y="-82" width="22" height="13" rx="6" fill="#ff8f8a"/></g>'
 
 
 def cabin(W, H):
-    o = f'<defs>{lin("s", (0, "#0d1b48"), (.6, "#3b4f9a"), (1, "#a7b4ea"))}{rad("m", "#fff6d9", .8)}{rad("l", "#ffb84d", .95)}{lin("sn", (0, "#e9edff"), (1, "#8f9bd6"))}</defs><rect width="{W}" height="{H}" fill="url(#s)"/>' + stars(W, H, 130, 9) + f'<circle cx="{W * .3}" cy="{H * .22}" r="{H * .28}" fill="url(#m)"/><circle cx="{W * .3}" cy="{H * .22}" r="{H * .065}" fill="#fff6d9"/><path d="{ridge(W, H, .56, .3, 14)}" fill="#5a6cb8"/>' + pines(W, H, .72, H * .24, 6, '#1f2f6b', .6)
+    o = f'<defs>{lin("s", (0, "#0d1b48"), (.6, "#3b4f9a"), (1, "#a7b4ea"))}{rad("m", "#fff6d9", .8)}{rad("l", "#ffb84d", .95)}{lin("sn", (0, "#e9edff"), (1, "#8f9bd6"))}</defs><rect width="{W}" height="{H}" fill="url(#s)"/>' + stars(W, H, 130, 9) + f'<circle cx="{W * .84}" cy="{H * .24}" r="{H * .28}" fill="url(#m)"/><circle cx="{W * .84}" cy="{H * .24}" r="{H * .065}" fill="#fff6d9"/><path d="{ridge(W, H, .56, .3, 14)}" fill="#5a6cb8"/>' + pines(W, H, .72, H * .24, 6, '#1f2f6b', .6)
     o += f'<path d="M0 {H * .78}Q{W * .3} {H * .66} {W * .6} {H * .74}T{W} {H * .7}V{H}H0Z" fill="url(#sn)"/>'
     s = H / 900 * 1.35; x, y = W * .64, H * .79
     o += pines(W, H * 1.0, 1.0, H * .3, 8, '#101a45', 1.1, (.48, .80)).replace(f'<rect y="{H - 2:.0f}"', f'<rect y="{H + 9}"')

@@ -31,7 +31,8 @@ enum PhoneScene: String, CaseIterable, Identifiable {
         switch self {
         case .fog: return 0.22
         case .dunes: return 0.16
-        case .ferry, .cabin: return 0.06
+        case .cabin: return 0.14
+        case .ferry: return 0.06
         default: return 0
         }
     }
@@ -176,7 +177,7 @@ struct PhoneShade: View {
                 gradient([(0.02, 0.88), (0.30, 0.48), (0.58, 0)], from: .bottom, to: .top)
             case .channels:
                 gradient([(0, 0.72), (0.44, 0.48), (0.62, 0)], from: .leading, to: .trailing)
-                gradient([(0, 0.84), (0.26, 0.52), (0.50, 0)], from: .bottom, to: .top)
+                gradient([(0, 0.86), (0.32, 0.62), (0.58, 0)], from: .bottom, to: .top)
                 gradient([(0.02, 0.44), (0.28, 0)], from: .top, to: .bottom)
             case .page, .guide:
                 EmptyView()

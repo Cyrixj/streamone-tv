@@ -194,19 +194,21 @@ private struct PhoneLiveOffer: View {
 
     var body: some View {
         let name = StreamNitStyle.nameAndTag(channel.name).name
-        VStack(alignment: .leading, spacing: layout(5)) {
-            Button(action: play) {
-                ChannelTile(name: name, url: channel.logoURL, localData: channel.customLogoData,
-                            width: layout(124), height: layout(72), radius: layout(22), textSize: layout(19))
+        VStack(alignment: .leading, spacing: layout(14)) {
+            HStack(spacing: layout(14)) {
+                Button(action: play) {
+                    ChannelTile(name: name, url: channel.logoURL, localData: channel.customLogoData,
+                                width: layout(104), height: layout(62), radius: layout(20), textSize: layout(16))
+                }
+                .buttonStyle(PhonePressStyle())
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: layout(1)) {
+                    Text(name).phoneFont(25).lineLimit(1).minimumScaleFactor(0.65)
+                    Text([seen ? "Last watched" : "First in this list", current?.title].compactMap { $0 }.joined(separator: " · "))
+                        .phoneFont(14.5).lineLimit(1).foregroundStyle(.white.opacity(0.86))
+                }
             }
-            .buttonStyle(PhonePressStyle())
-            .accessibilityHidden(true)
-            .padding(.bottom, layout(5))
-            Text(seen ? "Last watched" : "First in this list").phoneFont(14).foregroundStyle(.white.opacity(0.84))
-            Text(name).phoneFont(28).lineLimit(1).minimumScaleFactor(0.7)
-            Text(current?.title ?? " ").phoneFont(14.5).lineLimit(1).foregroundStyle(.white.opacity(0.86))
             PhonePill(title: "Watch", icon: "play.fill", kind: .primary, height: 46, action: play).accessibilityIdentifier("watchOffered")
-                .padding(.top, layout(9))
         }
         .shadow(color: .black.opacity(0.4), radius: 8, y: 1)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
