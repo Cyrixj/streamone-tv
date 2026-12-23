@@ -158,7 +158,7 @@ private struct PhoneGuideHeader: View {
             ForEach(0..<(PhoneGuideTime.minutes / 30), id: \.self) { index in
                 let date = time.start.addingTimeInterval(Double(index) * 1_800)
                 let x = time.x(date)
-                if x > -layout(70), x < time.width, abs(x + layout(20) - nowX) > layout(46) {
+                if x > -layout(70), x < time.width, abs(x + layout(24) - nowX) > layout(64) {
                     Text(date.formatted(date: .omitted, time: .shortened)).phoneFont(13).foregroundStyle(.white.opacity(0.84)).fixedSize().offset(x: x)
                 }
             }
