@@ -4,6 +4,13 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
+**Trial on `feature/iphone-cinema`:** the "Cinema" redesign with a TV guide, which the owner wants to try before he decides. Source `3e6ccef`, unsigned IPA with SHA-256 `d6f2afda82f898699f563d44b3404bc9131af2cdcaa1c79483d86afd2b3b2e09`. All 21 UI tests passed on both simulated devices. On the iPad one test about the brightness indicator failed first, because the indicator had faded before the slow computer read it, and passed in a second run. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/51412839997) · [Apple TV unit and UI tests of the shared files](https://github.com/Cyrixj/streamone-tv/actions/runs/51412844505)
+
+- To go back, continue from `feature/iphone`. It has everything except this redesign.
+- Pending on his devices: how it looks with his provider's pictures and programmes, how smoothly the channel plays behind the list, and whether the guide loads fast enough with his groups.
+
+The version before the redesign, on `feature/iphone`:
+
 Production source `5b6e62b`. One unsigned IPA for iPhone and iPad, uploaded without a ZIP, with SHA-256 `550a9564f515c225a81936d7e9101531498266b01c0b251b7ee46db0d5b47502`. All 19 UI tests passed on a simulated iPhone 17 Pro Max and on a simulated 11-inch iPad Air. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/51391705243)
 
 The Apple TV app has no casting, as the owner asked. Its handover receiver was removed again, so no new Apple TV build is needed.
