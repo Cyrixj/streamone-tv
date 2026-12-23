@@ -4,10 +4,12 @@
 
 Branch `feature/iphone`, based on `feature/wide-rows-player-bar`. Not merged. It adds a separate iPhone app with the owner's approved sideways designs in all three themes: login, Home, Live TV, Movies, Series, Search, Settings and the player with a small box while browsing. It plays with Metal, then VLC.
 
-**Trial on `feature/iphone-cinema`:** the "Cinema" redesign with a TV guide, which the owner wants to try before he decides. Source `3e6ccef`, unsigned IPA with SHA-256 `d6f2afda82f898699f563d44b3404bc9131af2cdcaa1c79483d86afd2b3b2e09`. All 21 UI tests passed on both simulated devices. On the iPad one test about the brightness indicator failed first, because the indicator had faded before the slow computer read it, and passed in a second run. [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/51412839997) · [Apple TV unit and UI tests of the shared files](https://github.com/Cyrixj/streamone-tv/actions/runs/51412844505)
+**Trial on `feature/iphone-cinema`:** the "Cinema" redesign with a TV guide, which the owner wants to try before he decides. After the first build (`3e6ccef`) he missed the backgrounds of the previews. The drawn scenes are now behind every page, one per page, and Settings offers one scene for the whole app and a switch for the films' own pictures.
 
+- Source `26a75e7`, unsigned IPA with SHA-256 `cebb6c6f4eaa80833794df0b6078b62b042faf1dd840ee81c04e88e84bb56529`. 21 of 22 UI tests passed on both simulated devices. The new test for the choice of a background failed, because XCTest found no place to tap on a card that had been outside the screen. It passed on both devices after it touched the card by its place (`224d88b`, only the test changed). [Build and tests](https://github.com/Cyrixj/streamone-tv/actions/runs/51452367857) · [the corrected test](https://github.com/Cyrixj/streamone-tv/actions/runs/51457906843)
+- The wide picture of a film is now also found when the provider's list begins with an empty entry. These files are shared, so the Apple TV [device build](https://github.com/Cyrixj/streamone-tv/actions/runs/51439895101) and [simulator tests](https://github.com/Cyrixj/streamone-tv/actions/runs/51439888894) (89 unit tests) ran and passed at `59321f5`. Whether his provider sends such lists is not known.
 - To go back, continue from `feature/iphone`. It has everything except this redesign.
-- Pending on his devices: how it looks with his provider's pictures and programmes, how smoothly the channel plays behind the list, and whether the guide loads fast enough with his groups.
+- Pending on his devices: whether these are the backgrounds he meant, how smoothly the channel plays behind the list, and whether the guide loads fast enough with his groups.
 
 The version before the redesign, on `feature/iphone`:
 
