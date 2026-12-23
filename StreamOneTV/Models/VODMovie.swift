@@ -60,8 +60,9 @@ struct VODMovie: Decodable, Identifiable, Hashable, Sendable {
             ?? flexibleString(container, forKey: .year)
         rating = flexibleString(container, forKey: .rating)
         addedAt = providerAddedDate(flexibleString(container, forKey: .added))
-        let backdrops = try? container.decode([String].self, forKey: .backdropPath)
-        backdropURL = validMediaURL(backdrops?.first ?? flexibleString(container, forKey: .backdropPath))
+        // Some lists begin with an empty entry.
+        let backdrops = try? container.decode([String?].self, forKey: .backdropPath)
+        backdropURL = backdrops?.lazy.compactMap(validMediaURL).first ?? validMediaURL(flexibleString(container, forKey: .backdropPath))
     }
 
     var runtimeDisplay: String? {
@@ -81,7 +82,7 @@ enum XtreamVODInfoParser {
         }
         var movie = root["movie_data"] as? [String: Any] ?? [:]
         if let info = root["info"] as? [String: Any] {
-            for (key, value) in info where movie[key] == nil { movie[key] = value }
+            for (key, value) in info where isEmpty(movie[key]) { movie[key] = value }
         }
         guard !movie.isEmpty,
               JSONSerialization.isValidJSONObject(movie),
@@ -92,6 +93,16 @@ enum XtreamVODInfoParser {
             return try JSONDecoder().decode(VODMovie.self, from: movieData)
         } catch {
             throw XtreamAPIError.invalidResponse
+        }
+    }
+
+    /// An empty value in one half of the answer must not hide the real one in the other half.
+    private static func isEmpty(_ value: Any?) -> Bool {
+        switch value {
+        case nil, is NSNull: return true
+        case let text as String: return text.isEmpty
+        case let list as [Any]: return list.isEmpty
+        default: return false
         }
     }
 }

@@ -34,6 +34,7 @@ enum PhoneSection: String, CaseIterable, Identifiable {
 
 struct PhoneRootView: View {
     @AppStorage(StreamAppearance.storageKey) private var appearance = StreamAppearance.defaultValue
+    @AppStorage(PhoneScene.storageKey) private var scene = ""
     @StateObject private var session = AppSessionViewModel()
     @State private var layout = PhoneLayout()
     private var palette: StreamPalette { .make(.resolve(appearance)) }
@@ -65,12 +66,12 @@ struct PhoneRootView: View {
 
     private var screen: some View {
         ZStack {
-            StreamBackdrop()
             if let service = session.service, let account = session.account, let live = session.liveViewModel,
                let playlist = session.playlistManager {
                 PhoneMainView(service: service, account: account, live: live, playlist: playlist, signOut: session.disconnect)
                     .id(ObjectIdentifier(live))
             } else {
+                PhoneSceneLayer(scene: PhoneScene(rawValue: scene) ?? .aurora, shade: .page)
                 signedOut
             }
         }
@@ -111,7 +112,7 @@ struct PhoneRootView: View {
     private func startUITest() {
         #if STREAMONE_UI_TESTING
         guard ProcessInfo.processInfo.environment["STREAMONE_UI_TESTING_AUTHENTICATED"] == "1", session.service == nil else { return }
-        UserDefaults.standard.removeObject(forKey: PhoneLiveView.guideKey)
+        for key in [PhoneLiveView.guideKey, PhoneScene.storageKey, PhoneScene.filmPicturesKey] { UserDefaults.standard.removeObject(forKey: key) }
         let fixture = UITestXtreamService()
         let scope = fixture.accountScope
         FavoritesStore(accountScope: scope, namespace: "live").save(["test-1", "showcase-8"])
@@ -150,7 +151,8 @@ struct PhoneMainView: View {
     @State private var page: Page?
     @State private var opening: Task<Void, Never>?
     @State private var draggingMenu = false
-    @Environment(\.streamPalette) private var palette
+    @AppStorage(PhoneScene.storageKey) private var chosenScene = ""
+    @AppStorage(PhoneLiveView.guideKey) private var showsGuide = false
     /// Pages come in from the side of the menu they are on.
     @State private var movesDown = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -175,6 +177,9 @@ struct PhoneMainView: View {
         // The lists come and go on top of a picture that stays where it is.
         let clears = player.fullscreen && place == .behind
         ZStack(alignment: .topLeading) {
+            // Hides the picture while it is only there for the window of iOS, or on a TV.
+            PhoneSceneLayer(scene: PhoneScene(rawValue: chosenScene) ?? scenery.scene, shade: scenery.shade)
+                .zIndex(player.engine != nil && !player.fullscreen && (player.inWindow || place == .covered) ? -1 : -3)
             content
                 .padding(.leading, layout.contentLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -192,7 +197,6 @@ struct PhoneMainView: View {
                 PhonePlaybackLayer(player: player, engine: engine, live: live, pictureInPicture: player.pictureInPicture, place: place)
                     // The window takes its picture from this view, so it stays as it is, behind the menu.
                     .zIndex(!player.fullscreen && (player.inWindow || place == .behind || place == .covered) ? -2 : 0)
-                if !player.fullscreen, player.inWindow || place == .covered { StreamBackdrop().background(palette.background).ignoresSafeArea().zIndex(-1) }
             }
         }
         .overlay(alignment: .top) {
@@ -244,6 +248,19 @@ struct PhoneMainView: View {
                                                             set: { if !$0 { player.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(player.errorMessage ?? "") }
+    }
+
+    /// The background of the open page. A film's page keeps the one of the list it was opened from.
+    private var scenery: (scene: PhoneScene, shade: PhoneShade.Kind) {
+        let onFilm = page != nil
+        if showsSettings { return (.cabin, .page) }
+        switch section {
+        case .home: return (.aurora, .title)
+        case .live: return showsGuide ? (.colors, .guide) : (.pitch, .channels)
+        case .movies: return (.neon, onFilm || movies.isOverview ? .title : .page)
+        case .series: return (.ring, onFilm || series.isOverview ? .title : .page)
+        case .search: return (.ferry, onFilm ? .title : .page)
+        }
     }
 
     private var place: PhonePlaybackLayer.Place {

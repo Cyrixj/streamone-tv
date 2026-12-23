@@ -14,8 +14,6 @@ struct PhoneLiveView: View {
     let active: Bool
     @AppStorage(PhoneLiveView.guideKey) private var showsGuide = false
     @State private var choosesGroup = false
-    /// The color of the channel that is offered while nothing plays.
-    @State private var glow: Color?
 
     private var listWidth: CGFloat { min(layout(352), layout.size.width * 0.42) }
 
@@ -104,8 +102,9 @@ struct PhoneLiveView: View {
                 .padding(.bottom, layout(24))
         } else if player.engine == nil, let channel = offered {
             PhoneLiveOffer(channel: channel, seen: viewModel.recentlyWatchedChannelIDs.contains(channel.id),
-                           programmes: { await viewModel.programmes(for: $0) }, color: { glow = $0 }, play: { select(channel) })
+                           programmes: { await viewModel.programmes(for: $0) }, play: { select(channel) })
                 .padding(.trailing, layout.contentTrailing)
+                .padding(.bottom, layout(24))
         } else {
             Spacer(minLength: 0)
         }
@@ -117,6 +116,7 @@ struct PhoneLiveView: View {
         return viewModel.visibleChannels.first { !StreamNitStyle.isSeparator($0.name) }
     }
 
+    /// Keeps the lists readable on the video. Without one, the scene has a shade of its own.
     @ViewBuilder private var background: some View {
         if videoBehind {
             ZStack {
@@ -128,18 +128,10 @@ struct PhoneLiveView: View {
                                startPoint: .top, endPoint: .bottom)
                 if showsGuide { Color.black.opacity(0.52) }
             }
-        } else if let glow, player.engine == nil {
-            ZStack {
-                EllipticalGradient(colors: [glow.opacity(0.62), glow.opacity(0)], center: UnitPoint(x: 0.76, y: 0.42),
-                                   startRadiusFraction: 0, endRadiusFraction: 0.62)
-                EllipticalGradient(colors: [glow.opacity(0.26), glow.opacity(0)], center: UnitPoint(x: 0.1, y: 1),
-                                   startRadiusFraction: 0, endRadiusFraction: 0.5)
-            }
         }
     }
 }
 
-/// The programme next to the list, on the picture itself.
 private struct PhoneLiveStage: View {
     @Environment(\.phoneLayout) private var layout
     @Environment(\.streamPalette) private var palette
@@ -197,31 +189,27 @@ private struct PhoneLiveOffer: View {
     let channel: LiveChannel
     let seen: Bool
     let programmes: (LiveChannel) async -> [EPGProgram]?
-    let color: (Color) -> Void
     let play: () -> Void
     @State private var current: EPGProgram?
 
     var body: some View {
         let name = StreamNitStyle.nameAndTag(channel.name).name
-        VStack(alignment: .leading, spacing: layout(12)) {
+        VStack(alignment: .leading, spacing: layout(5)) {
             Button(action: play) {
                 ChannelTile(name: name, url: channel.logoURL, localData: channel.customLogoData,
-                            width: layout(236), height: layout(134), radius: layout(34), textSize: layout(30)) { accent in
-                    withAnimation(.easeInOut(duration: 0.5)) { color(accent ?? ChannelTileStyle.placeholder(for: name).tile) }
-                }
-                .shadow(color: .black.opacity(0.35), radius: 22, y: 12)
+                            width: layout(124), height: layout(72), radius: layout(22), textSize: layout(19))
             }
             .buttonStyle(PhonePressStyle())
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: layout(2)) {
-                Text(seen ? "Last watched" : "First in this list").phoneFont(14).foregroundStyle(.white.opacity(0.8))
-                Text(name).phoneFont(28).lineLimit(1).minimumScaleFactor(0.7)
-                Text(current?.title ?? " ").phoneFont(15, bold: false).lineLimit(1).foregroundStyle(.white.opacity(0.86))
-            }
+            .padding(.bottom, layout(5))
+            Text(seen ? "Last watched" : "First in this list").phoneFont(14).foregroundStyle(.white.opacity(0.84))
+            Text(name).phoneFont(28).lineLimit(1).minimumScaleFactor(0.7)
+            Text(current?.title ?? " ").phoneFont(14.5).lineLimit(1).foregroundStyle(.white.opacity(0.86))
             PhonePill(title: "Watch", icon: "play.fill", kind: .primary, height: 46, action: play).accessibilityIdentifier("watchOffered")
+                .padding(.top, layout(9))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(.leading, layout(20)).padding(.bottom, layout(18))
+        .shadow(color: .black.opacity(0.4), radius: 8, y: 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .task(id: channel.id) {
             current = nil
             let loaded = await programmes(channel)

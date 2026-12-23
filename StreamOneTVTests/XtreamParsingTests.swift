@@ -82,6 +82,25 @@ final class XtreamParsingTests: XCTestCase {
         XCTAssertEqual(flatInfo.seasons.first?.episodes.first?.title, "Next")
     }
 
+    func testWidePictureIsFoundAmongEmptyEntries() throws {
+        let picture = "https://provider.example/wide.jpg"
+        func film(_ info: String, _ data: String) throws -> URL? {
+            try XtreamVODInfoParser.parse(Data(#"{"info":{\#(info)},"movie_data":{"stream_id":7,"name":"Generated film"\#(data)}}"#.utf8)).backdropURL
+        }
+        XCTAssertEqual(try film(#""backdrop_path":["","\#(picture)"]"#, "")?.absoluteString, picture)
+        XCTAssertEqual(try film(#""backdrop_path":[null,"\#(picture)"]"#, "")?.absoluteString, picture)
+        XCTAssertEqual(try film(#""backdrop_path":"\#(picture)""#, #","backdrop_path":[]"#)?.absoluteString, picture)
+        XCTAssertNil(try film(#""backdrop_path":[]"#, ""))
+
+        func series(_ value: String) throws -> URL? {
+            try XtreamSeriesInfoParser.parse(Data(#"{"info":{"name":"Generated show"\#(value)},"episodes":[]}"#.utf8)).backdropURL
+        }
+        XCTAssertEqual(try series(#","backdrop_path":["","\#(picture)"]"#)?.absoluteString, picture)
+        XCTAssertEqual(try series(#","backdrop_path":[null,"\#(picture)"]"#)?.absoluteString, picture)
+        XCTAssertEqual(try series(#","backdrop_path":"\#(picture)""#)?.absoluteString, picture)
+        XCTAssertNil(try series(""))
+    }
+
     func testEPGProgramDecodesEpochAndOptionalTextFields() throws {
         let data = Data(#"[{"id":"fixture-1","title":"Generated programme","start_timestamp":"1760000000","stop_timestamp":"1760003600","description":"Fixture description"}]"#.utf8)
         let programmes = try XtreamListDecoder.decode(EPGProgram.self, from: data, wrapperKeys: ["epg_listings"])

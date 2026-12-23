@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The films or the series. The overview is one large picture with posters below it, and a group is a wall of posters.
+/// The films or the series. The overview is one film in large letters with posters below it, and a group is a wall of posters.
 struct PhoneLibraryView: View {
     /// A poster at the bottom of the overview. A half-watched one continues.
     private struct Entry: Identifiable {
@@ -15,6 +15,8 @@ struct PhoneLibraryView: View {
     let open: (MediaLibraryItem) -> Void
     let play: (MediaLibraryItem) -> Void
     let resume: (PlaybackProgressRecord) -> Void
+    @Environment(\.streamPalette) private var palette
+    @AppStorage(PhoneScene.filmPicturesKey) private var filmPictures = false
     @State private var chosenID: String?
     @State private var dim = 0.0
 
@@ -54,12 +56,8 @@ struct PhoneLibraryView: View {
             }
         }
         .phoneFullBleed {
-            if let chosen {
-                PhoneBackdrop(backdrop: facts?.backdrop, poster: chosen.item.posterURL, waiting: facts == nil, dim: dim)
-            } else if let first = viewModel.visibleItems.first {
-                // Each group has the colors of its first film.
-                PhoneBackdrop(backdrop: nil, poster: first.posterURL, waiting: true, dim: 0.42)
-            }
+            if filmPictures, let chosen { PhoneBackdrop(backdrop: facts?.backdrop, poster: chosen.item.posterURL, waiting: facts == nil) }
+            palette.background.opacity(dim)
         }
         .task { await viewModel.load() }
         .task(id: chosen?.id) { if let chosen { await details.load(kind, id: chosen.id) } }
@@ -234,7 +232,8 @@ struct PhoneMediaPage: View {
             .padding(.bottom, layout(84))
         }
         .phoneFullBleed {
-            PhoneBackdrop(backdrop: facts.backdrop, poster: item.posterURL, waiting: viewModel.isLoadingDetails && facts.backdrop == nil, dim: dim)
+            PhoneBackdrop(backdrop: facts.backdrop, poster: item.posterURL, waiting: viewModel.isLoadingDetails && facts.backdrop == nil)
+            palette.background.opacity(dim)
         }
         .onAppear { if viewModel.selectedItem?.id != item.id || viewModel.detailsError != nil { viewModel.select(item) } }
     }

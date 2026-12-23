@@ -130,6 +130,8 @@ struct PhoneSettingsView: View {
     @AppStorage(ConnectionPreferences.startupKey) private var startup = StartupSection.home.rawValue
     @AppStorage(ConnectionPreferences.playbackModeKey) private var playback = PlaybackEngineMode.automatic.rawValue
     @AppStorage(ConnectionPreferences.engineOrderKey) private var engineOrder = ""
+    @AppStorage(PhoneScene.storageKey) private var scene = ""
+    @AppStorage(PhoneScene.filmPicturesKey) private var filmPictures = false
     @State private var confirmSignOut = false
     @State private var confirmClear = false
     @State private var message: String?
@@ -140,6 +142,18 @@ struct PhoneSettingsView: View {
                 Text("Settings").phoneFont(26)
                 section("Theme") {
                     HStack(spacing: layout(12)) { ForEach(StreamAppearance.allCases) { themeCard($0) } }
+                }
+                section("Background") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: layout(12)) {
+                            sceneCard(nil)
+                            ForEach(PhoneScene.allCases) { sceneCard($0) }
+                        }
+                        .padding(.trailing, layout.contentTrailing)
+                    }
+                    .padding(.trailing, -layout.contentTrailing)
+                    Toggle(isOn: $filmPictures) { Text("Show film pictures on Home, Movies and Series").phoneFont(15) }
+                        .fixedSize().padding(.top, layout(2)).accessibilityIdentifier("filmPictures")
                 }
                 section("Channel management") {
                     Text("Choose what you see, and change names and order.").phoneFont(14, bold: false).foregroundStyle(StreamDesign.muted)
@@ -215,6 +229,28 @@ struct PhoneSettingsView: View {
         }
     }
 
+    /// Nil is a different scene on each page.
+    private func sceneCard(_ choice: PhoneScene?) -> some View {
+        let selected = PhoneScene(rawValue: scene) == choice
+        let shape = RoundedRectangle(cornerRadius: layout(22), style: .continuous)
+        return Button { scene = choice?.rawValue ?? "" } label: {
+            HStack(spacing: 0) {
+                ForEach(choice.map { [$0] } ?? [.aurora, .pitch, .neon]) { PhoneSceneThumbnail(scene: $0) }
+            }
+            .overlay { LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0)], startPoint: .bottom, endPoint: .center) }
+            .overlay(alignment: .bottomLeading) {
+                Text(choice?.title ?? "One per page").phoneFont(14).lineLimit(1).padding(.horizontal, layout(13)).padding(.bottom, layout(10))
+            }
+            .frame(width: layout(148), height: layout(88))
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.white.opacity(selected ? 0.95 : 0.16), lineWidth: selected ? 2.5 : 1) }
+        }
+        .buttonStyle(PhonePressStyle())
+        .accessibilityLabel(choice?.title ?? "One per page")
+        .accessibilityIdentifier("scene-" + (choice?.rawValue ?? "each"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func themeCard(_ theme: StreamAppearance) -> some View {
         let palette = StreamPalette.make(theme)
         let selected = StreamAppearance.resolve(appearance) == theme
@@ -228,9 +264,7 @@ struct PhoneSettingsView: View {
             }
             .padding(layout(14))
             .frame(width: layout(160), height: layout(96), alignment: .leading)
-            .background {
-                StreamBackdrop().environment(\.streamPalette, palette).clipShape(shape)
-            }
+            .background { PhoneSceneColors(theme: theme).clipShape(shape) }
             .overlay { shape.strokeBorder(.white.opacity(selected ? 0.95 : 0.16), lineWidth: selected ? 2.5 : 1) }
         }
         .buttonStyle(PhonePressStyle())

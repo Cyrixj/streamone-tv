@@ -40,6 +40,18 @@ final class StreamNitPhoneUITests: XCTestCase {
         full.tap()
     }
 
+    /// Films have their own pictures only when the viewer wants them.
+    private func showFilmPictures(_ app: XCUIApplication, line: UInt = #line) {
+        XCTAssertTrue(app.buttons["menu-settings"].waitForExistence(timeout: 20), line: line)
+        app.buttons["menu-settings"].tap()
+        let toggle = app.switches["filmPictures"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), line: line)
+        XCTAssertEqual(toggle.value as? String, "0", line: line)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1", line: line)
+        app.buttons["menu-home"].tap()
+    }
+
     func testHomeOpensAChannelAndReturnsToTheSmallPlayer() {
         let app = launch()
         XCTAssertTrue(app.buttons["menu-home"].waitForExistence(timeout: 20))
@@ -425,6 +437,7 @@ final class StreamNitPhoneUITests: XCTestCase {
 
     func testFilmsChangeTheBigPicture() {
         let app = launch()
+        showFilmPictures(app)
         let title = app.staticTexts["heroTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 20))
         XCTAssertEqual(title.label, "Fixture Film")
@@ -572,6 +585,30 @@ final class StreamNitPhoneUITests: XCTestCase {
         sleep(3)
         keep(app, "HomeTurned")
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
+    }
+
+    func testChoosingABackground() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["menu-settings"].waitForExistence(timeout: 20))
+        for page in ["series", "search"] {
+            app.buttons["menu-" + page].tap()
+            sleep(2)
+            keep(app, "Scene-" + page)
+        }
+        app.buttons["menu-settings"].tap()
+        let each = app.buttons["scene-each"], forest = app.buttons["scene-fog"]
+        XCTAssertTrue(each.waitForExistence(timeout: 5))
+        XCTAssertTrue(each.isSelected)
+        for _ in 0..<4 where !(forest.exists && forest.isHittable) { app.buttons["scene-ring"].swipeLeft() }
+        forest.tap()
+        XCTAssertTrue(forest.isSelected)
+        sleep(2)
+        keep(app, "SettingsScenes")
+        for page in ["home", "live", "movies"] {
+            app.buttons["menu-" + page].tap()
+            sleep(2)
+            keep(app, "Forest-" + page)
+        }
     }
 
     func testChannelManagementChangesTheListsOnThePhone() {

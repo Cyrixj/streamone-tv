@@ -138,13 +138,14 @@ enum XtreamSeriesInfoParser {
             return SeriesSeason(number: number, name: name, episodes: episodes)
         }
 
-        let backdrops = info["backdrop_path"] as? [String]
+        // Some lists begin with an empty entry.
+        let backdrops = info["backdrop_path"] as? [Any] ?? [info["backdrop_path"] as Any]
         return SeriesDetails(
             name: stringValue(info["name"] ?? info["title"]),
             plot: stringValue(info["plot"] ?? info["description"]),
             posterURL: validMediaURL(stringValue(info["cover"] ?? info["movie_image"])),
             seasons: seasons,
-            backdropURL: validMediaURL(backdrops?.first ?? stringValue(info["backdrop_path"])),
+            backdropURL: backdrops.lazy.compactMap { validMediaURL(stringValue($0)) }.first,
             genre: stringValue(info["genre"]),
             releaseDate: stringValue(info["releaseDate"] ?? info["release_date"] ?? info["releasedate"]),
             rating: stringValue(info["rating"])

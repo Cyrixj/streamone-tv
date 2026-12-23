@@ -1,4 +1,3 @@
-import CoreImage
 import SwiftUI
 import UIKit
 
@@ -93,36 +92,27 @@ enum PhoneTitle {
 
 // MARK: Pictures
 
-/// Fills the whole screen behind a page, also below the menu. A film without a wide picture gets its poster, blurred.
+/// The picture of a film on top of the drawn scene. A film without a wide picture shows its poster at the right.
 struct PhoneBackdrop: View {
     @Environment(\.phoneLayout) private var layout
-    @Environment(\.streamPalette) private var palette
     let backdrop: URL?
     let poster: URL?
     /// True until it is known whether there is a wide picture. The last one stays until then.
     var waiting = false
-    /// Darker, for lists on top of it.
-    var dim = 0.0
+    /// The wide picture that could not be loaded.
+    @State private var missing: URL?
 
     var body: some View {
         ZStack {
-            palette.background
-            PhonePicture(url: poster, blurred: true)
-            if !waiting, backdrop == nil, let poster { posterCard(poster).transition(.opacity) }
-            PhonePicture(url: backdrop, blurred: false, waiting: waiting)
-            // The text is at the left and the cards are at the bottom.
-            LinearGradient(stops: [.init(color: palette.background.opacity(0.80), location: 0), .init(color: palette.background.opacity(0.46), location: 0.38),
-                                   .init(color: palette.background.opacity(0), location: 0.70)], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [.init(color: palette.background.opacity(0.94), location: 0.03), .init(color: palette.background.opacity(0.50), location: 0.30),
-                                   .init(color: palette.background.opacity(0), location: 0.60)], startPoint: .bottom, endPoint: .top)
-            palette.background.opacity(dim)
+            if !waiting, backdrop == nil || missing == backdrop, let poster { posterCard(poster).transition(.opacity) }
+            PhonePicture(url: backdrop, waiting: waiting, shaded: true) { loaded in missing = loaded ? nil : backdrop }
         }
         .animation(.easeInOut(duration: 0.35), value: waiting)
-        .animation(.easeInOut(duration: 0.35), value: poster)
+        .animation(.easeInOut(duration: 0.35), value: missing)
     }
 
     private func posterCard(_ url: URL) -> some View {
-        PhonePicture(url: url, blurred: false)
+        PhonePicture(url: url)
             .frame(width: layout.size.height * 0.40, height: layout.size.height * 0.58)
             .clipShape(RoundedRectangle(cornerRadius: layout(24), style: .continuous))
             .shadow(color: .black.opacity(0.45), radius: 24, y: 12)
@@ -135,50 +125,34 @@ struct PhoneBackdrop: View {
 /// Fades from one picture to the next. The old one stays until the new one has loaded.
 struct PhonePicture: View {
     let url: URL?
-    let blurred: Bool
     var waiting = false
+    var shaded = false
+    var finished: (Bool) -> Void = { _ in }
     @State private var shown: (url: URL, image: UIImage)?
 
     private struct Key: Hashable { let url: URL?; let waiting: Bool }
 
     var body: some View {
-        Color.clear
-            .overlay {
-                ZStack {
-                    if let shown {
-                        Color.clear
-                            .overlay { Image(uiImage: shown.image).resizable().interpolation(.high).aspectRatio(contentMode: .fill) }
-                            .clipped()
-                            .id(shown.url)
-                            .transition(.opacity)
-                    }
-                }
+        ZStack {
+            Color.clear
+            if let shown {
+                PhoneFilledImage(image: shown.image)
+                    .overlay { if shaded { PhoneShade(kind: .title) } }
+                    .id(shown.url)
+                    .transition(.opacity)
             }
-            .clipped()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .task(id: Key(url: url, waiting: waiting)) {
-                guard !waiting, shown?.url != url else { return }
-                var image: UIImage?
-                if let url { image = await ArtworkDiagnostics.image(for: url, maximumPixelSize: blurred ? 420 : 1200) }
-                if blurred, let sharp = image { image = await Task.detached(priority: .userInitiated) { PhoneBlur.make(sharp) }.value }
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeInOut(duration: 0.45)) { shown = url.flatMap { url in image.map { (url, $0) } } }
-            }
-    }
-}
-
-/// Blurs a picture once. A live blur of the whole screen would be drawn again for every frame.
-enum PhoneBlur {
-    private static let context = CIContext(options: [.cacheIntermediates: false])
-
-    static func make(_ image: UIImage) -> UIImage? {
-        guard let source = image.cgImage else { return nil }
-        let scale = 160 / CGFloat(max(1, source.width))
-        let small = CIImage(cgImage: source).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let blurred = small.clampedToExtent().applyingGaussianBlur(sigma: 11)
-            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.35]).cropped(to: small.extent.integral)
-        return context.createCGImage(blurred, from: small.extent.integral).map { UIImage(cgImage: $0) }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: Key(url: url, waiting: waiting)) {
+            guard !waiting, shown?.url != url else { return }
+            var image: UIImage?
+            if let url { image = await ArtworkDiagnostics.image(for: url, maximumPixelSize: 1200) }
+            guard !Task.isCancelled else { return }
+            if url != nil { finished(image != nil) }
+            withAnimation(.easeInOut(duration: 0.45)) { shown = url.flatMap { url in image.map { (url, $0) } } }
+        }
     }
 }
 
@@ -189,7 +163,7 @@ struct PhoneFullBleed<Picture: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background(alignment: .topLeading) {
-            picture
+            ZStack { picture }
                 .frame(width: layout.size.width, height: layout.size.height + 2 * PhoneLayout.bleed)
                 .clipped()
                 .offset(x: -layout.contentLeading, y: -PhoneLayout.bleed)

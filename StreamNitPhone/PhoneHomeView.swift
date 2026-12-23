@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One film fills the screen. The cards below change it, or start a channel at once. More shelves follow further down.
+/// One film in large letters. The cards below change it, or start a channel at once. More shelves follow further down.
 struct PhoneHomeView: View {
     @Environment(\.phoneLayout) private var layout
     @ObservedObject var model: HomeShelfModel
@@ -10,6 +10,8 @@ struct PhoneHomeView: View {
     let show: (PlaylistKind, String) -> Void
     let playFilm: (String) -> Void
     let openLive: () -> Void
+    @Environment(\.streamPalette) private var palette
+    @AppStorage(PhoneScene.filmPicturesKey) private var filmPictures = false
     @State private var chosenID: String?
     @State private var dim = 0.0
 
@@ -45,9 +47,8 @@ struct PhoneHomeView: View {
             .padding(.bottom, layout(84))
         }
         .phoneFullBleed {
-            if let chosen {
-                PhoneBackdrop(backdrop: facts?.backdrop, poster: chosen.artwork, waiting: facts == nil, dim: dim)
-            }
+            if filmPictures, let chosen { PhoneBackdrop(backdrop: facts?.backdrop, poster: chosen.artwork, waiting: facts == nil) }
+            palette.background.opacity(dim)
         }
         .task(id: chosen?.id) { if let chosen { await details.load(chosen.kind, id: chosen.targetID) } }
         .accessibilityIdentifier("phoneHome")
