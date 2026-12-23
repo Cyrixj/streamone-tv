@@ -53,19 +53,19 @@
           "fill-specializations": [
             {
               "value": {
-                "solid": "extended-srgb:0.78824,0.76863,1.00000,1.00000"
+                "solid": "extended-srgb:0.83000,0.81500,1.00000,1.00000"
               }
             },
             {
               "appearance": "dark",
               "value": {
-                "solid": "extended-srgb:0.78824,0.76863,1.00000,1.00000"
+                "solid": "extended-srgb:0.83000,0.81500,1.00000,1.00000"
               }
             },
             {
               "appearance": "tinted",
               "value": {
-                "solid": "extended-srgb:0.78824,0.76863,1.00000,1.00000"
+                "solid": "extended-srgb:0.83000,0.81500,1.00000,1.00000"
               }
             }
           ]
@@ -95,7 +95,26 @@
               0,
               0
             ]
-          }
+          },
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
         },
         {
           "glass": true,
@@ -108,7 +127,26 @@
               0,
               0
             ]
-          }
+          },
+          "fill-specializations": [
+            {
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            }
+          ]
         }
       ],
       "shadow": {
