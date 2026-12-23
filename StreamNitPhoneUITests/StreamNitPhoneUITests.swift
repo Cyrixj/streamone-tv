@@ -601,14 +601,17 @@ final class StreamNitPhoneUITests: XCTestCase {
         let each = app.buttons["scene-each"], forest = app.buttons["scene-fog"]
         XCTAssertTrue(each.waitForExistence(timeout: 5))
         XCTAssertTrue(each.isSelected)
-        // XCTest cannot say whether a card outside the screen can be tapped, so this goes by its place.
+        app.buttons["scene-neon"].tap()
+        XCTAssertTrue(app.buttons["scene-neon"].isSelected)
+        XCTAssertFalse(each.isSelected)
+        // XCTest finds no place to tap on a card that began outside the screen, so this goes by where the card is.
         let height = each.frame.midY / app.frame.height
-        for _ in 0..<6 where !(forest.exists && forest.frame.maxX < app.frame.maxX - 60) {
+        for _ in 0..<6 where !(forest.exists && forest.frame.maxX < app.frame.maxX - 20) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: height))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: height)))
             sleep(1)
         }
-        forest.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: forest.frame.midX / app.frame.width, dy: forest.frame.midY / app.frame.height)).tap()
         XCTAssertTrue(forest.isSelected)
         sleep(2)
         keep(app, "SettingsScenes")
